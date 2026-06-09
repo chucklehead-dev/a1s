@@ -170,7 +170,7 @@ func (s *resourceTypeScreen) runBuiltInCommand(m *model, command string) tea.Cmd
 	case "aliases":
 		return m.openContextTable(contextTableAliases)
 	case "alias":
-		m.status = "⚠ alias command expects: alias <alias> <resource-type-or-alias>"
+		m.status = aliasCommandUsage()
 		return nil
 	case "q!":
 		return tea.Quit

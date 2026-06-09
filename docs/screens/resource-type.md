@@ -36,6 +36,9 @@ deterministically rather than by fuzzy score.
   second-token region/group scope aliases. Built-in command titles and aliases
   intentionally win over resource-type aliases for a single typed token; typing
   `q` selects the `q!` quit command as the best command-title prefix match.
+- Creates resource-type aliases with `alias <alias> <resource-type-or-alias>`.
+  When the prompt is opened over a resource list, `alias <alias>` defaults to the
+  current table resource type.
 - Applies the selected type and starts the resource list.
 
 ## Boundaries

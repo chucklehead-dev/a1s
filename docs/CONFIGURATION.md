@@ -164,8 +164,10 @@ resourceTypeAliases:
 ```
 
 The `aliases` command opens the read-only table for this map. For now, edits
-are made directly in YAML or through the `alias <alias> <resource-type>` command;
-eventually the aliases table can own direct editing.
+are made directly in YAML or through the
+`alias <alias> [<resource-type-or-alias>]` command; eventually the aliases table
+can own direct editing. When the command is submitted from a resource table, the
+resource type can be omitted and defaults to the table's current type.
 
 ## Fetch Settings
 
@@ -248,7 +250,8 @@ Credential and scope table keys:
   scopes, `g` creates a group scope, `ctrl+d` deletes, and `shift+r` renames
   aliases. `context` and `ctx` are not built-in commands.
 - `aliases` opens the read-only resource-type alias table. `alias` still creates
-  resource-type aliases from the command palette.
+  resource-type aliases from the command palette, and `alias <alias>` defaults
+  to the current resource type when submitted from a resource table.
 - Resource tables use `y` to open the selected row as YAML/detail. Resource,
   credential, scope, and picker tables still use `space`, `ctrl+space`, and
   `ctrl+\` for marking where the workflow supports marked rows.

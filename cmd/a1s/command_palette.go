@@ -66,10 +66,10 @@ func (s *resourceTypeScreen) resolveCommandText(m *model, text string) commandPa
 }
 
 func (s *resourceTypeScreen) resolveCreateAliasCommand(m *model, fields []string) commandPaletteIntent {
-	if len(fields) != 3 {
+	if len(fields) < 2 || len(fields) > 3 {
 		return commandPaletteIntent{
 			kind:   commandPaletteErrorIntent,
-			status: "⚠ alias command expects: alias <alias> <resource-type-or-alias>",
+			status: aliasCommandUsage(),
 		}
 	}
 	alias := strings.TrimSpace(fields[1])
@@ -85,11 +85,33 @@ func (s *resourceTypeScreen) resolveCreateAliasCommand(m *model, fields []string
 	if _, ok := s.resolveResourceTypeToken(m, alias); ok {
 		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ resource type alias conflicts with resource type: " + alias}
 	}
-	typeName, ok := s.resolveResourceTypeToken(m, fields[2])
-	if !ok {
-		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ unknown resource type or alias: " + fields[2]}
+	typeName := ""
+	if len(fields) == 2 {
+		var ok bool
+		typeName, ok = currentResourceListType(m)
+		if !ok {
+			return commandPaletteIntent{kind: commandPaletteErrorIntent, status: aliasCommandUsage()}
+		}
+	} else {
+		var ok bool
+		typeName, ok = s.resolveResourceTypeToken(m, fields[2])
+		if !ok {
+			return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ unknown resource type or alias: " + fields[2]}
+		}
 	}
 	return commandPaletteIntent{kind: commandPaletteCreateAliasIntent, alias: alias, typeName: typeName}
+}
+
+func currentResourceListType(m *model) (string, bool) {
+	if m == nil || m.state != screenResourceList || m.aws == nil {
+		return "", false
+	}
+	typeName := strings.TrimSpace(m.aws.typeName)
+	return typeName, typeName != ""
+}
+
+func aliasCommandUsage() string {
+	return "⚠ alias command expects: alias <alias> [<resource-type-or-alias>]"
 }
 
 type commandPaletteItem struct {

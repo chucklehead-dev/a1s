@@ -1773,9 +1773,11 @@ surface CommandPrompt {
         -- operator types a space, target matching considers RegionScope and
         -- GroupScope aliases from their shared namespace.
         -- Resource-type alias creation uses the command form
-        -- "alias <alias> <resource-type-or-existing-alias>" and then rebuilds the
-        -- same first-token command namespace. The alias command word itself is
-        -- reserved and cannot be reused as a resource-type alias.
+        -- "alias <alias> [<resource-type-or-existing-alias>]". When the command
+        -- prompt is opened over a resource table, the resource type may be
+        -- omitted and defaults to the current table type. Alias creation then
+        -- rebuilds the same first-token command namespace. The alias command word
+        -- itself is reserved and cannot be reused as a resource-type alias.
         -- The operator-visible command surface is a single-line prompt. The best
         -- current completion is visible inline as the untyped suffix; no dropdown
         -- or filtered result list is part of this surface.

@@ -315,6 +315,45 @@ func TestCommandPaletteCreatesResourceTypeAlias(t *testing.T) {
 	}
 }
 
+func TestCommandPaletteCreatesResourceTypeAliasForCurrentListType(t *testing.T) {
+	m := browsing(t)
+	m.overlay = overlayTypePalette
+	setResourceTypePrompt(&m, "alias instances")
+
+	cmd := m.resourceType.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if cmd != nil {
+		t.Fatal("alias creation should be synchronous")
+	}
+	if got := m.cfg.ResourceTypeAliases["instances"]; got != "AWS::EC2::Instance" {
+		t.Fatalf("resource type alias = %q, want current list type", got)
+	}
+	if got, ok := m.contextIndex.ResourceTypeByAlias("instances"); !ok || got != "AWS::EC2::Instance" {
+		t.Fatalf("context index alias = %q ok=%v, want current list type", got, ok)
+	}
+	if !strings.Contains(m.status, "created resource type alias instances -> AWS::EC2::Instance") {
+		t.Fatalf("status = %q", m.status)
+	}
+}
+
+func TestCommandPaletteRejectsCurrentTypeAliasOutsideResourceList(t *testing.T) {
+	m := commandPaletteTargetModel(t)
+	m.state = screenResourceType
+	setResourceTypePrompt(&m, "alias current")
+
+	cmd := m.resourceType.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if cmd != nil {
+		t.Fatal("invalid shorthand alias should not run a command")
+	}
+	if _, ok := m.cfg.ResourceTypeAliases["current"]; ok {
+		t.Fatal("shorthand alias should not be stored outside the resource list")
+	}
+	if !strings.Contains(m.status, "alias <alias> [<resource-type-or-alias>]") {
+		t.Fatalf("status = %q, want alias usage", m.status)
+	}
+}
+
 func TestCommandPaletteRejectsBuiltinResourceTypeAlias(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	setResourceTypePrompt(&m, "alias scope AWS::S3::Bucket")
