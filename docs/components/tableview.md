@@ -45,14 +45,18 @@ marked rows, persistence, AWS calls, status messages, and screen transitions.
 - `cmd/a1s/context_sso_roles.go` uses `tableview.Model[string]` for the SSO
   account/role picker, keyed by registration/account/role identity so streamed
   merges and resorting preserve marks on the intended role.
-- Other credential/scope-table subflows use `ReplaceData` while they continue
-  to own their raw table model and app-specific mark state.
+- `cmd/a1s/context_resource_workflow.go` uses
+  `tableview.Model[config.CredentialID]` for the resource credential selector
+  and `tableview.Model[string]` for the enabled-region picker. The screen still
+  owns row construction, region discovery, credential/region pairing, config
+  mutation, and status messages.
 - `cmd/a1s/screen_columns.go` uses `ReplaceData` while it keeps ordering,
   required-row, and implicit-column semantics local to the column picker.
 
-Credential/scope-table and column-picker screens may still use `bubbles/table`
-directly plus local or `selection.Model` state; moving each remaining subflow to
-`tableview` is a possible future slice only if it simplifies the screen without
-hiding app-specific row logic.
+The top-level credential/scope table, SSO registration modal, delete preview,
+and column-picker screens may still use `bubbles/table` directly plus local or
+`selection.Model` state. Moving any remaining subflow to `tableview` should be a
+small slice only if it simplifies ownership without hiding app-specific row
+logic.
 
 Tests live in `internal/tui/tableview/tableview_test.go`.

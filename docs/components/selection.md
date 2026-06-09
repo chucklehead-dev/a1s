@@ -26,7 +26,7 @@ those rows should not become action targets.
 
 - `internal/tui/tableview` embeds `selection.Model` for keyed table marks.
 - `cmd/a1s/screen_context_table.go` uses it directly for SSO registration
-  credential marks, region-scope marks, and SSO account/role marking.
+  credential marks and top-level region-scope marks.
 
 ## Invariants
 
