@@ -1178,7 +1178,7 @@ func TestContextTableScopeCreationFromRenamedSSORoleDoesNotPanic(t *testing.T) {
 	if credentialRow < 0 {
 		t.Fatalf("renamed SSO role credential missing from scope credential rows: %v", m.contextTable.resCredentialIDs)
 	}
-	m.contextTable.tbl.SetCursor(credentialRow)
+	m.contextTable.resCredentialTbl.SetCursor(credentialRow)
 	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("selecting renamed SSO role credential should start region loading")

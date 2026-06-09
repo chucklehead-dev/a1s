@@ -76,7 +76,7 @@ type contextTableScreen struct {
 	ssoAuthErr         string
 	resCredentialIDs   []config.CredentialID
 	resCredentialRows  []table.Row
-	resCredentialMarks selection.Model[config.CredentialID]
+	resCredentialTbl   tableview.Model[config.CredentialID]
 	resSelectedCred    config.CredentialID
 	resSelectedCreds   []config.CredentialID
 	resCredentialAlias string
@@ -93,10 +93,15 @@ type contextTableScreen struct {
 
 func newContextTableScreen() contextTableScreen {
 	return contextTableScreen{
-		tbl:    table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
-		a1sTbl: tableview.New[string](table.New(table.WithFocused(true), table.WithStyles(appTableStyles()))),
-		forms:  newContextTableForms(),
+		tbl:              table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
+		a1sTbl:           newAppTableView[string](),
+		resCredentialTbl: newAppTableView[config.CredentialID](),
+		forms:            newContextTableForms(),
 	}
+}
+
+func newAppTableView[K comparable]() tableview.Model[K] {
+	return tableview.New[K](table.New(table.WithFocused(true), table.WithStyles(appTableStyles())))
 }
 
 func (m *model) openContextTable(kind contextTableKind) tea.Cmd {
@@ -141,7 +146,7 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.ssoAuthErr = ""
 	s.resCredentialIDs = nil
 	s.resCredentialRows = nil
-	s.resCredentialMarks = selection.New[config.CredentialID]()
+	s.resCredentialTbl = newAppTableView[config.CredentialID]()
 	s.resSelectedCred = ""
 	s.resSelectedCreds = nil
 	s.resCredentialAlias = ""
@@ -179,7 +184,8 @@ func (s *contextTableScreen) setSize(w, h int) {
 	case contextTableModeSSORegistrationModal:
 		s.tbl.SetColumns(s.columns())
 	case contextTableModeResourceCredentialSelect:
-		s.tbl.SetColumns(s.resCredentialColumns())
+		s.resCredentialTbl.SetSize(w, h)
+		s.resCredentialTbl.SetColumns(s.resCredentialColumns())
 	case contextTableModeResourceRegionPicker:
 		s.tbl.SetColumns(s.resRegionColumns())
 	default:

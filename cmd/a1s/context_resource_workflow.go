@@ -38,7 +38,12 @@ func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 		m.status = "⚠ create an AWS-resolving credential before creating region scopes"
 		return nil
 	}
-	s.resCredentialMarks = selection.New[config.CredentialID]()
+	s.resCredentialTbl = newAppTableView[config.CredentialID]()
+	if s.h < 1 {
+		s.resCredentialTbl.SetSize(s.w, 1)
+	} else {
+		s.resCredentialTbl.SetSize(s.w, s.h)
+	}
 	s.resSelectedCred = ""
 	s.resSelectedCreds = nil
 	s.resCredentialRows = rows
@@ -51,30 +56,26 @@ func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 	s.resRegionMarks = selection.New[string]()
 	s.resErr = ""
 	s.rebuildResourceCredentialRows()
-	s.tbl.SetCursor(0)
+	s.resCredentialTbl.SetCursor(0)
 	m.status = ""
 	return nil
 }
 
 func (s *contextTableScreen) rebuildResourceCredentialRows() {
-	cursor := s.tbl.Cursor()
 	rows := make([]table.Row, 0, len(s.resCredentialRows))
+	keys := make([]config.CredentialID, 0, len(s.resCredentialRows))
 	for i, row := range s.resCredentialRows {
 		mark := ""
-		if i < len(s.resCredentialIDs) && s.resCredentialMarks.Marked(s.resCredentialIDs[i]) {
+		if i < len(s.resCredentialIDs) && s.resCredentialTbl.Marked(s.resCredentialIDs[i]) {
 			mark = "*"
 		}
 		out := append(table.Row{mark}, row...)
 		rows = append(rows, out)
+		if i < len(s.resCredentialIDs) {
+			keys = append(keys, s.resCredentialIDs[i])
+		}
 	}
-	tableview.ReplaceData(&s.tbl, s.resCredentialColumns(), rows)
-	if len(rows) == 0 {
-		return
-	}
-	if cursor < 0 || cursor >= len(rows) {
-		cursor = 0
-	}
-	s.tbl.SetCursor(cursor)
+	s.resCredentialTbl.SetData(s.resCredentialColumns(), rows, keys)
 }
 
 func (s *contextTableScreen) updateRegionScopeFlow(m *model, msg tea.Msg) tea.Cmd {
@@ -116,28 +117,42 @@ func (s *contextTableScreen) updateResourceCredentialSelect(m *model, msg tea.Ms
 		}
 	}
 	var cmd tea.Cmd
-	s.tbl, cmd = s.tbl.Update(msg)
+	cmd = s.resCredentialTbl.Update(msg)
 	return cmd
 }
 
 func (s *contextTableScreen) selectedResourceCredentialIDs() []config.CredentialID {
-	return markedOrCursorSelection(s.resCredentialIDs, &s.resCredentialMarks, s.tbl.Cursor(), selectableResourceCredential)
+	marked := s.resCredentialTbl.OrderedMarked()
+	if len(marked) > 0 {
+		selected := make([]config.CredentialID, 0, len(marked))
+		for _, id := range marked {
+			if selectableResourceCredential(0, id) {
+				selected = append(selected, id)
+			}
+		}
+		return selected
+	}
+	id, ok := s.resCredentialTbl.SelectedKey()
+	if !ok || !selectableResourceCredential(0, id) {
+		return nil
+	}
+	return []config.CredentialID{id}
 }
 
 func (s *contextTableScreen) toggleCurrentResourceCredentialMark() {
-	if s.resCredentialMarks.Toggle(s.resCredentialIDs, s.tbl.Cursor(), selectableResourceCredential) {
+	if s.resCredentialTbl.ToggleMark(selectableResourceCredential) {
 		s.rebuildResourceCredentialRows()
 	}
 }
 
 func (s *contextTableScreen) markResourceCredentialRangeToCursor() {
-	if s.resCredentialMarks.MarkRange(s.resCredentialIDs, s.tbl.Cursor(), selectableResourceCredential) {
+	if s.resCredentialTbl.MarkRange(selectableResourceCredential) {
 		s.rebuildResourceCredentialRows()
 	}
 }
 
 func (s *contextTableScreen) clearResourceCredentialMarks() {
-	if s.resCredentialMarks.Clear() {
+	if s.resCredentialTbl.ClearMarks() {
 		s.rebuildResourceCredentialRows()
 	}
 }
@@ -478,7 +493,7 @@ func (s *contextTableScreen) resourceContextFlowView(m *model) string {
 		return lipgloss.JoinVertical(lipgloss.Left,
 			accentStyle.Render("Choose Credential"),
 			"",
-			s.tbl.View(),
+			s.resCredentialTbl.View(),
 		)
 	}
 	if s.mode == contextTableModeResourceRegionPicker {
