@@ -1,0 +1,39 @@
+# Save Export Overlay
+
+Code: `cmd/a1s/screen_save_export.go`
+
+`saveExportScreen` collects a JSONL export path and export mode in a modal
+layered over the current resource list. It is the first overlay migrated to
+`internal/tui/form`.
+
+## Ownership
+
+- Uses `form.Model` for the path text input.
+- Toggles between shown columns and all properties.
+- In grouped browsing, exports origin metadata as `AccountID` and `Region`;
+  shown-columns export follows the visible selected-column order.
+- Shows a large-export warning when configured thresholds apply.
+- Renders the footer breadcrumbs as `<resource type> <save/export>` while the
+  overlay is open.
+- Shows an in-modal progress spinner/bar layered over the resource table for
+  all-properties exports when rows need missing detail fetched before JSONL can
+  be written.
+- Queues missing detail through the shared fetcher priority lane, so export can
+  fetch multiple rows concurrently while still respecting the configured fetch
+  concurrency cap and per credential/region rate buckets.
+- Calls root-model export helpers and reports result status.
+
+## Boundaries
+
+The form owns only text input focus and value state. This overlay owns path
+validation, warning state, export mode, progress state, and calls to
+`exportShownColumnsJSONL` or `exportAllPropertiesJSONL`. The form, warning, and
+progress states all render through the shared modal adapter over the resource
+table. The all-properties progress job is driven by normal detail-ready messages
+from `internal/fetch` so Bubble Tea can keep rendering while bounded fetch
+workers populate the detail cache.
+
+## Tests
+
+Use `screen_save_export_test.go` when changing path validation, warning
+behavior, export mode, or form focus behavior.

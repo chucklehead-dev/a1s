@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <ctrl+r> refresh   <e>      edit                
+Credential: sdk                                     <ctrl+d> delete                                 
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌────────────────────────────────────── YAML(east/i-0abc123) ──────────────────────────────────────┐
+│i-0abc123                                                                                         │
+│(no properties returned)                                                                          │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <AWS::EC2::Instance>    <yaml>                                                                     
+↑/k up • ↓/j down • esc back • : command • ? help                                                   

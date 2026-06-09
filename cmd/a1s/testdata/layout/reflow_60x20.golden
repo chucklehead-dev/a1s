@@ -1,0 +1,20 @@
+Scope:      east [Region]                           <ctrl+r>
+Credential: sdk                                     <shift+p
+Account:    Production [111111111111]               <+>     
+Region:     us-east-1                               <ctrl+d>
+┌─────────────────── instance(east)[3] ────────────────────┐
+│ Identifier      Arn                                      │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                │
+│ bucket-beta     arn:aws:s3:::bucket-beta                 │
+│ bucket-gamma                                             │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│3 loaded                                                  │
+└──────────────────────────────────────────────────────────┘
+ <AWS::EC2::Instance>                                       
+↑/↓/←/→ h/j/k/l scroll • enter select • esc back • : command

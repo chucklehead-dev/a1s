@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - v*
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to create, such as v0.1.0
+        required: true
+      dry_run:
+        description: Build a local snapshot without creating a tag or release
+        required: true
+        default: true
+        type: boolean
+      force_prerelease:
+        description: Mark the GitHub release as a prerelease after publishing
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Validate release input
+        id: release
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            VERSION="$GITHUB_REF_NAME"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$DRY_RUN" != "true" && "$GITHUB_REF_NAME" != "main" ]]; then
+            echo "Run releases from main; current ref is $GITHUB_REF_NAME" >&2
+            exit 2
+          fi
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "version must look like v0.1.0 or v0.1.0-rc.1" >&2
+            exit 2
+          fi
+          git fetch --tags --force
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            tagged="$(git rev-list -n 1 "$VERSION")"
+            current="$(git rev-parse HEAD)"
+            if [[ "$tagged" != "$current" ]]; then
+              echo "tag $VERSION already exists on $tagged, not current HEAD $current" >&2
+              exit 2
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Create release tag
+        if: ${{ github.event_name == 'workflow_dispatch' && ! inputs.dry_run }}
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            git tag -a "$VERSION" -m "Release $VERSION"
+            git push origin "$VERSION"
+          fi
+
+      - name: Build dry-run snapshot
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: latest
+          args: release --snapshot --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish release
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && ! inputs.dry_run) }}
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: latest
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Mark prerelease
+        if: ${{ github.event_name == 'workflow_dispatch' && ! inputs.dry_run && inputs.force_prerelease }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: gh release edit "$VERSION" --prerelease

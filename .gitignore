@@ -1,0 +1,29 @@
+# Compiled binaries
+/a1s
+/main
+
+# a1s local runtime artifacts
+/a1s-debug.log
+/a1s-aws-*.jsonl
+
+# hegel-go's local example database (property-test counterexample cache)
+/.hegel/
+AGENTS.md
+/.agents/
+/.claude/
+/.worktrees/
+
+
+.tmp/
+node_modules/
+
+
+# Terraform/OpenTofu local state and plugin data
+**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+
+.vscode/

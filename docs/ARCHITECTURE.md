@@ -1,0 +1,362 @@
+# Architecture Guide
+
+This guide documents the load-bearing architecture and invariants for `a1s`.
+Read it before changing model flow, runtime construction, fetch behavior,
+write-path handling, or stale-result guards.
+
+## Layering
+
+The intended dependency direction is:
+
+```text
+runtime -> {config, fetch, prefetchstate, scopecache, typecache}
+fetch -> {config, props}
+awsclient -> AWS SDK
+config/props/typecache/scopecache/prefetchstate -> no project packages
+```
+
+`internal` packages have no Bubble Tea model dependencies. AWS SDK-backed
+implementations live in `internal/awsclient`; UI shaping and state stay in
+`cmd/a1s`.
+
+`internal/runtime` owns process-level construction: persisted stores, caches,
+fetch config, fetcher, fetch panic hook, and dependency slots used by tests. It
+does not own AWS session semantics; scope definitions, credential resolution,
+resource type selection, client construction, and active target transitions
+remain in `cmd/a1s`.
+
+`internal/tui` owns small reusable Bubble Tea components used by `cmd/a1s`:
+selection state, safe table replacement, filtered palettes, and named text
+forms. These components may wrap Charm v2 primitives, but they do not import the
+root `model`, start AWS work, persist config, or route screens. Screens adapt
+component state into app-specific commands and messages. Component-level
+contracts live in `docs/components/`.
+
+## Model Shape
+
+The app uses one root `model` plus a `screen` enum. Screens are not `tea.Model`s.
+Each screen is a plain struct with methods shaped like:
+
+```go
+update(m *model, msg tea.Msg) tea.Cmd
+view(m *model) string
+setSize(w, h int)
+```
+
+Screen methods mutate the root model through `*model`. Do not split screens into
+independent Bubble Tea models unless the whole architecture is intentionally
+revisited.
+
+Reusable `internal/tui` components are embedded inside these screen structs.
+They own local interaction state only; screen methods remain responsible for
+root-model mutation, app effects, and command creation. Screen and overlay
+ownership lives in `docs/screens/`.
+
+Not every extraction belongs in `internal/tui`. App-specific pure helpers such
+as command/resource matching, resource-table column projection, SSO registration
+workflow handling, and SSO role row merging stay in `cmd/a1s` when they depend
+on app concepts like credentials, scopes, resource aliases, or AWS discovery
+state.
+
+## Update Dispatch
+
+`model_update.go` handles global and top-level messages before routing to the
+active overlay or screen.
+
+The important order is:
+
+1. Window sizing and global keys.
+2. Spinner ticks.
+3. Top-level errors and async results.
+4. List, detail, schema, editor, mutation, and resume messages.
+5. Active overlay if one is open.
+6. Active screen otherwise.
+
+This order is load-bearing. Keep stale guards and top-level error/mutation
+routing in the same relative position unless a focused test proves the new order.
+Mutation, page-error, and screen-local error messages must not be hidden by an
+open overlay.
+
+## Overlays
+
+The command/resource-type prompt can render as the full-screen resource-type
+picker after scope selection and as the `:` overlay over the browser and
+top-level tables when no modal is active.
+`overlayKind` selects modal browser surfaces.
+
+Overlay-only surfaces:
+
+- `overlayColumns`: column picker.
+- `overlayConfirm`: shared yes/no confirmation.
+- `overlayCredentialEncryption`: first-use modal passphrase prompt before
+  sensitive SSO credentials can be written.
+
+Top-level non-browser surfaces:
+
+- `screenContextTable`: credentials, scopes, and read-only resource-type aliases.
+
+There is no action menu. Copying resource identifiers and console URLs should
+move through explicit row actions or future commands instead of a generic
+resource menu.
+
+`goBack()` closes an overlay first. Without an overlay, list/detail screens step
+back to the command/resource-type prompt or the list.
+
+See `docs/screens/` for per-surface ownership and maintenance notes.
+
+## View And Layout
+
+`View()` composes `headerView()`, body, and `footerView()` with
+`lipgloss.JoinVertical`, then wraps the full frame with `tea.NewView`.
+
+Call `propagateSize()` after any layout-affecting state change. Hotkey help is
+context-sensitive and comes from the active controller. Controllers can implement
+`helpLayoutController` to split help into header actions and footer navigation.
+Table surfaces keep movement, selection/back, command-palette, mark/range, and
+global help in the footer; contextual verbs such as create, edit, delete,
+refresh, save/export, YAML, SSO actions, and rename belong in the header.
+
+`ctrl+c` remains a hard quit path but is not listed as footer help; the
+user-facing quit command is `q!` from the command prompt.
+
+`footerView`, `helpBindings`, and `helpLayout` must be side-effect-free reads of
+`model`. `propagateSize()` renders the footer to measure it.
+
+Layout heights are measured, not hard-coded. `bodyHeight()` reserves the footer
+with `lipgloss.Height(m.footerView())`. The only hard-coded exception is
+`headerHeight = 1`, because the header truncates to one line. New chrome should
+measure with `lipgloss.Height` and `lipgloss.Width`.
+
+## Styles
+
+`Styles` is the value form derived from `palette` and stored on `model`. Some
+render paths still use package-global shims such as `accentStyle` and `dimStyle`,
+populated by `installStyles`.
+
+The shell receives header label/value/logo styles plus body and prompt border
+colors from this value object. Table and modal body borders use the body border
+color; the command prompt uses the prompt border color. This is still a
+deliberate migration state. Convert render paths gradually, one surface at a
+time, and keep byte-identical assertions where defaults should not visibly
+change.
+
+Table constructors use `appTableStyles()` so selected rows render consistently
+with Lip Gloss reverse video. Shell body titles render the table name, optional
+scope in parentheses, and item count in brackets; punctuation, scope, and count
+styles are split so the ANSI16 palette can color them independently.
+
+## Scope And Resume
+
+Browsing scope is built from v3 scope definitions:
+
+- `Credential`: SDK profile, assume-role, SSO registration, or SSO role.
+- `RegionScope`: one credential plus one AWS region.
+- `GroupScope`: a named collection of region scopes browsed together.
+- `ActiveScope`: persisted scope kind/id plus resource type.
+
+The `ScopeIndex` in `internal/config` validates scope references, resolves
+aliases, and preserves the shared first-come-first-served alias namespace for
+region and group scopes. Resource type aliases live in the command-prompt
+first-token namespace and must not shadow built-in command aliases.
+
+`newModelWithRuntime` runs the startup router on every launch. A complete
+`activeScope` resumes into the resource list. When there are no credentials and
+no scopes, startup opens the credentials table so the first useful action is
+credential creation. Other incomplete startup states open the scope table. If a
+selected scope has a remembered `activeScope.resourceType`, scope activation
+loads that resource table directly; otherwise it opens the resource-type picker.
+
+The header derives from the active region scope or group runtime plus the active
+resource type. Display aliases are read from the refreshed scope index so scope
+renames update the context header and resource table title without rebuilding
+the AWS clients. Do not add a third stored breadcrumb.
+
+Credential identity is resolved before a `RegionScope` becomes active. SSO role
+credentials carry account and role metadata from config. Assume-role credentials
+derive the account from the role ARN. SDK profile credentials first use
+`aws.Credentials.AccountID` when the provider supplies it; otherwise
+`contextCredentialResolver` calls `sts:GetCallerIdentity` once per resolved
+credential and caches the resulting account ID with the runtime identity. Header
+account counts must read that runtime identity rather than guessing from table
+state.
+
+## Sensitive Credentials
+
+`internal/config.CredStore` owns sensitive credential persistence. Non-sensitive
+credential definitions live in `config.yaml`; SSO client registration secrets
+and SSO access/refresh tokens live in `credentials.yaml`, keyed by
+`ssoRegistration` credential ID.
+
+The file-backed store writes non-empty `Creds` as an age passphrase-encrypted
+YAML envelope with mode `0600`. Missing, empty, or zero-value credentials files
+load without a passphrase so fresh startup and `--reset-config` remain simple.
+Non-empty plaintext credentials are intentionally rejected instead of migrated.
+
+Startup checks whether `credentials.yaml` is encrypted and prompts for the
+passphrase before model construction. During TUI use, the first SSO registration
+or authorization action that would persist sensitive material opens
+`overlayCredentialEncryption` if the store has not been unlocked yet. The modal
+explains that the passphrase protects sensitive material such as SSO client
+secrets and refresh tokens. The passphrase stays in process memory and is only
+visible through the `CredStore` interface.
+
+## Session Caches
+
+Within-session maps are keyed from the active `browseScopeKey()` or from
+`(scope, type)`:
+
+- `typeCache`: resource type lists backed by the global type-name entry in
+  `scopecache`.
+- `schemaCache`: column names.
+- `listCache`: raw `ListResources` page data only, not rendered rows.
+- `createSchemaCache`: parsed schema and `ProvisioningType`, backed by global
+  `typecache`.
+
+Rows are re-derived on restore so refreshed detail can be reflected. List refresh
+deletes the `listCache` entry before paging so it genuinely reloads.
+
+`internal/scopecache` also stores non-sensitive discovery rows that are slow to
+re-list during scope setup:
+
+- SSO account/role rows keyed by SSO registration credential ID plus an SSO
+  registration fingerprint.
+- Enabled region rows keyed by credential ID plus a credential fingerprint.
+- Global public CloudFormation resource type names, shared across scopes.
+
+## Detail Fetch And Prefetch
+
+`internal/fetch` provides two lanes:
+
+- Background detail prefetch through `EnqueueDetail` or scoped
+  `EnqueueDetailRequest`.
+- Priority detail fetch through `EnqueueDetailPriority` for the resource the user
+  just opened.
+
+The priority lane uses a dedicated CloudControl client. `Reset(gen, ...)`
+cancels the prior generation's context.
+
+Background `GetResource` prefetch is gated by
+`shouldPrefetchDetails(typeName)`, backed by `internal/prefetchstate`. It runs
+only for types with sparse rows or columns omitted by `ListResources`. All
+detail reads use the same fetcher admission path and carry a rate bucket key.
+In production that key is the resolved credential plus AWS region, so
+`fetch.ratePerSecond`, `fetch.burst`, and `--rate` apply per credential/region
+bucket while `detailFetchers` remains the global concurrency cap. In group
+browsing, detail requests carry the row's origin scope, type, identifier, getter,
+and rate bucket so a row from one region is never fetched through or throttled
+with another region's client. On-demand detail fetch is never gated. List page
+fill is not gated and continues while priority detail fetches are in flight.
+
+With no prefetch state store wired, tests default to prefetching everything.
+
+## Write Operations
+
+Create, delete, and update confirm through the shared confirm screen, then
+monitor completion asynchronously and refresh.
+
+The initial mutation command returns `mutationStartedMsg`. Its handler starts
+`awaitMutationCmd`, which waits on the CloudControl resource request waiter and
+returns `mutationDoneMsg`. The waiter timeout is separate from the shorter
+initial AWS call timeout.
+
+Create/edit use the user's `$EDITOR`; there is no in-TUI editor. Shared editor
+mechanics live in `model_editor.go`:
+
+- Temp file creation.
+- Editor launch and close handling.
+- Path ownership checks.
+- File read.
+- Error annotation.
+- Unchanged-body cancellation.
+- Reopen behavior.
+
+Operation policy remains separate:
+
+- Create builds a skeleton and validates desired state.
+- Edit loads fresh current state, validates a diff, computes a JSON patch, and
+  renders a unified diff.
+- `NON_PROVISIONABLE` types block create.
+- `IMMUTABLE` update confirmation includes a warning because the operation
+  deletes and recreates.
+
+`createSess` and `editSess` stay alive through the waiter because async failures
+can reopen the editor with the error annotated. `sourcePath` rides mutation
+messages to match the result to the right session. Terminal paths clear the
+session and remove the temp file.
+
+Delete and edit work from list and detail. Create, columns, save/export,
+prefetch-all, and grouped errors are list-only.
+
+Edit and delete are row-scoped. In a group view, they use the selected row's
+origin `RegionScope`, not the active group as a whole.
+
+Resource-list origin metadata is displayed through normal columns. Group views
+include `AccountID` and `Region` by default; single `RegionScope` views can
+add those columns from the column picker when needed.
+
+Marked delete uses the same batch machinery as single-row delete. A confirmed
+batch starts delete requests in parallel chunks. On the first failure, the
+delete-error prompt asks the operator to abort, retry, or continue, with a
+batch-scoped ignore-further-errors checkbox seeded from
+`delete.ignoreFurtherErrorsDefault`.
+
+Create in a single region scope uses that scope. Create in a group opens a
+flattened region-scope selection overlay first, then submits only to the chosen
+scope.
+
+## Stale-Result Guards
+
+Commands run concurrently, so results can land after navigation. Unguarded
+handlers paint stale data. When adding a loader:
+
+1. Decide what the payload is a function of: generation, `(scope, type)`, or
+   both.
+2. Put that discriminator on the message struct.
+3. Check it in the handler.
+4. Drop the result on mismatch.
+
+Use `gen` for per-browse content: detail, list pages, and mutations. Generation
+bumps on every scope/type/refresh re-entry to the list. List refresh keeps the
+same scope/type but bumps `gen`, so scope/type-only guards are insufficient.
+
+Use `(scope, type)` for pure functions of scope/type: type lists, schemas, type
+descriptions, and edit preparation.
+
+Known exceptions:
+
+- SSO account/role load messages are keyed by `CredentialID` plus an SSO
+  registration fingerprint because they derive from the selected SSO registration
+  credential.
+- Credential region load messages are keyed by `CredentialID` plus a credential
+  fingerprint because they derive from the selected credential provider payload.
+- Editor close messages match the current create/edit session path.
+- Device-auth polling is deliberately unguarded. Only the device-auth screen
+  rearms polling, so navigation away strands the chain harmlessly.
+
+Screen-local load failures should use a discriminated message type, per-screen
+`err`, top-level routing, and clear-on-load behavior. `m.status` is for global or
+transient notices.
+
+## Invariants And Gotchas
+
+- Charm v2 is mandatory. Root `View()` returns `tea.View`; keyboard events are
+  `tea.KeyPressMsg`; bubbles components render `string` that the root wraps in
+  `tea.NewView`.
+- Do not use test helpers that target Bubble Tea v1 model interfaces.
+- `ssoClient` token-refresh methods must use pointer receivers so refreshed
+  tokens persist on the shared instance.
+- Bubble Tea v2 recovers `tea.Cmd` goroutine panics. Do not wrap ordinary
+  command loaders in `recover()`.
+- Raw goroutines started outside Bubble Tea need their own panic recovery. The
+  fetch pool does this because its workers are raw goroutines.
+- CloudControl `ListResources` rows can be sparse; columns such as ARN may be
+  blank until `GetResource` fills detail.
+- Surface AWS errors through `formatAWSError`, classified by smithy error code.
+  Do not classify by message-string matching or token-bearing fields.
+- Scope runtime construction must resolve credentials before building AWS
+  clients. Surface credential challenges through the prompt broker; do not read
+  MFA or refresh input from stdin.
+- `RegionScope` is always single-region. Multi-region browsing is a
+  `GroupScope`.
+- `browseScopeKey()` must distinguish a region scope from a group scope so
+  duplicate resource identifiers across scopes cannot collide.

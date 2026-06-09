@@ -1,0 +1,123 @@
+package tableview
+
+import (
+	"testing"
+
+	"charm.land/bubbles/v2/table"
+)
+
+func TestSetDataClampsCursorAndTracksSelectedKey(t *testing.T) {
+	tv := New[string](table.New(table.WithFocused(true)))
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"a"}, {"b"}, {"c"}},
+		[]string{"a", "b", "c"},
+	)
+	tv.SetCursor(2)
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}, {Title: "B", Width: 10}},
+		[]table.Row{{"a", "1"}},
+		[]string{"a"},
+	)
+
+	if got := tv.Cursor(); got != 0 {
+		t.Fatalf("cursor = %d, want clamped 0", got)
+	}
+	key, ok := tv.SelectedKey()
+	if !ok || key != "a" {
+		t.Fatalf("selected key = %q,%v; want a,true", key, ok)
+	}
+	if got := len(tv.Columns()); got != 2 {
+		t.Fatalf("columns = %d, want 2", got)
+	}
+	if got := len(tv.Rows()[0]); got != 2 {
+		t.Fatalf("row cells = %d, want 2", got)
+	}
+}
+
+func TestReplaceDataClampsRawTableCursor(t *testing.T) {
+	tbl := table.New(table.WithFocused(true))
+	ReplaceData(
+		&tbl,
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"a"}, {"b"}, {"c"}},
+	)
+	tbl.SetCursor(2)
+
+	ReplaceData(
+		&tbl,
+		[]table.Column{{Title: "A", Width: 10}, {Title: "B", Width: 10}},
+		[]table.Row{{"a", "1"}},
+	)
+
+	if got := tbl.Cursor(); got != 0 {
+		t.Fatalf("cursor = %d, want clamped 0", got)
+	}
+	if got := len(tbl.Columns()); got != 2 {
+		t.Fatalf("columns = %d, want 2", got)
+	}
+	if got := len(tbl.Rows()[0]); got != 2 {
+		t.Fatalf("row cells = %d, want 2", got)
+	}
+}
+
+func TestReplaceDataAllowsEmptyRows(t *testing.T) {
+	tbl := table.New(table.WithFocused(true))
+	ReplaceData(&tbl, []table.Column{{Title: "A", Width: 10}}, []table.Row{{"a"}})
+
+	ReplaceData(&tbl, []table.Column{{Title: "B", Width: 10}}, nil)
+
+	if got := len(tbl.Rows()); got != 0 {
+		t.Fatalf("rows = %d, want 0", got)
+	}
+	if got := tbl.Columns()[0].Title; got != "B" {
+		t.Fatalf("column title = %q, want B", got)
+	}
+}
+
+func TestSelectionDelegatesToKeys(t *testing.T) {
+	tv := New[int](table.New(table.WithFocused(true)))
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"0"}, {"1"}, {"2"}, {"3"}},
+		[]int{0, 1, 2, 3},
+	)
+	selectable := func(i int, key int) bool { return key != 2 }
+
+	if !tv.ToggleMark(selectable) {
+		t.Fatal("toggle should mark row 0")
+	}
+	tv.SetCursor(3)
+	if !tv.MarkRange(selectable) {
+		t.Fatal("range should mark selectable rows")
+	}
+	for _, key := range []int{0, 1, 3} {
+		if !tv.Marked(key) {
+			t.Fatalf("missing mark %d in %#v", key, tv.Marks())
+		}
+	}
+	if tv.Marked(2) {
+		t.Fatalf("unselectable key marked: %#v", tv.Marks())
+	}
+	got := tv.OrderedMarked()
+	if len(got) != 3 || got[0] != 0 || got[1] != 1 || got[2] != 3 {
+		t.Fatalf("ordered marks = %v, want [0 1 3]", got)
+	}
+}
+
+func TestClearMarksReportsChange(t *testing.T) {
+	tv := New[string](table.New())
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"a"}},
+		[]string{"a"},
+	)
+	tv.ToggleMark(nil)
+
+	if !tv.ClearMarks() {
+		t.Fatal("clear should report changed state")
+	}
+	if tv.ClearMarks() {
+		t.Fatal("second clear should report no change")
+	}
+}

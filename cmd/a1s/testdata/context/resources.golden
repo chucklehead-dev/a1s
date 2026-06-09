@@ -1,0 +1,30 @@
+Scope:      n/a                                     <r>       region   <g>       group              
+Credential: n/a                                     <ctrl+d>  delete   <shift+r> rename             
+Account:    n/a                                                                                     
+Region:     n/a                                                                                     
+┌──────────────────────────────────────────── scope[3] ────────────────────────────────────────────┐
+│ Alias     Kind       AccountID       Region          Credential                                  │
+│ east      region                     us-east-1       sdk                                         │
+│ west      region                     us-west-2       sdk                                         │
+│ both      group                      2 regions       2: west, east                               │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <scope>                                                                                            
+↑/k up • ↓/j down • enter select • esc back • : command • space mark • ctrl+space range …           

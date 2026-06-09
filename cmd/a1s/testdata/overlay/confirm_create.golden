@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <y> submit       <e> edit again                 
+Credential: sdk                                     <n> cancel                                      
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌──────────────────────────────────────────── confirm ─────────────────────────────────────────────┐
+│Create AWS::EC2::Instance                                                                         │
+│                                                                                                  │
+│BucketName: my-bucket                                                                             │
+│                                                                                                  │
+│Submit this resource for creation?                                                                │
+│                                                                                                  │
+│y/enter submit · e edit again · n/esc cancel                                                      │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <confirm>    <AWS::EC2::Instance>                                                                  
+y submit • e edit again • n cancel • ? help                                                         

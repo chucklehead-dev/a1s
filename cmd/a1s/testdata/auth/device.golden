@@ -1,0 +1,30 @@
+Scope:      n/a                                                                                     
+Credential: n/a                                                                                     
+Account:    n/a                                                                                     
+Region:     n/a                                                                                     
+┌────────────────────────────────────────────── auth ──────────────────────────────────────────────┐
+│Authorize a1s                                                                                     │
+│                                                                                                  │
+│Open the following URL in your browser to authorize this device:                                  │
+│                                                                                                  │
+│https://device.sso.us-east-1.amazonaws.com/?user_code=ABCD-EFGH                                   │
+│                                                                                                  │
+│⣾  waiting for authorization…                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+                 ⚠ credentials passphrase required before saving sensitive material                 
+esc back • ? help                                                                                   

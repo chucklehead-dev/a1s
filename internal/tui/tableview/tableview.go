@@ -1,0 +1,115 @@
+package tableview
+
+import (
+	"charm.land/bubbles/v2/table"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/chucklehead-dev/a1s/internal/tui/selection"
+)
+
+// Model wraps bubbles/table with keyed selection and safe row/column updates.
+type Model[K comparable] struct {
+	tbl  table.Model
+	keys []K
+	sel  selection.Model[K]
+}
+
+// New returns a tableview around tbl.
+func New[K comparable](tbl table.Model) Model[K] {
+	return Model[K]{tbl: tbl, sel: selection.New[K]()}
+}
+
+// Update delegates table interaction to the wrapped bubbles table.
+func (m *Model[K]) Update(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	m.tbl, cmd = m.tbl.Update(msg)
+	return cmd
+}
+
+func (m *Model[K]) View() string { return m.tbl.View() }
+
+func (m *Model[K]) SetWidth(w int)  { m.tbl.SetWidth(w) }
+func (m *Model[K]) SetHeight(h int) { m.tbl.SetHeight(h) }
+func (m *Model[K]) SetSize(w, h int) {
+	m.SetWidth(w)
+	m.SetHeight(h)
+}
+
+func (m *Model[K]) Cursor() int       { return m.tbl.Cursor() }
+func (m *Model[K]) SetCursor(n int)   { m.tbl.SetCursor(n) }
+func (m *Model[K]) Rows() []table.Row { return m.tbl.Rows() }
+func (m *Model[K]) Columns() []table.Column {
+	return m.tbl.Columns()
+}
+
+func (m *Model[K]) SetRows(rows []table.Row)       { m.tbl.SetRows(rows) }
+func (m *Model[K]) SetColumns(cols []table.Column) { m.tbl.SetColumns(cols) }
+
+// SetData replaces columns, rows, and row keys. It clears rows before changing
+// columns so bubbles/table never renders stale rows against a new column shape.
+func (m *Model[K]) SetData(cols []table.Column, rows []table.Row, keys []K) {
+	ReplaceData(&m.tbl, cols, rows)
+	m.keys = append(m.keys[:0], keys...)
+}
+
+// ReplaceData safely replaces columns and rows on a raw bubbles table. It clears
+// rows before changing columns so bubbles/table never renders stale rows against
+// a new column shape, then reclamps the cursor when rows are present.
+func ReplaceData(tbl *table.Model, cols []table.Column, rows []table.Row) {
+	cursor := tbl.Cursor()
+	tbl.SetRows(nil)
+	tbl.SetColumns(cols)
+	tbl.SetRows(rows)
+	if len(rows) == 0 {
+		return
+	}
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor >= len(rows) {
+		cursor = len(rows) - 1
+	}
+	tbl.SetCursor(cursor)
+}
+
+// SetUnkeyedData safely replaces columns and rows, preserving cursor where
+// possible. Existing keys are discarded.
+func (m *Model[K]) SetUnkeyedData(cols []table.Column, rows []table.Row) {
+	m.SetData(cols, rows, nil)
+}
+
+func (m *Model[K]) Keys() []K {
+	return append([]K(nil), m.keys...)
+}
+
+func (m *Model[K]) SelectedKey() (K, bool) {
+	cursor := m.tbl.Cursor()
+	var zero K
+	if cursor < 0 || cursor >= len(m.keys) {
+		return zero, false
+	}
+	return m.keys[cursor], true
+}
+
+func (m *Model[K]) ToggleMark(selectable func(int, K) bool) bool {
+	return m.sel.Toggle(m.keys, m.tbl.Cursor(), selectable)
+}
+
+func (m *Model[K]) MarkRange(selectable func(int, K) bool) bool {
+	return m.sel.MarkRange(m.keys, m.tbl.Cursor(), selectable)
+}
+
+func (m *Model[K]) ClearMarks() bool { return m.sel.Clear() }
+func (m *Model[K]) Marked(key K) bool {
+	return m.sel.Marked(key)
+}
+func (m *Model[K]) MarkCount() int { return m.sel.Count() }
+func (m *Model[K]) OrderedMarked() []K {
+	return m.sel.Ordered(m.keys)
+}
+func (m *Model[K]) Marks() map[K]struct{} {
+	return m.sel.Marks()
+}
+func (m *Model[K]) SetMarks(marks map[K]struct{}) {
+	m.sel.SetMarks(marks)
+}

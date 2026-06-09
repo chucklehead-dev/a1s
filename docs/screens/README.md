@@ -1,0 +1,50 @@
+# TUI Screens
+
+This directory documents the screen and overlay controllers in `cmd/a1s`.
+Screens are not independent `tea.Model`s. Each controller mutates the root
+`model` through `update(m *model, msg tea.Msg) tea.Cmd`, renders with
+`view(m *model) string`, accepts measured body size through `setSize`, and
+reports live help through `helpBindings` or an optional `helpLayout`.
+
+## Registry
+
+`cmd/a1s/registry.go` is the single registration point for screens and overlays.
+Add new surfaces there so update routing, body rendering, size propagation, back
+navigation, overlay labels, and text-entry suppression stay in one place.
+
+Full-screen states:
+
+- [`screenDeviceAuth`](device-auth.md)
+- [`screenResourceType`](resource-type.md)
+- [`screenResourceList`](resource-list.md)
+- [`screenResourceDetail`](resource-detail.md)
+- [`screenContextTable`](context-table.md)
+
+Overlay surfaces:
+
+- [`overlayTypePalette`](resource-type.md)
+- [`overlayColumns`](columns.md)
+- [`overlayGroupedErrors`](grouped-errors.md)
+- [`overlayDeleteError`](delete-error.md)
+- [`overlayCreateTarget`](create-target.md)
+- [`overlaySaveExport`](save-export.md)
+- [`overlayPrefetchWarning`](prefetch-warning.md)
+- [`overlayConfirm`](confirm.md)
+- [`overlayCredentialPrompt`](credential-prompt.md)
+
+## Maintenance Rules
+
+- Keep root-model mutation, app effects, AWS work, persistence, and routing in
+  screens or root-model helpers, not in reusable `internal/tui` components.
+- Keep `helpBindings` and `helpLayout` side-effect free. Footer rendering
+  measures layout and may call them during size propagation.
+- Put stable table/navigation help in the footer and context-specific action
+  help in the header when a surface implements `helpLayout`.
+- Guard async loader results by generation, scope, type, or screen-specific IDs
+  before repainting active surfaces.
+- Preserve existing keybindings, config shape, cache paths, stale guards,
+  CloudControl behavior, and golden output unless a task explicitly changes
+  them.
+- When splitting a screen, split by ownership boundary: rows, workflow
+  orchestration, mutation adapters, and reusable components should not keep the
+  same implicit state machine hidden across files.

@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <y> confirm   <n> cancel                        
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌──────────────────────────────────────────── confirm ─────────────────────────────────────────────┐
+│⚠ Delete AWS::EC2::Instance                                                                       │
+│                                                                                                  │
+│identifier:                                                                                       │
+│bucket-beta                                                                                       │
+│scope: east us-east-1                                                                             │
+│                                                                                                  │
+│This permanently deletes the resource and cannot be undone.                                       │
+│                                                                                                  │
+│y/enter confirm · n/esc cancel                                                                    │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <confirm>    <AWS::EC2::Instance>                                                                  
+y confirm • n cancel • ? help                                                                       

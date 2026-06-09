@@ -1,0 +1,338 @@
+package main
+
+import (
+	"log"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/chucklehead-dev/a1s/internal/props"
+)
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Tee every message to the debug log when A1S_DEBUG is set (see main.go). This
+	// is the only place to watch the async message flow; it never touches View, so
+	// it cannot perturb the pure-state render tests.
+	if debug {
+		log.Printf("%T %+v", msg, msg)
+	}
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		return m, m.handleWindowSize(msg)
+
+	case tea.KeyPressMsg:
+		if cmd, handled := m.handleGlobalKeys(msg); handled {
+			return m, cmd
+		}
+
+	case spinner.TickMsg:
+		return m, m.handleSpinnerTick(msg)
+
+	case errMsg:
+		m.handleErrMsg(msg)
+		return m, nil
+
+	case resourcesPageMsg:
+		return m, m.handleResourcesPage(msg)
+
+	case resourcesPageErrMsg:
+		m.handleResourcesPageErr(msg)
+		return m, nil
+
+	case resourceDetailReadyMsg:
+		return m, m.handleResourceDetailReady(msg)
+
+	case resourceFilterDebouncedMsg:
+		return m, m.handleResourceFilterDebounced(msg)
+
+	case createSchemaLoadedMsg:
+		return m, m.handleCreateSchemaLoaded(msg)
+
+	case editReadyMsg:
+		return m, m.handleEditReady(msg)
+
+	case editorClosedMsg:
+		return m, m.handleEditorClosedMsg(msg)
+
+	case mutationStartedMsg:
+		return m, m.handleMutationStarted(msg)
+
+	case mutationStartErrMsg:
+		return m, m.handleMutationStartErr(msg)
+
+	case mutationDoneMsg:
+		return m, m.handleMutationDone(msg)
+
+	case deleteBatchStartedMsg:
+		return m, m.handleDeleteBatchStarted(msg)
+
+	case deleteBatchDoneMsg:
+		return m, m.handleDeleteBatchDone(msg)
+
+	case resumeSessionMsg:
+		return m, m.handleResumeSession()
+	}
+
+	// Route to the active overlay if one is open, else the active screen.
+	var cmd tea.Cmd
+	if m.overlay != overlayNone {
+		cmd = m.updateOverlay(msg)
+	} else {
+		cmd = m.updateScreen(msg)
+	}
+	return m, cmd
+}
+
+func (m *model) handleWindowSize(msg tea.WindowSizeMsg) tea.Cmd {
+	m.width, m.height = msg.Width, msg.Height
+	m.help.SetWidth(msg.Width)
+	m.propagateSize()
+	return nil
+}
+
+func (m *model) handleSpinnerTick(msg spinner.TickMsg) tea.Cmd {
+	if m.spinnerActive {
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+		return cmd
+	}
+	return nil
+}
+
+func (m *model) handleErrMsg(msg errMsg) {
+	m.status = "⚠ " + formatAWSError(msg.err)
+	m.spinnerActive = false
+}
+
+func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
+	// List data is handled at the top level so an in-flight page that lands while
+	// a picker overlay is open is still applied; the screen owns stale-guarding and
+	// row building.
+	return m.resourceList.update(m, msg)
+}
+
+func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
+	// Clear the list loading flag only for the current generation's page load.
+	if msg.gen != m.gen ||
+		(msg.typeName != "" && (m.aws == nil || msg.typeName != m.aws.typeName)) ||
+		!msg.browseScope(m).matches(m.browseScope()) {
+		return
+	}
+	if m.activeGroupScopeID != "" {
+		m.recordGroupListingError(msg)
+		m.noteGroupPageDone()
+		m.resourceList.loading = m.groupPageLoads > 0
+		return
+	}
+	m.resourceList.err = formatAWSError(msg.err)
+	m.spinnerActive = false
+	m.resourceList.loading = false
+}
+
+func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
+	// Always re-arm the waiter so streamed results never back up.
+	wait := waitForDetail(m.fetch.Results())
+	// Drop stale results from a superseded browse generation.
+	if msg.gen != m.gen {
+		return wait
+	}
+	ref := msg.resourceRef(m)
+	if msg.typeName != "" && m.aws != nil && msg.typeName != m.aws.typeName {
+		return wait
+	}
+	detailOpen := m.state == screenResourceDetail && m.resourceDtl.ref(m).matches(ref)
+	renderDetail := detailOpen && !m.resourceDtl.loaded
+	if msg.err == nil {
+		if m.fetch != nil {
+			typeName := msg.typeName
+			if typeName == "" && m.aws != nil {
+				typeName = m.aws.typeName
+			}
+			if typeName != "" {
+				m.fetch.Store(ref.scope.cacheKey(), typeName, msg.identifier, msg.json)
+			}
+		}
+		m.resourceList.patchDetailRef(m, ref)
+		// Detail opened before its fetch landed (cache miss / single-resource
+		// refresh): render it from the freshly-cached JSON.
+		if renderDetail {
+			m.resourceDtl.showRef(ref, props.PropertiesToYAML(msg.json))
+		}
+	} else if renderDetail {
+		// Surface the error only for the fetch the open detail view is waiting on.
+		m.resourceDtl.showErrorRef(ref, msg.err)
+	}
+	m.handleExportDetailReady(msg, ref)
+	m.spinnerActive = m.saveExport.job.active || !m.fetch.Idle()
+	return wait
+}
+
+func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
+	// The type description is a pure function of (scope, type); guard on both
+	// (no gen). Cache it, then launch create if this load was awaited by create.
+	if m.aws == nil || msg.typeName != m.aws.typeName {
+		return nil
+	}
+	if m.createSess.active {
+		if msg.scopeKey != m.createSess.scopeKey {
+			return nil
+		}
+	} else if msg.scopeKey != m.browseScopeKey() {
+		return nil
+	}
+	parsed, _ := props.ParseSchemaForCreate(msg.schema)
+	if msg.schema != "" || msg.provisioning != "" {
+		scope := browseScopeFromCacheKey(msg.scopeKey).withFallback(m.browseScope())
+		m.createSchemaCache[schemaKeyForScope(scope, msg.typeName)] = createSchemaEntry{raw: msg.schema, parsed: parsed, provisioning: msg.provisioning}
+	}
+	if m.createSess.active && m.createSess.pending && m.createSess.typeName == msg.typeName {
+		if m.blockNonProvisionable(msg.provisioning, msg.typeName) {
+			return nil
+		}
+		m.createSess.schema = msg.schema
+		m.createSess.parsed = parsed
+		return m.startCreateEditor()
+	}
+	return nil
+}
+
+func (m *model) handleEditorClosedMsg(msg editorClosedMsg) tea.Cmd {
+	// Route the close to the flow that owns the temp path; unmatched paths are
+	// stale and ignored by the create handler.
+	if m.editSess.active && msg.path == m.editSess.path {
+		return m.handleEditEditorClosed(msg)
+	}
+	return m.handleEditorClosed(msg)
+}
+
+func (m *model) handleResumeSession() tea.Cmd {
+	if cmd, ok := m.resumeActiveScope(); ok {
+		return cmd
+	}
+	if len(m.cfg.Credentials) == 0 && len(m.cfg.RegionScopes) == 0 && len(m.cfg.GroupScopes) == 0 {
+		return m.openContextTable(contextTableCredentials)
+	}
+	return m.openContextTable(contextTableResources)
+}
+
+func (m *model) updateScreen(msg tea.Msg) tea.Cmd {
+	if e, ok := screenRegistry[m.state]; ok {
+		return e.get(m).update(m, msg)
+	}
+	return nil
+}
+
+func (m *model) updateOverlay(msg tea.Msg) tea.Cmd {
+	if e, ok := overlayRegistry[m.overlay]; ok {
+		return e.get(m).update(m, msg)
+	}
+	return nil
+}
+
+// handleGlobalKeys processes app-wide bindings. It returns handled=true when it
+// fully consumes the key. Single-character bindings are suppressed while a
+// text-entry/filter is focused so typed characters reach the input.
+func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	// ctrl+c always quits, regardless of focus.
+	if msg.String() == "ctrl+c" {
+		return tea.Quit, true
+	}
+
+	if m.textEntryFocused() {
+		return nil, false
+	}
+
+	switch {
+	case key.Matches(msg, m.keys.Help):
+		m.help.ShowAll = !m.help.ShowAll
+		m.propagateSize()
+		return nil, true
+
+	case resourceFilterKey(msg) && m.resourceFilterAvailable():
+		return m.openResourceFilter(), true
+
+	case key.Matches(msg, m.keys.Filter) && m.commandPaletteAvailable():
+		return m.openTypePalette(), true
+	}
+
+	// Browser-only navigation hotkeys (no overlay already open).
+	if m.overlay == overlayNone && (m.state == screenResourceList || m.state == screenResourceDetail) {
+		switch {
+		case key.Matches(msg, m.keys.Columns):
+			// Columns apply to the list; only open the picker from the list screen.
+			if m.state == screenResourceList {
+				return m.openColumnPicker(), true
+			}
+		case key.Matches(msg, m.keys.Errors):
+			if m.state == screenResourceList {
+				return m.openGroupedErrors(), true
+			}
+		case key.Matches(msg, m.keys.Prefetch):
+			if m.state == screenResourceList {
+				return m.beginPrefetchAll(), true
+			}
+		case key.Matches(msg, m.keys.Create):
+			// Create is list-only: it seeds a new resource of the current type.
+			if m.state == screenResourceList {
+				return m.openCreate(), true
+			}
+		case key.Matches(msg, m.keys.Edit):
+			// Edit works from the list (selected row) AND the detail view (the open
+			// resource), like Delete. A no-op with no target (openEdit returns nil).
+			return m.openEdit(), true
+		case key.Matches(msg, m.keys.Delete):
+			// Delete works from the list (selected row) AND the detail view (the open
+			// resource). A no-op with no target (openDeleteOverlay returns nil).
+			return m.openDeleteOverlay(), true
+		case key.Matches(msg, m.keys.Save):
+			if m.state == screenResourceList {
+				return m.openSaveExport(), true
+			}
+		}
+	}
+
+	return nil, false
+}
+
+func (m *model) commandPaletteAvailable() bool {
+	if m.overlay != overlayNone {
+		return false
+	}
+	switch m.state {
+	case screenResourceList, screenResourceDetail:
+		return true
+	case screenContextTable:
+		return m.contextTable.mode == contextTableModeTable
+	default:
+		return false
+	}
+}
+
+func (m *model) resourceFilterAvailable() bool {
+	return m.overlay == overlayNone && m.state == screenResourceList
+}
+
+func resourceFilterKey(msg tea.KeyPressMsg) bool {
+	key := msg.Key()
+	return key.Mod == 0 && (key.Code == '/' || msg.String() == "/")
+}
+
+// textEntryFocused reports whether the active view has a focused text input or
+// an actively-editing list filter, in which case global single-char keys must
+// pass through.
+func (m *model) textEntryFocused() bool {
+	if m.overlay != overlayNone {
+		if e, ok := overlayRegistry[m.overlay]; ok && e.filterActive != nil {
+			return e.filterActive(m)
+		}
+		return false
+	}
+	switch m.state {
+	case screenResourceType:
+		return m.resourceType.prompt.Focused()
+	case screenContextTable:
+		return m.contextTable.textEntryFocused()
+	}
+	return false
+}

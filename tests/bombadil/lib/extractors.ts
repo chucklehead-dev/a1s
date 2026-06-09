@@ -1,0 +1,727 @@
+import { extract, type Action } from "@antithesishq/bombadil/terminal";
+
+export type ScreenName =
+  | "startup"
+  | "device-auth"
+  | "resource-type"
+  | "resource-list"
+  | "resource-detail"
+  | "columns"
+  | "context-table"
+  | "save-export"
+  | "prefetch-warning"
+  | "listing-errors"
+  | "delete-error"
+  | "create-target"
+  | "confirm"
+  | "unknown";
+
+export type OverlayName =
+  | "none"
+  | "command"
+  | "columns"
+  | "scope"
+  | "save/export"
+  | "prefetch warning"
+  | "listing errors"
+  | "delete error"
+  | "create target"
+  | "confirm";
+
+export type LastActionKey =
+  | "none"
+  | "resize"
+  | "scroll-up"
+  | "scroll-down"
+  | "esc"
+  | "enter"
+  | "tab"
+  | "backspace"
+  | "delete"
+  | "up"
+  | "down"
+  | "page-up"
+  | "page-down"
+  | "text"
+  | "empty-text"
+  | "other";
+
+export type GeneratedActionSafety = {
+  quit: boolean;
+  ctrlC: boolean;
+  submitConfirm: boolean;
+};
+
+export type Surface = {
+  size: { columns: number; rows: number };
+  terminated: boolean;
+  rows: string[];
+  frame: string;
+  nonBlankRows: string[];
+  header: string;
+  footer: string;
+  overlay: OverlayName;
+  screen: ScreenName;
+  crumbs: string[];
+  roleAccount: string;
+  region: string;
+  typeName: string;
+  statusLine: string;
+  list: {
+    identifiers: string[];
+    firstIdentifier: string | null;
+    loadedCount: number | null;
+    loading: boolean;
+    fetchingMore: boolean;
+    empty: boolean;
+    error: boolean;
+  };
+  detail: {
+    identifier: string | null;
+    loading: boolean;
+    ready: boolean;
+    error: boolean;
+  };
+  columns: {
+    available: string[];
+    selected: string[];
+    duplicates: string[];
+    overlap: string[];
+  };
+  danger: {
+    deviceAuth: boolean;
+    mutationConfirm: boolean;
+    deleteConfirm: boolean;
+    submitPrompt: boolean;
+    mutationProgress: boolean;
+    formattedError: boolean;
+    externalEditor: boolean;
+  };
+  generatedActionSafety: GeneratedActionSafety;
+  lastAction: {
+    key: LastActionKey;
+    text: string | null;
+  };
+};
+
+const OVERLAYS: OverlayName[] = [
+  "command",
+  "columns",
+  "scope",
+  "save/export",
+  "prefetch warning",
+  "listing errors",
+  "delete error",
+  "create target",
+  "confirm",
+];
+
+const borderGlyphRE = /[|\+\-\u2500\u2502\u250c\u2510\u2514\u2518]/g;
+
+function trimRight(line: string): string {
+  return line.replace(/\s+$/g, "");
+}
+
+function compactRows(rows: string[]): string[] {
+  return rows.map((row) => row.trim()).filter((row) => row.length > 0);
+}
+
+function rowIncludes(frame: string, text: string): boolean {
+  return frame.indexOf(text) >= 0;
+}
+
+function includesTabComplete(text: string): boolean {
+  return /tab\s+complete/.test(text);
+}
+
+function frameHasAll(frame: string, texts: string[]): boolean {
+  return texts.every((text) => rowIncludes(frame, text));
+}
+
+function lower(frame: string): string {
+  return frame.toLowerCase();
+}
+
+function overlayFromHeader(header: string): OverlayName {
+  const match = header.match(/\[([^\]]+)\]/);
+  if (!match) return "none";
+  const label = match[1] as OverlayName;
+  return OVERLAYS.includes(label) ? label : "none";
+}
+
+function shellTokens(frame: string): string[] {
+  return [...frame.matchAll(/<([^>\n]+)>/g)].map((match) => match[1] ?? "");
+}
+
+function overlayFromFrame(header: string, frame: string): OverlayName {
+  const legacy = overlayFromHeader(header);
+  if (legacy !== "none") return legacy;
+  const tokens = shellTokens(frame);
+  if (hasCommandPrompt(frame) && tokens.includes("command")) return "command";
+  for (const token of tokens) {
+    const label = token as OverlayName;
+    if (OVERLAYS.includes(label)) return label;
+  }
+  const l = lower(frame);
+  if (l.indexOf(" columns ") >= 0 || l.indexOf(" columns-") >= 0) return "columns";
+  if (l.indexOf(" scope ") >= 0 || l.indexOf(" scope-") >= 0) return "scope";
+  if (l.indexOf(" confirm ") >= 0 || l.indexOf(" confirm-") >= 0) return "confirm";
+  return "none";
+}
+
+function crumbsFromHeader(header: string): string[] {
+  const withoutOverlay = header.replace(/\s+\[[^\]]+\]\s*$/g, "");
+  const withoutBadge = withoutOverlay.replace(/^\s*a1s\s*/g, "");
+  return withoutBadge
+    .split(">")
+    .join("\u203a")
+    .split("\u203a")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+function crumbsFromFrame(header: string, frame: string): string[] {
+  const tokens = shellTokens(frame);
+  if (tokens.length > 0) return tokens;
+  return crumbsFromHeader(header);
+}
+
+function shellField(rows: string[], label: string): string {
+  const prefix = label + ":";
+  const row = rows.find((candidate) => candidate.trimStart().startsWith(prefix));
+  if (!row) return "";
+  return row.slice(row.indexOf(prefix) + prefix.length).trim();
+}
+
+function nonFooterRows(rows: string[]): string[] {
+  return rows
+    .slice(1)
+    .map((row) => row.trim())
+    .filter((row) => row.length > 0)
+    .filter((row) => row.indexOf("↑/k") < 0)
+    .filter((row) => row.indexOf("↓/j") < 0)
+    .filter((row) => row.indexOf("tab switch") < 0)
+    .filter((row) => !includesTabComplete(row))
+    .filter((row) => row.indexOf("space add") < 0)
+    .filter((row) => row.indexOf("space mark") < 0)
+    .filter((row) => row.indexOf("enter save") < 0)
+    .filter((row) => row.indexOf("q quit") < 0)
+    .filter((row) => row.indexOf("? help") < 0);
+}
+
+function hasCommandPrompt(frame: string): boolean {
+  return (rowIncludes(frame, "|>") || rowIncludes(frame, "\u2502>")) && includesTabComplete(frame);
+}
+
+function inferFilteredPicker(rows: string[], frame: string): ScreenName | null {
+  if (frame.indexOf("Filter:") < 0 || frame.indexOf("/ filter") < 0) {
+    return null;
+  }
+
+  const body = nonFooterRows(rows).filter((row) => row.indexOf("Filter:") < 0);
+  if (body.some((row) => row.indexOf("AWS::") >= 0)) return "resource-type";
+  return "unknown";
+}
+
+function hasPickerHelp(frame: string): boolean {
+  return (
+    (rowIncludes(frame, "/ filter") || includesTabComplete(frame)) &&
+    rowIncludes(frame, "enter select")
+  );
+}
+
+function hasResourceListHelp(frame: string): boolean {
+  const l = lower(frame);
+  if (l.indexOf("enter select") < 0) return false;
+  return (
+    l.indexOf(": command") >= 0 ||
+    l.indexOf("r refresh") >= 0 ||
+    l.indexOf("c columns") >= 0 ||
+    l.indexOf("p prefetch") >= 0 ||
+    l.indexOf("s save") >= 0
+  );
+}
+
+function hasColumnPickerBody(rows: string[], frame: string): boolean {
+  return (
+    frameHasAll(frame, ["COLUMN", "ORDER", "NOTES"]) &&
+    (rowIncludes(frame, "Marked rows are visible columns") ||
+      shellTokens(frame).includes("columns"))
+  );
+}
+
+function resourceTypeRowCount(rows: string[]): number {
+  return compactRows(rows).filter((row) => /^([│>]\s*)?AWS::[A-Za-z0-9]+::/.test(row))
+    .length;
+}
+
+function inferScreen(frame: string, rows: string[]): ScreenName {
+  if (
+    rowIncludes(frame, "Authorize a1s") ||
+    lower(frame).indexOf("waiting for authorization") >= 0
+  ) {
+    return "device-auth";
+  }
+  if (rowIncludes(frame, "y/enter confirm") || rowIncludes(frame, "y/enter submit")) {
+    return "confirm";
+  }
+  if (
+    rowIncludes(frame, "Delete failed") ||
+    rowIncludes(frame, "ignore further errors in this batch")
+  ) {
+    return "delete-error";
+  }
+  if (rowIncludes(frame, "Large Prefetch")) {
+    return "prefetch-warning";
+  }
+  if (rowIncludes(frame, "Save / Export") || rowIncludes(frame, "Large Export")) {
+    return "save-export";
+  }
+  if (
+    rowIncludes(frame, "Listing Errors") ||
+    (rowIncludes(frame, "Reason") && rowIncludes(frame, "Occurred"))
+  ) {
+    return "listing-errors";
+  }
+  if (
+    rowIncludes(frame, "Create in RegionScope") ||
+    lower(frame).indexOf("create target") >= 0
+  ) {
+    return "create-target";
+  }
+  if (
+    rowIncludes(frame, "Create SDK Credential") ||
+    rowIncludes(frame, "Create AssumeRole Credential") ||
+    rowIncludes(frame, "Create SSO Registration Credential") ||
+    rowIncludes(frame, "Create SSO Role Credentials") ||
+    rowIncludes(frame, "Create Region Scopes") ||
+    rowIncludes(frame, "Create Group Scope") ||
+    rowIncludes(frame, "Rename Scope Alias") ||
+    rowIncludes(frame, "Rename SSO Role Alias") ||
+    rowIncludes(frame, "Choose Credential") ||
+    rowIncludes(frame, "SSO Registration") ||
+    rowIncludes(frame, "Select Region(s)") ||
+    rowIncludes(frame, "no credentials configured") ||
+    rowIncludes(frame, "no SSO registration credentials configured") ||
+    rowIncludes(frame, "no region or group scopes configured") ||
+    rowIncludes(frame, "no resource type aliases configured") ||
+    frameHasAll(frame, ["Alias", "Provider", "Parent", "Details"]) ||
+    frameHasAll(frame, ["Resource Type", "Aliases"]) ||
+    frameHasAll(frame, ["Alias", "Account ID", "Role"]) ||
+    (frameHasAll(frame, ["Alias", "Kind", "AccountID"]) &&
+      (rowIncludes(frame, "Credential") || rowIncludes(frame, "Members"))) ||
+    (!rowIncludes(frame, "Identifier") && frameHasAll(frame, ["Region"]))
+  ) {
+    return "context-table";
+  }
+  if (
+    (rowIncludes(frame, "Available") && rowIncludes(frame, "Selected")) ||
+    hasColumnPickerBody(rows, frame)
+  ) {
+    return "columns";
+  }
+  if (hasCommandPrompt(frame)) return "resource-type";
+  if (rowIncludes(frame, "Resource Type")) return "resource-type";
+  if (hasPickerHelp(frame) && resourceTypeRowCount(rows) >= 2) return "resource-type";
+  if (
+    rowIncludes(frame, "could not load resources") ||
+    rowIncludes(frame, "no resources of this type")
+  ) {
+    return "resource-list";
+  }
+  if (hasResourceListHelp(frame)) return "resource-list";
+  if (rowIncludes(frame, "Identifier")) return "resource-list";
+  if (rowIncludes(frame, "YAML(")) return "resource-detail";
+
+  const filteredPicker = inferFilteredPicker(rows, frame);
+  if (filteredPicker !== null) return filteredPicker;
+
+  const header = rows[0] ?? "";
+  const second = rows.slice(1).find((row) => row.trim().length > 0)?.trim() ?? "";
+  if (header.indexOf("AWS::") >= 0 && second.length > 0) {
+    return "resource-detail";
+  }
+  if (lower(frame).indexOf("starting") >= 0) return "startup";
+  return "unknown";
+}
+
+function lastActionKey(action: Action | null): { key: LastActionKey; text: string | null } {
+  if (action === null) return { key: "none", text: null };
+  if ("Resize" in action) return { key: "resize", text: null };
+  if ("ScrollUp" in action) return { key: "scroll-up", text: null };
+  if ("ScrollDown" in action) return { key: "scroll-down", text: null };
+  if ("PressKey" in action) return { key: "other", text: String(action.PressKey.code) };
+  if (!("TypeText" in action)) return { key: "other", text: null };
+
+  const text = action.TypeText.text;
+  switch (text) {
+    case "":
+      return { key: "empty-text", text };
+    case "\x1b":
+      return { key: "esc", text };
+    case "\r":
+      return { key: "enter", text };
+    case "\x09":
+      return { key: "tab", text };
+    case "\x7f":
+      return { key: "backspace", text };
+    case "\x1b[3~":
+      return { key: "delete", text };
+    case "\x1b[A":
+      return { key: "up", text };
+    case "\x1b[B":
+      return { key: "down", text };
+    case "\x1b[5~":
+      return { key: "page-up", text };
+    case "\x1b[6~":
+      return { key: "page-down", text };
+    default:
+      return text.length > 0 ? { key: "text", text } : { key: "other", text };
+  }
+}
+
+function parseList(frame: string, rows: string[]) {
+  const headerIndex = rows.findIndex((row) => row.indexOf("Identifier") >= 0);
+  const identifiers: string[] = [];
+  if (headerIndex >= 0) {
+    const identifierSpan = tableColumnSpan(rows[headerIndex] ?? "", "Identifier");
+    for (const row of rows.slice(headerIndex + 1)) {
+      const trimmed = row.trim();
+      if (trimmed.length === 0) continue;
+      if (isListNonRow(trimmed)) continue;
+      if (trimmed.indexOf("loaded") >= 0) continue;
+      if (trimmed.indexOf("more below") >= 0) continue;
+      if (trimmed.indexOf("fetching more") >= 0) continue;
+      if (trimmed.indexOf("could not load") >= 0) continue;
+      if (trimmed.indexOf("no resources of this type") >= 0) continue;
+      const cells = splitTableRow(trimmed);
+      const identifier = identifierSpan
+        ? row.slice(identifierSpan.start, identifierSpan.end).trim()
+        : cells[0] ?? "";
+      if (isListNonRow(identifier)) continue;
+      if (identifier.length > 0 && identifier !== "Identifier") {
+        identifiers.push(identifier);
+      }
+    }
+  }
+
+  const loadedMatch = frame.match(/(\d+)\s+loaded/);
+  const loading = frame.indexOf("loading") >= 0;
+  const fetchingMore = frame.indexOf("fetching more") >= 0;
+  const empty = frame.indexOf("no resources of this type") >= 0;
+  const error = frame.indexOf("could not load resources") >= 0;
+
+  return {
+    identifiers,
+    firstIdentifier: identifiers[0] ?? null,
+    loadedCount: loadedMatch ? Number(loadedMatch[1]) : null,
+    loading,
+    fetchingMore,
+    empty,
+    error,
+  };
+}
+
+function tableColumnSpan(
+  header: string,
+  title: string,
+): { start: number; end: number } | null {
+  const start = header.indexOf(title);
+  if (start < 0) return null;
+  const afterTitle = start + title.length;
+  const rest = header.slice(afterTitle);
+  const next = rest.match(/\s{2,}\S/);
+  if (!next || next.index === undefined) return { start, end: header.length };
+  return { start, end: afterTitle + next.index + next[0].length - 1 };
+}
+
+function splitTableRow(row: string): string[] {
+  return row
+    .replace(/^[\s|\u2502]+/, "")
+    .split(/\s{2,}/)
+    .map((cell) => cell.trim())
+    .filter((cell) => cell.length > 0);
+}
+
+function isListNonRow(row: string): boolean {
+  const l = row.toLowerCase();
+  return (
+    row === "loading…" ||
+    row === "loading..." ||
+    l.indexOf("↑/k") >= 0 ||
+    l.indexOf("↓/j") >= 0 ||
+    l.indexOf("enter select") >= 0 ||
+    l.indexOf("esc back") >= 0 ||
+    l.indexOf("? help") >= 0 ||
+    l.indexOf(": command") >= 0 ||
+    l.indexOf("r refresh") >= 0 ||
+    l.indexOf("e errors") >= 0 ||
+    l.indexOf("p prefetch") >= 0 ||
+    l.indexOf("c columns") >= 0 ||
+    l.indexOf("s save") >= 0 ||
+    l.indexOf("+ create") >= 0 ||
+    l.indexOf("e edit") >= 0 ||
+    l.indexOf("del delete") >= 0 ||
+    l.indexOf("space mark") >= 0 ||
+    l.indexOf("space toggle") >= 0 ||
+    l.indexOf("ctrl+space") >= 0 ||
+    l.indexOf("ctrl+\\") >= 0 ||
+    l.indexOf("enter export") >= 0 ||
+    l.indexOf("enter continue") >= 0 ||
+    l.indexOf("prefetch cancelled") >= 0 ||
+    l.indexOf("q quit") >= 0
+  );
+}
+
+function parseDetail(screen: ScreenName, rows: string[], frame: string) {
+  const compact = compactRows(rows);
+  const identifier = screen === "resource-detail" ? compact[1] ?? null : null;
+  const loading = screen === "resource-detail" && frame.indexOf("loading") >= 0;
+  const error = frame.indexOf("could not load resource detail") >= 0;
+  const ready =
+    screen === "resource-detail" &&
+    !loading &&
+    (frame.indexOf(":") >= 0 ||
+      frame.indexOf("(no properties returned)") >= 0 ||
+      error);
+  return { identifier, loading, ready, error };
+}
+
+function cleanColumnItem(value: string): string | null {
+  const cleaned = value
+    .replace(borderGlyphRE, " ")
+    .replace(/[\u25b8*>]/g, " ")
+    .trim();
+  if (cleaned.length === 0) return null;
+  if (cleaned === "Available" || cleaned === "Selected") return null;
+  if (cleaned === "No items." || cleaned === "No items") return null;
+  if (cleaned.indexOf("No items") >= 0) return null;
+  if (cleaned === "items" || /^\d+$/.test(cleaned)) return null;
+  if (/^\d+\s+items\b/.test(cleaned)) return null;
+  if (cleaned === "tab" || cleaned === "space" || cleaned === "delete") return null;
+  const firstWord = cleaned.split(/\s+/)[0] ?? "";
+  if (!/^[A-Za-z][A-Za-z0-9_.:-]*$/.test(firstWord)) return null;
+  return firstWord;
+}
+
+function parseColumns(rows: string[]) {
+  const single = parseSingleTableColumns(rows);
+  if (single !== null) return single;
+
+  const headerIndex = rows.findIndex(
+    (row) => row.indexOf("Available") >= 0 && row.indexOf("Selected") >= 0,
+  );
+  if (headerIndex < 0) {
+    return { available: [], selected: [], duplicates: [], overlap: [] };
+  }
+
+  const header = rows[headerIndex] ?? "";
+  const counts = columnItemCounts(rows[headerIndex + 1] ?? "");
+  const separatorStart = rows
+    .slice(headerIndex + 1)
+    .map((row) => {
+      const separator = row.indexOf("\u2502");
+      if (separator < 0) return -1;
+      const right = row.slice(separator + 1);
+      const firstRight = right.search(/\S/);
+      return firstRight >= 0 ? separator + 1 + firstRight : -1;
+    })
+    .find((index) => index >= 0);
+  const selectedStart =
+    separatorStart ??
+    Math.max(header.indexOf("Selected"), Math.floor(header.length / 2));
+  const available: string[] = [];
+  const selected: string[] = [];
+
+  for (const row of rows.slice(headerIndex + 1)) {
+    if (row.indexOf("tab switch") >= 0) break;
+    if (row.indexOf("loaded") >= 0) break;
+    const separator = row.indexOf("\u2502");
+    const leftText = separator >= 0 ? row.slice(0, separator) : row.slice(0, selectedStart);
+    const rightText = separator >= 0 ? row.slice(separator + 1) : row.slice(selectedStart);
+    const left = cleanColumnItem(leftText);
+    const right = cleanColumnItem(rightText);
+    if (left && (counts.available === null || available.length < counts.available)) {
+      available.push(left);
+    }
+    if (right && (counts.selected === null || selected.length < counts.selected)) {
+      selected.push(right);
+    }
+    if (
+      (counts.available === null || available.length >= counts.available) &&
+      (counts.selected === null || selected.length >= counts.selected)
+    ) {
+      break;
+    }
+  }
+
+  const all = [...available, ...selected];
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  for (const item of all) {
+    if (seen.has(item) && !duplicates.includes(item)) duplicates.push(item);
+    seen.add(item);
+  }
+  const selectedSet = new Set(selected);
+  const overlap = available.filter((item) => selectedSet.has(item));
+  return { available, selected, duplicates, overlap };
+}
+
+function parseSingleTableColumns(rows: string[]) {
+  const headerIndex = rows.findIndex(
+    (row) =>
+      row.indexOf("COLUMN") >= 0 &&
+      row.indexOf("ORDER") >= 0 &&
+      row.indexOf("NOTES") >= 0,
+  );
+  if (headerIndex < 0) return null;
+
+  const available: string[] = [];
+  const selected: string[] = [];
+
+  for (const row of rows.slice(headerIndex + 1)) {
+    if (row.indexOf("Marked rows are visible columns") >= 0) break;
+    if (row.indexOf("<command>") >= 0 || row.indexOf(" loaded") >= 0) break;
+    const noAnsi = row.replace(/\x1b\[[0-9;]*m/g, "").trim();
+    if (/^\+[-+]+\+$/.test(noAnsi)) break;
+    const cleaned = noAnsi.replace(/[|\u2500\u2502\u250c\u2510\u2514\u2518]/g, " ").trim();
+    if (cleaned.length === 0) continue;
+    if (/^[\u250c\u2514]?\u2500+[\u2510\u2518]?$/.test(cleaned)) break;
+
+    const match = cleaned.match(/^(?:>\s*)?(\*)?\s*([A-Za-z][A-Za-z0-9_.:-]*)\s+(-|\d+)\b/);
+    if (!match) continue;
+    const marked = Boolean(match[1]);
+    const name = match[2] ?? "";
+    if (name === "COLUMN" || name.length === 0) continue;
+    if (marked) selected.push(name);
+    else available.push(name);
+  }
+
+  const all = [...available, ...selected];
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  for (const item of all) {
+    if (seen.has(item) && !duplicates.includes(item)) duplicates.push(item);
+    seen.add(item);
+  }
+  const selectedSet = new Set(selected);
+  const overlap = available.filter((item) => selectedSet.has(item));
+  return { available, selected, duplicates, overlap };
+}
+
+function columnItemCounts(row: string): { available: number | null; selected: number | null } {
+  const counts = [...row.matchAll(/(\d+)\s+items?/g)].map((match) => Number(match[1]));
+  return {
+    available: Number.isFinite(counts[0]) ? counts[0] : null,
+    selected: Number.isFinite(counts[1]) ? counts[1] : null,
+  };
+}
+
+function parseDanger(frame: string) {
+  const l = lower(frame);
+  return {
+    deviceAuth:
+      rowIncludes(frame, "Authorize a1s") ||
+      (l.indexOf("device") >= 0 && l.indexOf("authorization") >= 0) ||
+      l.indexOf("waiting for authorization") >= 0,
+    mutationConfirm:
+      l.indexOf("submit this resource") >= 0 ||
+      l.indexOf("permanently deletes") >= 0 ||
+      l.indexOf("json patch") >= 0,
+    deleteConfirm: l.indexOf("permanently deletes") >= 0,
+    submitPrompt: l.indexOf("y/enter submit") >= 0 || l.indexOf("y/enter confirm") >= 0,
+    mutationProgress: /\b(creating|updating|deleting)\b/.test(l),
+    externalEditor:
+      l.indexOf("a1s-edit-") >= 0 ||
+      l.indexOf("a1s-create-") >= 0 ||
+      l.indexOf("# edit ") >= 0 ||
+      l.indexOf("# create ") >= 0 ||
+      l.indexOf("save & close to review the diff") >= 0,
+    formattedError:
+      l.indexOf("could not load") >= 0 ||
+      l.indexOf("does not support listing") >= 0 ||
+      l.indexOf("access denied") >= 0 ||
+      l.indexOf("throttl") >= 0 ||
+      l.indexOf("schema unavailable") >= 0 ||
+      frame.indexOf("!") >= 0,
+  };
+}
+
+function actionSafety(action: Action | null): GeneratedActionSafety {
+  const text = action && "TypeText" in action ? action.TypeText.text : "";
+  return {
+    quit: text === "q",
+    ctrlC: text === "\x03",
+    submitConfirm: text === "y",
+  };
+}
+
+function parseStatus(rows: string[]): string {
+  const nonBlank = compactRows(rows);
+  for (let i = nonBlank.length - 1; i >= 0; i -= 1) {
+    const row = nonBlank[i] ?? "";
+    if (row.indexOf(" up ") >= 0 && row.indexOf(" quit") >= 0) continue;
+    return row;
+  }
+  return "";
+}
+
+function parseFooter(rows: string[], frame: string): string {
+  if (hasCommandPrompt(frame)) {
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const row = rows[i] ?? "";
+      if (includesTabComplete(row)) return row;
+    }
+  }
+  return rows.slice(Math.max(0, rows.length - 4)).join("\n");
+}
+
+export const surface = extract<Surface>((state) => {
+  const rows = state.rows.map(trimRight);
+  const frame = rows.join("\n");
+  const header = rows[0] ?? "";
+  const footer = parseFooter(rows, frame);
+  const overlay = overlayFromFrame(header, frame);
+  const screen = inferScreen(frame, rows);
+  const crumbs = crumbsFromFrame(header, frame);
+  const typeName = crumbs.find((crumb) => crumb.indexOf("AWS::") >= 0) ?? "";
+  const region =
+    crumbs.find((crumb) => /^[a-z]{2}-[a-z]+-\d+$/.test(crumb)) ??
+    shellField(rows, "Region");
+  const roleAccount =
+    crumbs.find((crumb) => crumb.indexOf("@") >= 0) ??
+    shellField(rows, "Account");
+  const list = parseList(frame, rows);
+  const detail = parseDetail(screen, rows, frame);
+  const columns = parseColumns(rows);
+  const danger = parseDanger(frame);
+
+  return {
+    size: state.size,
+    terminated: state.terminated,
+    rows,
+    frame,
+    nonBlankRows: compactRows(rows),
+    header,
+    footer,
+    overlay,
+    screen,
+    crumbs,
+    roleAccount,
+    region,
+    typeName,
+    statusLine: parseStatus(rows),
+    list,
+    detail,
+    columns,
+    danger,
+    generatedActionSafety: actionSafety(state.lastAction),
+    lastAction: lastActionKey(state.lastAction),
+  };
+});
+
+export const screenName = extract<ScreenName>((state) => {
+  const rows = state.rows.map(trimRight);
+  const frame = rows.join("\n");
+  return inferScreen(frame, rows);
+});

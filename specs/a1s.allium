@@ -1,0 +1,2024 @@
+-- allium: 3
+-- a1s.allium
+--
+-- Distilled from the a1s codebase and the planned multi-scope commander
+-- refactor. This spec captures operator-facing behaviour, not TUI internals.
+--
+-- Scope: the operator-facing workflow.
+--   Includes:
+--     - named credentials, single-region scopes, and group scopes
+--     - SSO authorisation lifecycle for each SSO registration credential
+--     - command-prompt resource and target selection
+--     - browsing resources from one scope or a group of scopes
+--     - row marking, grouped listing errors, prefetch-all, and export jobs
+--     - per-resource actions carrying the row's origin scope
+--     - resource creation, update, and deletion with row-scoped safety
+--   Excludes (implementation, not domain):
+--     - Bubble Tea screen/overlay machinery, layout, theming, and key dispatch
+--     - bounded/rate-limited worker pool mechanics and cache implementations
+--     - stale-result generation plumbing, except for the identity guarantees
+--       visible to the operator
+--     - file permissions and XDG mechanics, except for the sensitive-data
+--       boundary they enforce
+--     - patch/skeleton document formats, modelled as black boxes
+--
+-- Library-spec candidates flagged below: the SSO/OIDC device-code grant and the
+-- CloudControl API are generic integration patterns (see Open Questions).
+
+------------------------------------------------------------
+-- Given
+------------------------------------------------------------
+
+-- The application has one active browsing target at a time, but any number of
+-- persisted scope definitions. The active target may be either a single
+-- RegionScope or a GroupScope.
+given {
+    app: ApplicationState
+}
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- The human at the terminal. a1s is single-user; the operator has no modelled
+-- identity beyond being the party that drives every action.
+external entity Operator {}
+
+-- The AWS CloudControl service: the counterpart a1s reads resources from and
+-- submits mutations to. See the CloudControlApi contract.
+external entity CloudControl {}
+
+external entity Account {
+    id: String
+    name: String
+}
+
+external entity Role {
+    name: String
+    account: Account
+}
+
+external entity Region {
+    name: String
+}
+
+-- A CloudFormation resource type (e.g. "AWS::S3::Bucket"). The schema and
+-- provisioning capability are loaded on demand; if the description is
+-- unavailable, create/edit still proceed with weaker client-side checks.
+external entity ResourceType {
+    name: String
+    schema: String?
+    provisioning: fully_mutable | immutable | non_provisionable | unknown
+}
+
+-- An actual AWS resource as observed through one RegionScope. Its AWS
+-- lifecycle is owned by AWS; a1s reads it and requests mutation through
+-- CloudControl. The same identifier and type may appear in different scopes,
+-- so origin_scope is part of the observable row identity inside a1s.
+external entity Resource {
+    identifier: String
+    resource_type: ResourceType
+    origin_scope: RegionScope
+    properties: String?
+}
+
+------------------------------------------------------------
+-- Value Types
+------------------------------------------------------------
+
+value ResourcePage {
+    region_scope: RegionScope
+    resources: List<Resource>
+    next_page_token: String?
+}
+
+value CredentialTag {
+    key: String
+    value: String
+}
+
+value AssumeRoleOptions {
+    duration: Duration?
+    external_id: String?
+    policy: String?
+    serial_number: String?
+    source_identity: String?
+    tags: List<CredentialTag>
+    transitive_tag_keys: List<String>
+}
+
+value AccountRoleChoice {
+    account: Account
+    role: Role
+    default_alias: String
+    alias: String
+    selected: Boolean
+    existing_credential: Credential?
+}
+
+------------------------------------------------------------
+-- Contracts
+------------------------------------------------------------
+
+-- The operations a1s requires from AWS CloudControl. This is the external
+-- dependency boundary; a1s selects a RegionScope and consumes the API under
+-- that scope's resolved credentials.
+contract CloudControlApi {
+    list_resources: (region_scope: RegionScope, resource_type: ResourceType, page_token: String) -> ResourcePage
+    get_resource: (region_scope: RegionScope, resource_type: ResourceType, identifier: String) -> Resource
+    create_resource: (region_scope: RegionScope, resource_type: ResourceType, desired_state: String) -> MutationRequest
+    update_resource: (region_scope: RegionScope, resource_type: ResourceType, identifier: String, patch: String) -> MutationRequest
+    delete_resource: (region_scope: RegionScope, resource_type: ResourceType, identifier: String) -> MutationRequest
+    describe_type_schema: (resource_type: ResourceType) -> String
+
+    @invariant ListRowsMayBeSparse
+        -- A listing yields each resource's primary identifier and may include a
+        -- sparse Properties object. Selected columns not present in the listing
+        -- require per-resource get_resource detail reads.
+
+    @invariant MutationsAreAsynchronous
+        -- create/update/delete return a request that must be monitored to a
+        -- terminal state; the resource is not necessarily mutated when the call
+        -- returns.
+}
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+enum AliasOwnerKind { region_scope_alias | group_scope_alias }
+enum BuiltInCommand { credentials | scope | aliases | alias | quit }
+enum CredentialChallengeKind { mfa | expired_sso | refresh }
+enum CredentialProviderKind { sdk | sso_registration | sso_role | assumed_role }
+enum ScopeDeleteStatus { confirming | completed | cancelled }
+enum DeleteBatchStatus { confirming | running | paused_on_error | completed | aborted }
+enum DeleteFailureDecision { abort | retry | continue }
+enum ExportColumnMode { shown_columns | all_properties }
+enum ExportFormat { jsonl | csv | sqlite | duckdb }
+enum MutationOp { create | update | delete }
+enum PrefetchJobStatus { running | paused_for_warning | completed | cancelled }
+enum ExportJobStatus { collecting | paused_for_warning | completed | cancelled | failed }
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+entity ApplicationState {
+    active_region_scope: RegionScope?
+    active_group_scope: GroupScope?
+    active_resource_type: ResourceType?
+
+    has_active_scope:
+        active_region_scope != null
+        or active_group_scope != null
+
+    has_active_target:
+        has_active_scope
+        and active_resource_type != null
+
+    active_target_is_group: active_group_scope != null
+}
+
+-- A named SSO portal registration credential. Portal URL and portal region are
+-- non-sensitive credential definition; OIDC client registration and tokens are
+-- sensitive material stored separately and keyed by this credential's stable id.
+entity SsoRegistration {
+    id: String
+    alias: String
+    portal_url: String
+    portal_region: Region
+    status: awaiting_authorization | active | unauthorized
+    token_expires_at: Timestamp?
+    registration_expires_at: Timestamp?
+
+    is_authorized: status = active
+}
+
+-- One in-progress device-code authorisation for a specific SSO registration.
+entity DeviceAuthorization {
+    sso_registration: SsoRegistration
+    status: pending | expired
+    verification_url: String
+    expires_at: Timestamp
+
+    transitions status {
+        pending -> expired
+        terminal: expired
+    }
+}
+
+-- A named credential source. Provider-specific details are intentionally sparse
+-- at the spec level: what matters is how credentials are resolved and which
+-- values must never be persisted.
+entity Credential {
+    id: String
+    alias: String
+    provider_kind: CredentialProviderKind
+
+    -- SDK provider: optional profile, otherwise normal SDK/AWS_PROFILE/env chain.
+    shared_config_profile: String?
+
+    -- SSO registration provider: portal metadata only; does not resolve AWS
+    -- credentials directly.
+    sso_registration: SsoRegistration?
+
+    -- SSO role provider: account and role are separate from the SSO portal
+    -- registration credential.
+    registration_credential: Credential?
+    account: Account?
+    role: Role?
+
+    -- AssumedRole provider: wraps any credential, including another
+    -- assumed role. Token codes and STS credentials are never fields here.
+    source_credential: Credential?
+    assume_role_options: AssumeRoleOptions?
+
+    valid: credential_definition_is_valid(this)
+}
+
+-- A single-region target for CloudControl operations.
+entity RegionScope {
+    id: String
+    alias: String
+    credential: Credential
+    region: Region
+
+    credential_identity: resolved_credential_identity(credential)
+}
+
+-- A named collection of RegionScopes. Multi-region browsing is represented
+-- as a group, never by making a RegionScope multi-region.
+entity GroupScope {
+    id: String
+    alias: String
+    region_scopes: List<RegionScope>
+}
+
+-- RegionScope and GroupScope aliases share one first-come-first-served
+-- namespace because command-prompt target matching treats them as alternatives
+-- after a completed resource command.
+entity AliasReservation {
+    alias: String
+    owner_id: String
+    owner_kind: AliasOwnerKind
+}
+
+-- A confirmation plan for deleting credential and scope configuration, distinct from
+-- CloudControl resource deletion. The plan previews the direct selection and
+-- dependent scopes before any config, credential, or scope-cache cleanup is
+-- applied.
+entity ScopeDeletePlan {
+    operator: Operator
+    credentials: List<Credential>
+    region_scopes: List<RegionScope>
+    group_scopes: List<GroupScope>
+    modified_groups: List<GroupScope>
+    status: ScopeDeleteStatus
+}
+
+-- Resource-type aliases live in the first-token command namespace and therefore
+-- must not collide with built-in command aliases. New and reset configs
+-- materialize a common starter set here; once persisted, the map is
+-- authoritative and the operator may override or delete entries in config.
+entity ResourceTypeAlias {
+    alias: String
+    resource_type: ResourceType
+}
+
+-- The operator's ordered column selection for one resource type. Absence means
+-- the browser uses its built-in default columns.
+entity ColumnPreference {
+    resource_type: ResourceType
+    columns: List<String>
+}
+
+-- Row marks are table-local selections used by bulk delete.
+entity ResourceMark {
+    resource: Resource
+}
+
+-- Group listing failures are accumulated alongside successful rows instead of
+-- failing the whole group view.
+entity ListingError {
+    group_scope: GroupScope
+    region_scope: RegionScope
+    resource_type: ResourceType
+    reason: String
+    occurred_at: Timestamp
+}
+
+-- A desired-state document the operator is composing for a create. The target
+-- RegionScope is fixed before the editor opens.
+entity CreateDraft {
+    operator: Operator
+    region_scope: RegionScope
+    resource_type: ResourceType
+    desired_state: String
+
+    valid: valid_create_document(desired_state, resource_type)
+}
+
+-- A document the operator is editing for an update. It is seeded from the row's
+-- origin scope and fresh current state.
+entity EditDraft {
+    operator: Operator
+    resource: Resource
+    current_state: String
+    desired_state: String
+
+    patch: compute_patch(current_state, desired_state)
+    has_changes: patch != ""
+    valid: has_changes and valid_update_document(desired_state, current_state, resource.resource_type)
+}
+
+-- A confirmed delete operation, possibly over many rows. Work runs in parallel
+-- chunks. On the first failure it pauses unless ignore_further_errors has been
+-- selected for this batch.
+entity DeleteBatch {
+    operator: Operator
+    resources: List<Resource>
+    status: DeleteBatchStatus
+    ignore_further_errors: Boolean
+    chunk_size: Integer
+    failed_resource: Resource?
+    last_error: String?
+}
+
+-- An asynchronous create / update / delete, tracked from submission to a
+-- terminal state. region_scope is always the scope used for the AWS call.
+entity MutationRequest {
+    operation: MutationOp
+    region_scope: RegionScope
+    resource_type: ResourceType
+    status: in_progress | succeeded | failed
+    identifier: String?
+    create_draft: CreateDraft?
+    edit_draft: EditDraft?
+    delete_batch: DeleteBatch?
+
+    transitions status {
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
+entity PrefetchJob {
+    operator: Operator
+    region_scope: RegionScope?
+    group_scope: GroupScope?
+    resource_type: ResourceType
+    status: PrefetchJobStatus
+    warnings_dismissed: Boolean
+    next_warning_threshold: Integer
+}
+
+entity ExportJob {
+    operator: Operator
+    region_scope: RegionScope?
+    group_scope: GroupScope?
+    resource_type: ResourceType
+    format: ExportFormat
+    column_mode: ExportColumnMode
+    output_path: String
+    status: ExportJobStatus
+    warnings_dismissed: Boolean
+    next_warning_threshold: Integer
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- A token within this window of expiry is refreshed early, so a request never
+    -- races the expiry clock.
+    token_refresh_skew: Duration = 1.minute
+    -- Deadline on a single AWS round-trip (list/get/describe/initial mutation).
+    aws_call_timeout: Duration = 30.seconds
+    -- Deadline on monitoring a create/update/delete to completion; mutations
+    -- provision server-side and can take minutes, so this is far longer than a
+    -- single call.
+    mutation_wait_timeout: Duration = 5.minutes
+
+    -- Maximum number of delete requests started in one parallel chunk.
+    delete_parallel_chunk_size: Integer = 5
+    -- Default for the delete error prompt's "ignore further errors" checkbox.
+    delete_ignore_further_errors_default: Boolean = false
+
+    -- Default for the bulk warning prompt's batch-scoped dismissal checkbox.
+    bulk_warning_dismissed_default: Boolean = false
+    bulk_warning_initial_threshold: Integer = 1_000
+    bulk_warning_multiplier: Integer = 10
+
+    -- Default resource-type aliases are written into fresh/reset config files
+    -- rather than merged invisibly at runtime, so config remains the single
+    -- source of truth for alias overrides and removals.
+    default_resource_type_aliases_materialized: Boolean = true
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- ---- Launch -----------------------------------------------------------------
+
+rule ResumeBrowsing {
+    when: AppLaunched()
+    requires: app.has_active_target
+    ensures: BrowsingResumed(
+        region_scope: app.active_region_scope,
+        group_scope: app.active_group_scope,
+        resource_type: app.active_resource_type
+    )
+}
+
+rule OpenCredentialTableOnFreshStartup {
+    when: AppLaunched()
+    requires: not app.has_active_target
+    requires: Credentials.count = 0
+    requires: RegionScopes.count = 0
+    requires: GroupScopes.count = 0
+    ensures: CredentialTableOpened()
+
+    @guidance
+        -- The v3 model is a fresh scope model. Old singleton SSO/account/region
+        -- scope fields are not migrated into Credential,
+        -- RegionScope, or GroupScope objects.
+}
+
+rule PromptCommanderForTarget {
+    when: AppLaunched()
+    requires: not app.has_active_target
+    requires: Credentials.count > 0 or RegionScopes.count > 0 or GroupScopes.count > 0
+    ensures: CommandPromptOpened()
+}
+
+-- ---- SSO registrations and authorisation ------------------------------------
+
+rule CreateSsoRegistrationCredential {
+    when: CreateSsoRegistrationCredential(operator, alias, portal_url, portal_region)
+    requires: credential_alias_available(alias)
+    ensures:
+        let sso_registration = SsoRegistration.created(
+            id: generated_id(),
+            alias: alias,
+            portal_url: portal_url,
+            portal_region: portal_region,
+            status: unauthorized
+        )
+        Credential.created(
+            id: sso_registration.id,
+            alias: alias,
+            provider_kind: sso_registration,
+            sso_registration: sso_registration
+        )
+
+    @guidance
+        -- The SSO start URL must be an absolute https URL. Creating a
+        -- registration credential saves the named portal definition, opens the
+        -- registration modal, and immediately attempts first registration and
+        -- authorisation. If registration or authorisation would persist the
+        -- first sensitive SSO material in this process, a1s prompts for the
+        -- credentials passphrase before the SSO action continues. Manual
+        -- Register/Reregister and Authorize actions remain available in that
+        -- modal.
+}
+
+rule StartSsoAuthorization {
+    when: StartSsoAuthorization(operator, sso_registration)
+    requires: sso_registration.status = unauthorized
+    ensures:
+        sso_registration.status = awaiting_authorization
+        sso_registration.registration_expires_at != null
+        DeviceAuthorization.created(
+            sso_registration: sso_registration,
+            status: pending,
+            verification_url: device_verification_url(sso_registration.portal_url),
+            expires_at: now + device_authorization_lifetime()
+        )
+
+    @guidance
+        -- Authorising an existing SSO registration credential reuses the named
+        -- portal definition. If refresh-token material exists, a1s first
+        -- attempts token refresh; only when refresh is unavailable or fails does
+        -- it start a fresh device-code flow in the modal. If no credentials
+        -- passphrase is available in the process, authorisation prompts for one
+        -- before persisting refreshed or newly issued token material. The modal
+        -- shows persisted client id and registration expiry as soon as the
+        -- device-code URL is available; authorization expiry is filled after the
+        -- background poll succeeds.
+}
+
+rule DeviceApproved {
+    when: DeviceApproved(auth)
+    let sso_registration = auth.sso_registration
+    requires: auth.status = pending
+    requires: auth.expires_at > now
+    requires: sso_registration.status = awaiting_authorization
+    ensures:
+        not exists auth
+        sso_registration.status = active
+        sso_registration.token_expires_at = now + session_token_lifetime()
+}
+
+rule DeviceAuthorizationExpires {
+    when: auth: DeviceAuthorization.expires_at <= now
+    requires: auth.status = pending
+    requires: auth.expires_at <= now
+    ensures: auth.status = expired
+
+    @guidance
+        -- The device code has a fixed lifetime. If the operator does not approve
+        -- it in the browser before expiry, the SSO registration remains
+        -- unavailable until authorisation is restarted.
+}
+
+rule RefreshSsoToken {
+    when: sso_registration: SsoRegistration.token_expires_at - config.token_refresh_skew <= now
+    requires: sso_registration.status = active
+    ensures: sso_registration.token_expires_at = now + session_token_lifetime()
+
+    @guidance
+        -- The access token is refreshed on demand when a credential resolution
+        -- needs it and the token is inside the refresh skew. This models the
+        -- request-time guarantee, not a background scheduler.
+}
+
+rule SsoRegistrationExpires {
+    when: TokenRefreshFailed(sso_registration)
+    requires: sso_registration.status = active
+    ensures: sso_registration.status = unauthorized
+
+    @guidance
+        -- When no refresh is possible, dependent credentials must prompt
+        -- the operator before they can be used again.
+}
+
+rule ReregisterSsoRegistration {
+    when: ReregisterSsoRegistration(operator, sso_registration)
+    ensures:
+        sso_registration.status = unauthorized
+        sso_registration.token_expires_at = null
+
+    @guidance
+        -- Operator-initiated reregistration retains the named SSO registration
+        -- credential while clearing current token validity.
+}
+
+-- ---- Credential scopes ----------------------------------------------------
+
+rule CreateSdkCredential {
+    when: CreateSdkCredential(operator, alias, shared_config_profile?)
+    requires: credential_alias_available(alias)
+    ensures: Credential.created(
+        id: generated_id(),
+        alias: alias,
+        provider_kind: sdk,
+        shared_config_profile: shared_config_profile
+    )
+
+    @guidance
+        -- With a profile, the SDK provider resolves through that profile.
+        -- Without one, it uses the normal SDK/AWS_PROFILE/environment chain.
+}
+
+rule CreateSsoRoleCredential {
+    when: CreateSsoRoleCredential(operator, alias, registration_credential, account, role)
+    requires: credential_alias_available(alias)
+    requires: registration_credential.provider_kind = sso_registration
+    ensures: Credential.created(
+        id: generated_id(),
+        alias: alias,
+        provider_kind: sso_role,
+        registration_credential: registration_credential,
+        account: account,
+        role: role
+    )
+
+    @guidance
+        -- Account and role belong to the SSO role credential, not to
+        -- the SSO registration credential. A single registration can back
+        -- multiple account/role credentials.
+}
+
+rule SelectSsoRegistrationsForRoleCredentials {
+    when: SelectSsoRegistrationsForRoleCredentials(operator, registration_credentials)
+    requires: registration_credentials.all(c => c.provider_kind = sso_registration)
+    ensures: SsoAccountRoleTableOpened(
+        operator: operator,
+        registration_credentials: registration_credentials,
+        choices: account_role_choices(registration_credentials)
+    )
+
+    @guidance
+        -- Creating SSO role credentials is a batch flow. The operator
+        -- marks one or more SSO registration credentials, then a1s loads
+        -- account+role combinations from those registrations and shows them in a
+        -- markable table. Cached combinations can render while fresh discovery
+        -- runs; successful refresh replaces cached rows by
+        -- registration/account/role identity instead of appending duplicates.
+}
+
+rule CreateMarkedSsoRoleCredentials {
+    when: CreateMarkedSsoRoleCredentials(operator, registration_credentials, choices)
+    requires: choices.any(choice => choice.selected)
+    requires: selected_account_role_aliases_available(choices)
+    ensures:
+        for choice in choices where choice.selected and choice.existing_credential = null:
+            Credential.created(
+                id: generated_id(),
+                alias: choice.alias,
+                provider_kind: sso_role,
+                registration_credential: choice.registration_credential,
+                account: choice.account,
+                role: choice.role
+            )
+
+    @guidance
+        -- Marked account+role rows become credentials. Rows that already
+        -- have a matching credential are visible but are not recreated.
+        -- The default alias is the lowercased account display name plus role
+        -- name, with spaces normalized to dashes and a numeric suffix added when
+        -- needed for uniqueness. The operator may edit a pending account+role
+        -- alias before creation; selected aliases are validated together before
+        -- any credentials are written.
+}
+
+rule RenameCredentialAlias {
+    when: RenameCredentialAlias(operator, credential, new_alias)
+    requires: credential_alias_available_for_owner(new_alias, credential)
+    ensures: credential.alias = new_alias
+}
+
+rule CreateAssumedRoleCredential {
+    when: CreateAssumedRoleCredential(operator, alias, source_credential, options)
+    requires: credential_alias_available(alias)
+    requires: not creates_assume_role_cycle(source_credential, options)
+    requires: assume_role_duration_is_valid(source_credential, options)
+    ensures: Credential.created(
+        id: generated_id(),
+        alias: alias,
+        provider_kind: assumed_role,
+        source_credential: source_credential,
+        assume_role_options: options
+    )
+
+    @guidance
+        -- An assumed-role credential may wrap any other credential,
+        -- including another assumed role. Nested assume-role chains validate that
+        -- requested duration is one hour or less; non-chained role duration is
+        -- left for AWS to enforce against the role maximum.
+}
+
+rule CredentialChallengeRaised {
+    when: CredentialChallengeRaised(credential, challenge_kind)
+    ensures: CredentialPromptShown(
+        credential: credential,
+        challenge_kind: challenge_kind
+    )
+
+    @guidance
+        -- MFA, expired SSO, and future refresh challenges request TUI input
+        -- through the prompt broker. MFA serial number may be stored on the
+        -- credential; token codes are prompted on refresh and discarded.
+}
+
+rule SubmitCredentialChallenge {
+    when: SubmitCredentialChallenge(operator, credential, challenge_kind, response)
+    ensures: CredentialRefreshContinued(
+        credential: credential,
+        challenge_kind: challenge_kind
+    )
+
+    @guidance
+        -- The response can authorize this refresh attempt, but it is never stored
+        -- as a scope definition, cached credential, or loggable value.
+}
+
+-- ---- Resource and group scopes -------------------------------------------
+
+rule CreateRegionScopes {
+    when: CreateRegionScopes(operator, credentials, regions, aliases)
+    requires: credentials.count >= 1
+    requires: credentials.all(c => c.valid)
+    requires: regions.count >= 1
+    requires: selected_credential_region_pairs(credentials, regions).count >= 1
+    requires: aliases.count = selected_credential_region_pairs(credentials, regions).count
+    requires: browse_target_aliases_available(aliases)
+    ensures:
+        for pair in selected_credential_region_pairs(credentials, regions):
+            let alias = alias_for_credential_region(aliases, pair.credential, pair.region)
+            let region_scope = RegionScope.created(
+                id: generated_id(),
+                alias: alias,
+                credential: pair.credential,
+                region: pair.region
+            )
+            AliasReservation.created(
+                alias: alias,
+                owner_id: region_scope.id,
+                owner_kind: region_scope_alias
+            )
+        if selected_credential_region_pairs(credentials, regions).count > 1:
+            let group_scope = GroupScope.created(
+                id: generated_id(),
+                alias: generated_group_alias(aliases),
+                region_scopes: created_region_scopes(credentials, regions)
+            )
+            AliasReservation.created(
+                alias: group_scope.alias,
+                owner_id: group_scope.id,
+                owner_kind: group_scope_alias
+            )
+
+    @guidance
+        -- RegionScope is single-credential and single-region. The creation flow
+        -- first selects one or more credentials, then shows the union of enabled
+        -- and default-enabled regions reported by those credentials. Submitting
+        -- creates only credential+region pairs that were reported for that
+        -- credential. Multiple created RegionScopes also create a GroupScope
+        -- containing them.
+}
+
+rule CreateGroupScope {
+    when: CreateGroupScope(operator, alias, region_scopes)
+    requires: region_scopes.count > 0
+    requires: browse_target_alias_available(alias)
+    ensures:
+        let group_scope = GroupScope.created(
+            id: generated_id(),
+            alias: alias,
+            region_scopes: region_scopes
+        )
+        AliasReservation.created(
+            alias: alias,
+            owner_id: group_scope.id,
+            owner_kind: group_scope_alias
+        )
+
+    @guidance
+        -- RegionScope and GroupScope aliases are reserved first-come,
+        -- first-served in a shared target namespace.
+}
+
+rule RenameRegionScopeAlias {
+    when: RenameRegionScopeAlias(operator, region_scope, new_alias)
+    requires: browse_target_alias_available(new_alias)
+    let old_reservation = AliasReservation{alias: region_scope.alias}
+    ensures:
+        not exists old_reservation
+        region_scope.alias = new_alias
+        AliasReservation.created(
+            alias: new_alias,
+            owner_id: region_scope.id,
+            owner_kind: region_scope_alias
+        )
+}
+
+rule RenameGroupScopeAlias {
+    when: RenameGroupScopeAlias(operator, group_scope, new_alias)
+    requires: browse_target_alias_available(new_alias)
+    let old_reservation = AliasReservation{alias: group_scope.alias}
+    ensures:
+        not exists old_reservation
+        group_scope.alias = new_alias
+        AliasReservation.created(
+            alias: new_alias,
+            owner_id: group_scope.id,
+            owner_kind: group_scope_alias
+        )
+}
+
+rule BeginCredentialDeletion {
+    when: BeginCredentialDeletion(operator, credential)
+    ensures: ScopeDeletePlan.created(
+        operator: operator,
+        credentials: credential_delete_closure(credential),
+        region_scopes: region_scopes_depending_on_credentials(credential_delete_closure(credential)),
+        group_scopes: groups_emptied_by_scope_delete(region_scopes_depending_on_credentials(credential_delete_closure(credential))),
+        modified_groups: groups_pruned_by_scope_delete(region_scopes_depending_on_credentials(credential_delete_closure(credential))),
+        status: confirming
+    )
+
+    @guidance
+        -- Deleting a credential cascades through SSO role credentials
+        -- that depend on a deleted SSO registration, assumed-role children, then
+        -- to resource scopes using any deleted credential, and finally to
+        -- groups that are emptied by those resource removals. Region discovery,
+        -- SSO account/role cache entries, and persisted SSO registration
+        -- material for deleted registrations are removed on confirmation.
+}
+
+rule BeginRegionScopeDeletion {
+    when: BeginRegionScopeDeletion(operator, region_scope)
+    ensures: ScopeDeletePlan.created(
+        operator: operator,
+        credentials: no_credentials(),
+        region_scopes: { region_scope },
+        group_scopes: groups_emptied_by_scope_delete({ region_scope }),
+        modified_groups: groups_pruned_by_scope_delete({ region_scope }),
+        status: confirming
+    )
+
+    @guidance
+        -- Deleting a RegionScope removes its alias reservation and prunes it
+        -- from remaining groups. Groups with no remaining members are deleted.
+}
+
+rule BeginGroupScopeDeletion {
+    when: BeginGroupScopeDeletion(operator, group_scope)
+    ensures: ScopeDeletePlan.created(
+        operator: operator,
+        credentials: no_credentials(),
+        region_scopes: no_region_scopes(),
+        group_scopes: { group_scope },
+        modified_groups: no_group_scopes(),
+        status: confirming
+    )
+
+    @guidance
+        -- Deleting a GroupScope does not delete its member RegionScopes.
+}
+
+rule ConfirmScopeDeletion {
+    when: ConfirmScopeDeletion(operator, plan)
+    requires: plan.status = confirming
+    ensures:
+        plan.status = completed
+        for credential in plan.credentials:
+            not exists credential
+            ScopeDiscoveryCacheInvalidated(credential)
+            if credential.provider_kind = sso_registration:
+                SensitiveSsoCredentialsDeleted(credential)
+                ScopeDiscoveryCacheInvalidated(credential)
+        for region_scope in plan.region_scopes:
+            not exists region_scope
+        for group_scope in plan.group_scopes:
+            not exists group_scope
+        for group_scope in plan.modified_groups:
+            group_scope.region_scopes = remaining_group_members_after_scope_delete(group_scope, plan.region_scopes)
+        ScopeAliasReservationsDeleted(plan)
+        if active_target_deleted_by_scope_plan(app, plan):
+            app.active_region_scope = null
+            app.active_group_scope = null
+            app.active_resource_type = null
+
+    @guidance
+        -- Confirmation is explicit and irreversible. If the active target is
+        -- deleted, browsing returns to command/scope selection. If the active
+        -- group is merely pruned, the visible resource listing is refreshed under
+        -- the remaining member scopes.
+}
+
+rule CancelScopeDeletion {
+    when: CancelScopeDeletion(operator, plan)
+    requires: plan.status = confirming
+    ensures: plan.status = cancelled
+}
+
+-- ---- Command palette --------------------------------------------------------
+
+rule CreateResourceTypeAlias {
+    when: CreateResourceTypeAlias(operator, alias, resource_type)
+    requires: not builtin_command_alias(alias)
+    requires: resource_type_alias_available(alias)
+    ensures: ResourceTypeAlias.created(alias: alias, resource_type: resource_type)
+}
+
+rule RunBuiltInCommand {
+    when: RunBuiltInCommand(operator, command)
+    ensures: BuiltInCommandOpened(command: command)
+
+    @guidance
+        -- The first command-prompt token matches built-in commands and their
+        -- aliases before resource type aliases are accepted.
+}
+
+rule RunResourceCommand {
+    when: RunResourceCommand(operator, resource_type)
+    requires: app.has_active_scope
+    ensures:
+        app.active_resource_type = resource_type
+        ResourceListingChanged(
+            region_scope: app.active_region_scope,
+            group_scope: app.active_group_scope,
+            resource_type: resource_type
+        )
+}
+
+rule RunResourceCommandForRegionScope {
+    when: RunResourceCommandForRegionScope(operator, resource_type, region_scope)
+    ensures:
+        app.active_region_scope = region_scope
+        app.active_group_scope = null
+        app.active_resource_type = resource_type
+        ResourceListingChanged(
+            region_scope: region_scope,
+            group_scope: null,
+            resource_type: resource_type
+        )
+
+    @guidance
+        -- After completing a resource type or alias and typing a space, the next
+        -- token may select a RegionScope alias.
+}
+
+rule RunResourceCommandForGroup {
+    when: RunResourceCommandForGroup(operator, resource_type, group_scope)
+    ensures:
+        app.active_region_scope = null
+        app.active_group_scope = group_scope
+        app.active_resource_type = resource_type
+        ResourceListingChanged(
+            region_scope: null,
+            group_scope: group_scope,
+            resource_type: resource_type
+        )
+
+    @guidance
+        -- After completing a resource type or alias and typing a space, the next
+        -- token may select a GroupScope alias.
+}
+
+-- ---- Browsing ---------------------------------------------------------------
+
+rule RegionScopePageLoaded {
+    when: RegionScopePageLoaded(region_scope, resource_type, page)
+    requires: page.region_scope = region_scope
+    ensures: ResourceListingChanged(
+        region_scope: region_scope,
+        group_scope: null,
+        resource_type: resource_type
+    )
+}
+
+rule GroupScopePageLoaded {
+    when: GroupScopePageLoaded(group_scope, region_scope, resource_type, page)
+    requires: region_scope in group_scope.region_scopes
+    requires: page.region_scope = region_scope
+    ensures:
+        GroupRowsAppended(
+            group_scope: group_scope,
+            region_scope: region_scope,
+            resource_type: resource_type,
+            page: page
+        )
+        ResourceListingChanged(
+            region_scope: null,
+            group_scope: group_scope,
+            resource_type: resource_type
+        )
+
+    @guidance
+        -- Group streaming appends successful pages as they arrive while
+        -- preserving page order within each RegionScope.
+}
+
+rule GroupScopePageFailed {
+    when: GroupScopePageFailed(group_scope, region_scope, resource_type, reason)
+    requires: region_scope in group_scope.region_scopes
+    ensures:
+        ListingError.created(
+            group_scope: group_scope,
+            region_scope: region_scope,
+            resource_type: resource_type,
+            reason: reason,
+            occurred_at: now
+        )
+        GroupListingErrorsChanged(
+            group_scope: group_scope,
+            resource_type: resource_type,
+            error_count: grouped_listing_error_count(group_scope, resource_type)
+        )
+
+    @guidance
+        -- A failed scope does not fail the whole group view. Successful rows
+        -- remain visible, all errors are aggregated, and the browser indicates
+        -- the number of errors.
+}
+
+rule ShowGroupedListingErrors {
+    when: ShowGroupedListingErrors(operator, group_scope, resource_type)
+    ensures: GroupedListingErrorTableOpened(
+        group_scope: group_scope,
+        resource_type: resource_type,
+        error_count: grouped_listing_error_count(group_scope, resource_type)
+    )
+}
+
+rule OpenResourceDetail {
+    when: OpenResourceDetail(operator, resource)
+    ensures: ResourceDetailLoaded(resource: resource)
+
+    @guidance
+        -- The detail view uses an already-fetched full Properties document when
+        -- one is cached; otherwise opening a resource requests a priority
+        -- per-resource read through the resource's origin scope.
+}
+
+rule RefreshResourceDetail {
+    when: RefreshResourceDetail(operator, resource)
+    ensures: ResourceDetailLoaded(resource: resource)
+
+    @guidance
+        -- Refreshing detail invalidates cached full Properties for this resource
+        -- identity: origin RegionScope, resource type, and identifier.
+}
+
+rule RefreshListing {
+    when: RefreshListing(operator, target_region_scope, target_group_scope, target_resource_type)
+    ensures:
+        for error in ListingErrors where group_scope = target_group_scope and resource_type = target_resource_type:
+            not exists error
+        ResourceListingChanged(
+            region_scope: target_region_scope,
+            group_scope: target_group_scope,
+            resource_type: target_resource_type
+        )
+}
+
+rule ChooseResourceColumns {
+    when: ChooseResourceColumns(operator, resource_type, columns)
+    requires: columns_are_available(resource_type, columns)
+
+    let preference = ColumnPreference{resource_type}
+
+    ensures:
+        if exists preference:
+            preference.columns = columns
+        else:
+            ColumnPreference.created(resource_type: resource_type, columns: columns)
+        ResourceListingChanged(
+            region_scope: app.active_region_scope,
+            group_scope: app.active_group_scope,
+            resource_type: resource_type
+        )
+
+    @guidance
+        -- Column choices are ordered and persisted per resource type. Candidate
+        -- columns come from the CloudFormation schema when available, otherwise
+        -- from property names observed in already-fetched resource details.
+        -- The TUI presents column choices as a single ordered mark table:
+        -- marked rows are visible columns, row order is display order, and the
+        -- required Identifier row is visible but implicit rather than persisted
+        -- as a resource property column.
+}
+
+rule FilterResourceListing {
+    when: FilterResourceListing(operator, query)
+    ensures: ResourceListingFiltered(query: query)
+
+    @guidance
+        -- Pressing / while the resource table is active opens a prompt-only
+        -- filter overlay with the 🍖/ prefix and a light filter frame color.
+        -- Typed text is applied after a short debounce. Filtering is
+        -- case-insensitive substring matching against the active visible table
+        -- columns only: Identifier and the current horizontal column window
+        -- participate; the mark column and hidden selected columns do not.
+        -- While filtering is active, the resource frame title count is the
+        -- matching row count and the title includes a light-background
+        -- </filter-text> badge.
+}
+
+rule ToggleResourceMark {
+    when: ToggleResourceMark(operator, resource)
+    let mark = ResourceMark{resource: resource}
+    ensures:
+        if exists mark:
+            not exists mark
+        else:
+            ResourceMark.created(resource: resource)
+}
+
+rule MarkResourceRange {
+    when: MarkResourceRange(operator, anchor, cursor)
+    requires: exists ResourceMark{resource: anchor}
+    ensures:
+        for resource in visible_resource_range(anchor, cursor):
+            let mark = ResourceMark{resource: resource}
+            if not exists mark:
+                ResourceMark.created(resource: resource)
+
+    @guidance
+        -- Range marking marks all rows between the nearest already-marked row
+        -- and the cursor.
+}
+
+rule ClearResourceMarks {
+    when: ClearResourceMarks(operator)
+    ensures:
+        for mark in ResourceMarks:
+            not exists mark
+}
+
+rule CopyResourceIdentifier {
+    when: CopyResourceIdentifier(operator, resource)
+    ensures: ResourceIdentifierCopied(
+        resource: resource,
+        region_scope: resource.origin_scope,
+        identifier: resource.identifier
+    )
+
+    @guidance
+        -- Copy is best-effort: terminals may ignore the clipboard request, so the
+        -- identifier is also shown back to the operator.
+}
+
+rule ShowResourceConsoleURL {
+    when: ShowResourceConsoleURL(operator, resource)
+    ensures: ConsoleURLShown(
+        resource: resource,
+        url: console_url(resource.origin_scope, resource)
+    )
+
+    @guidance
+        -- The URL is displayed for inspection/copying. a1s does not launch a
+        -- browser, and the URL is scoped to the row's origin scope and region.
+}
+
+-- ---- Prefetch and export ----------------------------------------------------
+
+rule BeginPrefetchAll {
+    when: BeginPrefetchAll(operator, region_scope, group_scope, resource_type)
+    ensures: PrefetchJob.created(
+        operator: operator,
+        region_scope: region_scope,
+        group_scope: group_scope,
+        resource_type: resource_type,
+        status: running,
+        warnings_dismissed: config.bulk_warning_dismissed_default,
+        next_warning_threshold: config.bulk_warning_initial_threshold
+    )
+
+    @guidance
+        -- Prefetch-all fetches all result pages and needed details. Warning
+        -- dismissal is scoped to this batch operation and starts from the YAML
+        -- default. In group browsing, detail requests keep each row's origin
+        -- scope, fetcher, and credential/region rate bucket so details are not
+        -- requested through or throttled with the wrong region or credential.
+}
+
+rule PrefetchJobCrossesWarningThreshold {
+    when: PrefetchJobCrossesWarningThreshold(job, fetched_count)
+    requires: job.status = running
+    requires: not job.warnings_dismissed
+    requires: fetched_count >= job.next_warning_threshold
+    ensures: job.status = paused_for_warning
+
+    @guidance
+        -- Bulk prompts occur at 1,000 fetched resources by default, then at each
+        -- configured multiplier. The operator may dismiss warnings for this job
+        -- only; the UI choice is not persisted as a new global dismissal.
+}
+
+rule ResolvePrefetchWarning {
+    when: ResolvePrefetchWarning(operator, job, dismiss_for_batch)
+    requires: job.status = paused_for_warning
+    ensures:
+        job.status = running
+        if dismiss_for_batch:
+            job.warnings_dismissed = true
+        else:
+            job.next_warning_threshold = job.next_warning_threshold * config.bulk_warning_multiplier
+}
+
+rule BeginResourceExport {
+    when: BeginResourceExport(operator, region_scope, group_scope, resource_type, column_mode)
+    ensures: ExportJob.created(
+        operator: operator,
+        region_scope: region_scope,
+        group_scope: group_scope,
+        resource_type: resource_type,
+        format: jsonl,
+        column_mode: column_mode,
+        output_path: timestamped_export_path(resource_type, now),
+        status: collecting,
+        warnings_dismissed: config.bulk_warning_dismissed_default,
+        next_warning_threshold: config.bulk_warning_initial_threshold
+    )
+
+    @guidance
+        -- Save/export defaults to JSONL. The default output path contains a
+        -- timestamp so export does not prompt for overwrite conflicts. In
+        -- all_properties mode, missing detail is fetched first and uses the same
+        -- bulk warning behaviour as prefetch-all. The save/export form, warning,
+        -- and progress states are layered as modals over the resource table, with
+        -- breadcrumbs ordered as resource type then save/export. When missing
+        -- detail must be fetched during export, the progress modal reports row
+        -- progress with a spinner/progress bar until the JSONL job completes or
+        -- fails. Missing detail is queued through the bounded detail fetcher,
+        -- preserving configured global concurrency and per credential/region
+        -- rate limiting while allowing concurrent GetResource work.
+        -- csv, sqlite, and duckdb are aspirational export formats intentionally
+        -- reserved by ExportFormat; this iteration creates JSONL export jobs only.
+}
+
+rule ExportJobCrossesWarningThreshold {
+    when: ExportJobCrossesWarningThreshold(job, fetched_count)
+    requires: job.status = collecting
+    requires: not job.warnings_dismissed
+    requires: fetched_count >= job.next_warning_threshold
+    ensures: job.status = paused_for_warning
+}
+
+rule ResolveExportWarning {
+    when: ResolveExportWarning(operator, job, dismiss_for_batch)
+    requires: job.status = paused_for_warning
+    ensures:
+        job.status = collecting
+        if dismiss_for_batch:
+            job.warnings_dismissed = true
+        else:
+            job.next_warning_threshold = job.next_warning_threshold * config.bulk_warning_multiplier
+}
+
+rule ExportCompletes {
+    when: ExportCompletes(job)
+    requires: job.status = collecting
+    ensures: job.status = completed
+}
+
+-- ---- Resource creation ------------------------------------------------------
+
+rule BeginResourceCreation {
+    when: BeginResourceCreation(operator, region_scope, resource_type)
+    requires: resource_type.provisioning != non_provisionable
+    ensures: CreateDraft.created(
+        operator: operator,
+        region_scope: region_scope,
+        resource_type: resource_type,
+        desired_state: create_skeleton(resource_type.schema)
+    )
+
+    @guidance
+        -- In a single RegionScope, create uses that scope directly.
+}
+
+rule BeginGroupResourceCreation {
+    when: BeginGroupResourceCreation(operator, group_scope, resource_type)
+    requires: resource_type.provisioning != non_provisionable
+    ensures: CreateTargetSelectionOpened(
+        group_scope: group_scope,
+        resource_type: resource_type,
+        region_scopes: group_scope.region_scopes
+    )
+
+    @guidance
+        -- Create from a group opens a flattened RegionScope selection modal
+        -- first. The resource is created only in the chosen RegionScope.
+}
+
+rule SelectCreateRegionScope {
+    when: SelectCreateRegionScope(operator, group_scope, resource_type, region_scope)
+    requires: region_scope in group_scope.region_scopes
+    requires: resource_type.provisioning != non_provisionable
+    ensures: CreateDraft.created(
+        operator: operator,
+        region_scope: region_scope,
+        resource_type: resource_type,
+        desired_state: create_skeleton(resource_type.schema)
+    )
+}
+
+rule ConfirmResourceCreation {
+    when: ConfirmResourceCreation(operator, draft)
+    requires: draft.valid
+    ensures: MutationRequest.created(
+        operation: create,
+        region_scope: draft.region_scope,
+        resource_type: draft.resource_type,
+        create_draft: draft,
+        status: in_progress
+    )
+
+    @guidance
+        -- Submission is gated on client-side validation passing and explicit
+        -- confirmation of the populated properties. With a usable schema,
+        -- validation includes JSON-schema plus CloudFormation read-only,
+        -- required-property and unknown-property checks; without one, it is
+        -- syntax/shape validation only.
+}
+
+-- ---- Resource update --------------------------------------------------------
+
+rule BeginResourceEdit {
+    when: BeginResourceEdit(operator, resource)
+    ensures: EditDraft.created(
+        operator: operator,
+        resource: resource,
+        current_state: current_resource_state(resource.origin_scope, resource),
+        desired_state: current_resource_state(resource.origin_scope, resource)
+    )
+
+    @guidance
+        -- Edit always uses the selected row's origin RegionScope, even when
+        -- the row is displayed in a GroupScope table.
+}
+
+rule ConfirmResourceUpdate {
+    when: ConfirmResourceUpdate(operator, draft)
+    requires: draft.valid
+    ensures: MutationRequest.created(
+        operation: update,
+        region_scope: draft.resource.origin_scope,
+        resource_type: draft.resource.resource_type,
+        identifier: draft.resource.identifier,
+        edit_draft: draft,
+        status: in_progress
+    )
+
+    @guidance
+        -- The submitted change is the RFC-6902 patch; confirmation shows the
+        -- diff. IMMUTABLE types are warned when known because update may force a
+        -- delete and recreate.
+}
+
+-- ---- Resource deletion ------------------------------------------------------
+
+rule BeginResourceDeletion {
+    when: BeginResourceDeletion(operator, resource)
+    ensures: DeleteBatch.created(
+        operator: operator,
+        resources: { resource },
+        status: confirming,
+        ignore_further_errors: config.delete_ignore_further_errors_default,
+        chunk_size: config.delete_parallel_chunk_size
+    )
+
+    @guidance
+        -- Single-row delete still uses the batch machinery so error handling is
+        -- consistent with marked-row delete.
+}
+
+rule BeginMarkedResourceDeletion {
+    when: BeginMarkedResourceDeletion(operator)
+    requires: ResourceMarks.count > 0
+    ensures: DeleteBatch.created(
+        operator: operator,
+        resources: marked_resources(),
+        status: confirming,
+        ignore_further_errors: config.delete_ignore_further_errors_default,
+        chunk_size: config.delete_parallel_chunk_size
+    )
+
+    @guidance
+        -- Marked delete confirms a table showing each target's origin scope and
+        -- identifier before any AWS delete is submitted.
+}
+
+rule ConfirmDeleteBatch {
+    when: ConfirmDeleteBatch(operator, batch)
+    requires: batch.status = confirming
+    ensures:
+        batch.status = running
+        for resource in next_delete_chunk(batch.resources, batch.chunk_size):
+            MutationRequest.created(
+                operation: delete,
+                region_scope: resource.origin_scope,
+                resource_type: resource.resource_type,
+                identifier: resource.identifier,
+                delete_batch: batch,
+                status: in_progress
+            )
+}
+
+rule DeleteBatchRequestFails {
+    when: RequestFailed(request, reason)
+    requires: request.status = in_progress
+    requires: request.operation = delete
+    requires: request.delete_batch != null
+    requires: not request.delete_batch.ignore_further_errors
+    ensures:
+        request.status = failed
+        request.delete_batch.status = paused_on_error
+        request.delete_batch.failed_resource = Resource{
+            identifier: request.identifier,
+            resource_type: request.resource_type,
+            origin_scope: request.region_scope
+        }
+        request.delete_batch.last_error = reason
+
+    @guidance
+        -- The batch pauses on the first failed delete and asks whether to abort,
+        -- retry, or continue. The prompt includes a checkbox to ignore further
+        -- errors for this batch.
+}
+
+rule DeleteBatchRequestFailsIgnored {
+    when: RequestFailed(request, reason)
+    requires: request.status = in_progress
+    requires: request.operation = delete
+    requires: request.delete_batch != null
+    requires: request.delete_batch.ignore_further_errors
+    ensures:
+        request.status = failed
+        DeleteFailureRecorded(
+            batch: request.delete_batch,
+            region_scope: request.region_scope,
+            identifier: request.identifier,
+            reason: reason
+        )
+}
+
+rule ResolveDeleteBatchFailure {
+    when: ResolveDeleteBatchFailure(operator, batch, decision, ignore_further_errors)
+    requires: batch.status = paused_on_error
+    ensures:
+        batch.ignore_further_errors = ignore_further_errors
+        if decision = abort:
+            batch.status = aborted
+        if decision = retry:
+            batch.status = running
+            for resource in retry_delete_targets(batch):
+                MutationRequest.created(
+                    operation: delete,
+                    region_scope: resource.origin_scope,
+                    resource_type: resource.resource_type,
+                    identifier: resource.identifier,
+                    delete_batch: batch,
+                    status: in_progress
+                )
+        if decision = continue:
+            batch.status = running
+            for resource in remaining_delete_targets(batch):
+                MutationRequest.created(
+                    operation: delete,
+                    region_scope: resource.origin_scope,
+                    resource_type: resource.resource_type,
+                    identifier: resource.identifier,
+                    delete_batch: batch,
+                    status: in_progress
+                )
+}
+
+-- ---- Mutation completion (monitored asynchronously) -------------------------
+
+rule MutationSucceeds {
+    when: RequestSucceeded(request)
+    requires: request.status = in_progress
+    ensures:
+        request.status = succeeded
+        if request.operation = delete:
+            let target = Resource{
+                identifier: request.identifier,
+                resource_type: request.resource_type,
+                origin_scope: request.region_scope
+            }
+            not exists target
+        if exists request.create_draft:
+            not exists request.create_draft
+        if exists request.edit_draft:
+            not exists request.edit_draft
+        if request.operation in {create, delete}:
+            ResourceListingChanged(
+                region_scope: request.region_scope,
+                group_scope: active_group_for_region_scope(request.region_scope),
+                resource_type: request.resource_type
+            )
+        if request.operation = update:
+            ResourceDataRefreshed(
+                region_scope: request.region_scope,
+                resource_type: request.resource_type,
+                identifier: request.identifier
+            )
+
+    @guidance
+        -- On create/delete success the affected scope is re-listed. On update
+        -- success, the edited resource's cached detail is invalidated; an open
+        -- detail view is refreshed in place, otherwise the visible listing is
+        -- refreshed.
+}
+
+rule MutationFails {
+    when: RequestFailed(request, reason)
+    requires: request.status = in_progress
+    requires: request.operation in {create, update}
+    ensures:
+        request.status = failed
+        if exists request.create_draft:
+            CreateRejected(draft: request.create_draft, reason: reason)
+        if exists request.edit_draft:
+            UpdateRejected(draft: request.edit_draft, reason: reason)
+
+    @guidance
+        -- A failed create/update keeps its draft so the operator can re-edit and
+        -- resubmit. Delete failures are handled by DeleteBatch rules.
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant ActiveTargetIsSingular {
+    app.active_region_scope = null or app.active_group_scope = null
+}
+
+invariant BrowseTargetAliasesAreUnique {
+    for a in AliasReservations:
+        for b in AliasReservations:
+            a != b implies a.alias != b.alias
+}
+
+invariant RegionScopeAliasesAreReserved {
+    for r in RegionScopes:
+        exists AliasReservation{
+            alias: r.alias,
+            owner_id: r.id,
+            owner_kind: region_scope_alias
+        }
+}
+
+invariant GroupScopeAliasesAreReserved {
+    for g in GroupScopes:
+        exists AliasReservation{
+            alias: g.alias,
+            owner_id: g.id,
+            owner_kind: group_scope_alias
+        }
+}
+
+invariant CredentialAliasesAreUnique {
+    for a in Credentials:
+        for b in Credentials:
+            a != b implies a.alias != b.alias
+}
+
+invariant ResourceTypeAliasesDoNotShadowBuiltins {
+    for a in ResourceTypeAliases:
+        not builtin_command_alias(a.alias)
+}
+
+invariant RegionScopesAreSingleRegion {
+    for r in RegionScopes:
+        r.region != null
+}
+
+invariant GroupScopesHaveMembers {
+    for g in GroupScopes:
+        g.region_scopes.count > 0
+}
+
+invariant ResourceIdentityIncludesOrigin {
+    for a in Resources:
+        for b in Resources:
+            a != b implies
+                a.origin_scope != b.origin_scope
+                or a.resource_type != b.resource_type
+                or a.identifier != b.identifier
+}
+
+invariant DeleteRequestsIdentifyTarget {
+    for r in MutationRequests:
+        r.operation = delete implies r.identifier != null
+}
+
+invariant UpdateRequestsIdentifyTarget {
+    for r in MutationRequests:
+        r.operation = update implies r.identifier != null
+}
+
+invariant MutationRequestsIdentifyScope {
+    for r in MutationRequests:
+        r.region_scope != null
+}
+
+invariant CreatesCarryADraft {
+    for r in MutationRequests:
+        r.operation = create implies r.create_draft != null
+}
+
+invariant UpdatesCarryADraft {
+    for r in MutationRequests:
+        r.operation = update implies r.edit_draft != null
+}
+
+invariant DeleteBatchUsesRowOrigins {
+    for b in DeleteBatches:
+        for r in b.resources:
+            r.origin_scope != null
+}
+
+invariant PrefetchJobTargetIsSingular {
+    for j in PrefetchJobs:
+        j.region_scope = null or j.group_scope = null
+}
+
+invariant ExportJobTargetIsSingular {
+    for j in ExportJobs:
+        j.region_scope = null or j.group_scope = null
+}
+
+invariant ExportPathsAreTimestamped {
+    for j in ExportJobs:
+        timestamped_export_path_format(j.output_path)
+}
+
+invariant AssumedRoleChainsAreAcyclic {
+    for c in Credentials:
+        c.provider_kind = assumed_role implies assumed_role_chain_is_acyclic(c)
+}
+
+invariant NestedAssumedRoleDurationLimit {
+    for c in Credentials:
+        c.provider_kind = assumed_role implies assume_role_duration_is_valid(c.source_credential, c.assume_role_options)
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface Authorization {
+    facing operator: Operator
+    context auth: DeviceAuthorization where status = pending
+
+    exposes:
+        auth.sso_registration.alias
+        auth.verification_url
+        auth.expires_at
+
+    provides:
+        DeviceApproved(auth)
+        ReregisterSsoRegistration(operator, auth.sso_registration)
+
+    timeout:
+        DeviceAuthorizationExpires when auth.expires_at <= now
+
+    @guidance
+        -- The operator opens verification_url in a browser to approve the device;
+        -- a1s waits, then makes that SSO registration usable by SSO role
+        -- credentials.
+}
+
+surface CredentialTable {
+    facing operator: Operator
+
+    exposes:
+        for credential in Credentials:
+            credential.alias
+            credential.provider_kind
+            credential.valid
+            credential.sso_registration
+
+    provides:
+        CreateSdkCredential(operator, alias, shared_config_profile)
+        CreateSsoRegistrationCredential(operator, alias, portal_url, portal_region)
+        CreateSsoRoleCredential(operator, alias, registration_credential, account, role)
+        StartSsoAuthorization(operator, sso_registration)
+        ReregisterSsoRegistration(operator, sso_registration)
+        SelectSsoRegistrationsForRoleCredentials(operator, registration_credentials)
+        CreateMarkedSsoRoleCredentials(operator, registration_credentials, choices)
+        CreateAssumedRoleCredential(operator, alias, source_credential, options)
+        RenameCredentialAlias(operator, credential, new_alias)
+        BeginCredentialDeletion(operator, credential)
+}
+
+surface SsoAccountRoleTable {
+    facing operator: Operator
+    context registration_credentials: List<Credential>
+
+    exposes:
+        for choice in account_role_choices(registration_credentials):
+            choice.registration_credential
+            choice.default_alias
+            choice.alias
+            choice.account
+            choice.role
+            choice.selected
+            choice.existing_credential
+
+    provides:
+        CreateMarkedSsoRoleCredentials(operator, registration_credentials, choices)
+
+    @guidance
+        -- Account+role combinations can be marked in bulk. Existing
+        -- Credentials for the same SSO registration, account, and role are
+        -- shown but are not selectable for duplicate creation. Pending aliases
+        -- can be edited before submitting the selected rows.
+}
+
+surface RegionScopeTable {
+    facing operator: Operator
+
+    exposes:
+        for region_scope in RegionScopes:
+            region_scope.alias
+            region_scope.credential_identity
+            region_scope.region
+        for group_scope in GroupScopes:
+            group_scope.alias
+            group_scope.region_scopes
+
+    provides:
+        CreateRegionScopes(operator, credentials, regions, aliases)
+        CreateGroupScope(operator, alias, region_scopes)
+        RenameRegionScopeAlias(operator, region_scope, new_alias)
+        RenameGroupScopeAlias(operator, group_scope, new_alias)
+        BeginRegionScopeDeletion(operator, region_scope)
+        BeginGroupScopeDeletion(operator, group_scope)
+}
+
+surface ScopeDeleteConfirmation {
+    facing operator: Operator
+    context plan: ScopeDeletePlan where status = confirming
+
+    exposes:
+        plan.credentials
+        plan.region_scopes
+        plan.group_scopes
+        plan.modified_groups
+
+    provides:
+        ConfirmScopeDeletion(operator, plan)
+        CancelScopeDeletion(operator, plan)
+}
+
+surface AliasTable {
+    facing operator: Operator
+
+    exposes:
+        for resource_type_alias in ResourceTypeAliases:
+            resource_type_alias.resource_type
+            resource_type_alias.alias
+}
+
+surface CommandPrompt {
+    facing operator: Operator
+
+    exposes:
+        for resource_type_alias in ResourceTypeAliases:
+            resource_type_alias.alias
+            resource_type_alias.resource_type
+        for region_scope in RegionScopes:
+            region_scope.alias
+        for group_scope in GroupScopes:
+            group_scope.alias
+
+    provides:
+        RunBuiltInCommand(operator, command)
+        QuitApplication(operator) when command = quit
+        OpenCredentialTable(operator) when command = credentials
+        OpenScopeTable(operator) when command = scope
+        OpenAliasTable(operator) when command = aliases
+        CreateResourceTypeAlias(operator, alias, resource_type)
+        RunResourceCommand(operator, resource_type) when app.has_active_scope
+        RunResourceCommandForRegionScope(operator, resource_type, region_scope)
+        RunResourceCommandForGroup(operator, resource_type, group_scope)
+
+    @guidance
+        -- First token matching ranks command title prefix matches first, then
+        -- command and resource-type alias prefix matches, then fuzzy matches on
+        -- the rightmost resource type segment, then fuzzy matches on the full
+        -- resource type name. After a resource command is complete and the
+        -- operator types a space, target matching considers RegionScope and
+        -- GroupScope aliases from their shared namespace.
+        -- Resource-type alias creation uses the command form
+        -- "alias <alias> <resource-type-or-existing-alias>" and then rebuilds the
+        -- same first-token command namespace. The alias command word itself is
+        -- reserved and cannot be reused as a resource-type alias.
+        -- The operator-visible command surface is a single-line prompt. The best
+        -- current completion is visible inline as the untyped suffix; no dropdown
+        -- or filtered result list is part of this surface.
+        -- Up/down cycle the inline completion without changing typed text. Tab
+        -- accepts the current completion. Enter resolves the typed or accepted
+        -- prompt text through the command rules above.
+        -- Direct operational commands such as columns, refresh, prefetch_all,
+        -- save_export, export, and actions are not built-in prompt commands.
+        -- The old context and ctx command aliases are not built-in prompt
+        -- commands; use scope or scopes to open the scope table.
+        -- Quitting is the command-prompt command q!, represented here as quit;
+        -- plain q is not a hotkey but ranks q! as the best command prompt match.
+}
+
+surface ResourceBrowser {
+    facing operator: Operator
+    context resource: Resource where resource_in_active_target(resource, app)
+
+    exposes:
+        resource.identifier
+        resource.origin_scope.alias
+        resource.origin_scope.credential_identity
+        resource.origin_scope.region
+        selected_columns(resource.resource_type)
+        visible_resource_properties(resource, resource.resource_type)
+        grouped_listing_error_count(app.active_group_scope, resource.resource_type) when app.active_group_scope != null
+
+    @guidance
+        -- The resource table renders selected properties through a horizontal
+        -- column window. Mark state and the Identifier column stay pinned;
+        -- left/right arrows or h/l pan by complete scrollable columns and can
+        -- hide a column to widen the remaining visible columns. Panning does not
+        -- alter selected column order, row identity, or export output.
+
+    provides:
+        RunBuiltInCommand(operator, command)
+        OpenResourceDetail(operator, resource)
+        ChooseResourceColumns(operator, resource.resource_type, columns)
+        FilterResourceListing(operator, query)
+        ToggleResourceMark(operator, resource)
+        MarkResourceRange(operator, anchor, cursor)
+        ClearResourceMarks(operator)
+        CopyResourceIdentifier(operator, resource)
+        ShowResourceConsoleURL(operator, resource)
+        BeginPrefetchAll(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
+        BeginResourceExport(operator, app.active_region_scope, app.active_group_scope, resource.resource_type, column_mode)
+        BeginResourceCreation(operator, app.active_region_scope, resource.resource_type) when app.active_region_scope != null
+        BeginGroupResourceCreation(operator, app.active_group_scope, resource.resource_type) when app.active_group_scope != null
+        ConfirmResourceCreation(operator, create_draft)
+        BeginResourceEdit(operator, resource)
+        ConfirmResourceUpdate(operator, edit_draft)
+        BeginResourceDeletion(operator, resource)
+        BeginMarkedResourceDeletion(operator) when ResourceMarks.count > 0
+        RefreshListing(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
+        ShowGroupedListingErrors(operator, app.active_group_scope, resource.resource_type) when app.active_group_scope != null
+
+    related:
+        ResourceDetail(resource)
+
+    @guidance
+        -- Group tables include origin columns for scope alias,
+        -- credential/account identity, and region. Row actions use the row's
+        -- origin scope, not merely the currently active group.
+}
+
+surface ResourceDetail {
+    facing operator: Operator
+    context resource: Resource
+
+    exposes:
+        resource.identifier
+        resource.origin_scope.alias
+        resource.origin_scope.region
+        resource.properties
+
+    provides:
+        RunBuiltInCommand(operator, command)
+        RefreshResourceDetail(operator, resource)
+        BeginResourceEdit(operator, resource)
+        ConfirmResourceUpdate(operator, edit_draft)
+        BeginResourceDeletion(operator, resource)
+}
+
+surface CreateTargetSelection {
+    facing operator: Operator
+    context group_scope: GroupScope
+
+    exposes:
+        for region_scope in group_scope.region_scopes:
+            region_scope.alias
+            region_scope.credential_identity
+            region_scope.region
+
+    provides:
+        SelectCreateRegionScope(operator, group_scope, resource_type, region_scope)
+}
+
+surface DeleteConfirmation {
+    facing operator: Operator
+    context batch: DeleteBatch where status = confirming
+
+    exposes:
+        for resource in batch.resources:
+            resource.origin_scope.alias
+            resource.identifier
+        batch.ignore_further_errors
+
+    provides:
+        ConfirmDeleteBatch(operator, batch)
+}
+
+surface DeleteErrorPrompt {
+    facing operator: Operator
+    context batch: DeleteBatch where status = paused_on_error
+
+    exposes:
+        batch.failed_resource
+        batch.last_error
+        batch.ignore_further_errors
+
+    provides:
+        ResolveDeleteBatchFailure(operator, batch, decision, ignore_further_errors)
+
+    @guidance
+        -- The prompt offers abort, retry, and continue, plus a checkbox for
+        -- ignoring further errors in this batch. The checkbox default comes from
+        -- config.yaml but the operator's choice is job-scoped.
+}
+
+surface GroupedListingErrorTable {
+    facing operator: Operator
+    context error: ListingError
+
+    exposes:
+        error.group_scope.alias
+        error.region_scope.alias
+        error.region_scope.region
+        error.resource_type
+        error.reason
+        error.occurred_at
+}
+
+surface BulkJobPrompt {
+    facing operator: Operator
+
+    exposes:
+        for job in PrefetchJobs where status = paused_for_warning:
+            job.resource_type
+            job.next_warning_threshold
+            job.warnings_dismissed
+        for job in ExportJobs where status = paused_for_warning:
+            job.resource_type
+            job.output_path
+            job.next_warning_threshold
+            job.warnings_dismissed
+
+    provides:
+        ResolvePrefetchWarning(operator, job, dismiss_for_batch)
+        ResolveExportWarning(operator, job, dismiss_for_batch)
+}
+
+surface CredentialPrompt {
+    facing operator: Operator
+
+    provides:
+        SubmitCredentialChallenge(operator, credential, challenge_kind, response)
+}
+
+surface ApplicationRuntime {
+    facing _: Operator
+
+    provides:
+        AppLaunched()
+
+    @guidance
+        -- Starting the TUI resumes the active target when present. With no
+        -- credentials or scopes it opens the credential table. Otherwise it
+        -- opens the scope table; selecting a scope reuses the remembered
+        -- resource type when one exists, or opens resource-type selection.
+}
+
+surface AwsIntegration {
+    facing _: CloudControl
+
+    contracts:
+        demands CloudControlApi
+
+    provides:
+        RegionScopePageLoaded(region_scope, resource_type, page)
+        GroupScopePageLoaded(group_scope, region_scope, resource_type, page)
+        GroupScopePageFailed(group_scope, region_scope, resource_type, reason)
+        RequestSucceeded(request)
+        RequestFailed(request, reason)
+        TokenRefreshFailed(sso_registration)
+        CredentialChallengeRaised(credential, challenge_kind)
+        PrefetchJobCrossesWarningThreshold(job, fetched_count)
+        ExportJobCrossesWarningThreshold(job, fetched_count)
+        ExportCompletes(job)
+
+    @guarantee SensitiveMaterialIsolation
+        -- Non-sensitive scope definitions, aliases, columns, fetch settings,
+        -- theme, keybindings, and batch-warning defaults belong in config.yaml.
+        -- SSO client registration and tokens belong in age passphrase-encrypted
+        -- credentials.yaml, keyed by SSO registration credential id. If
+        -- encrypted credentials exist at startup, a1s prompts for the passphrase
+        -- before launching the TUI. The first TUI write of sensitive credential
+        -- material prompts through a modal that names client secrets and refresh
+        -- tokens. STS credentials, MFA token codes, and
+        -- refresh prompt responses are never persisted.
+
+    @guarantee RuntimeCredentialIdentity
+        -- Runtime RegionScope activation resolves a credential identity before
+        -- rendering header account context. SSO role credentials use persisted
+        -- account metadata. AssumeRole credentials infer account identity from
+        -- the role ARN. SDK profile credentials use the provider-supplied
+        -- aws.Credentials AccountID when present; otherwise a1s calls
+        -- sts:GetCallerIdentity once for the resolved credential and caches the
+        -- returned account id with the runtime credential identity.
+
+    @guarantee MutationsConfirmedBeforeSubmit
+        -- No create, update or delete is submitted to CloudControl without an
+        -- explicit operator confirmation.
+}
+
+------------------------------------------------------------
+-- Open Questions
+------------------------------------------------------------
+
+-- The SSO/OIDC device-code grant is a generic, reusable integration pattern. It
+-- is modelled inline here at the lifecycle level (validity, refresh, timeout),
+-- but could be extracted into a library spec and imported via `use`.
+open question "Should the SSO/OIDC device-code flow be a separate library spec rather than inline?"
+
+-- create_resource returns a request token plus the assigned identifier from the
+-- CreateResource progress event (often available at submit-response time, not
+-- only at completion); the completion waiter then confirms the outcome. The
+-- model leaves MutationRequest.identifier optional for creates because the
+-- progress event may omit it. Should the identifier instead be modelled as
+-- always-present-on-success?
+open question "Is a created resource's identifier always available from the CreateResource progress event, or only sometimes (hence optional)?"
+
+-- Reregistering an SSO registration clears current validity and returns that
+-- registration to authorisation. It is still unresolved whether this should
+-- immediately remove persisted credentials.yaml material or merely force
+-- re-authorisation for the current process.
+open question "Should reregistering an SSO registration clear persisted credentials immediately, or only force re-authorisation in the current process?"

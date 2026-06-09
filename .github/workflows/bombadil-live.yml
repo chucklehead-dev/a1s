@@ -1,0 +1,168 @@
+name: Live Bombadil
+
+on:
+  workflow_dispatch:
+    inputs:
+      aws-region:
+        description: AWS region used for the initial GitHub OIDC session.
+        required: true
+        default: us-east-1
+      oidc-role-arn:
+        description: IAM role ARN trusted by GitHub Actions OIDC.
+        required: true
+      fixture-account-ids:
+        description: Comma-separated list of four fixture AWS account IDs.
+        required: true
+      fixture-regions:
+        description: Comma-separated list of regions for the four fixture accounts.
+        required: true
+        default: us-east-1,us-west-2,eu-west-1,ap-southeast-2
+      fixture-role-name:
+        description: Read-only role name created by terraform/live-bombadil-fixtures.
+        required: true
+        default: a1s-bombadil-readonly
+      resource-type:
+        description: Initial resource type for a1s to browse.
+        required: true
+        default: AWS::S3::Bucket
+      time-limit:
+        description: Bombadil terminal test time limit.
+        required: true
+        default: 2m
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  live-readonly:
+    name: Live read-only terminal run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.1.0
+        with:
+          role-to-assume: ${{ inputs.oidc-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+
+      - name: Install Nix
+        uses: DeterminateSystems/determinate-nix-action@v3
+
+      - name: Install Bombadil
+        run: |
+          nix profile install github:antithesishq/bombadil
+          bombadil --help
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build a1s
+        run: go build -o .tmp/bombadil-bin/a1s ./cmd/a1s
+
+      - name: Write live a1s config
+        shell: bash
+        env:
+          FIXTURE_ACCOUNT_IDS: ${{ inputs.fixture-account-ids }}
+          FIXTURE_REGIONS: ${{ inputs.fixture-regions }}
+          FIXTURE_ROLE_NAME: ${{ inputs.fixture-role-name }}
+          RESOURCE_TYPE: ${{ inputs.resource-type }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a accounts <<< "$FIXTURE_ACCOUNT_IDS"
+          IFS=',' read -r -a regions <<< "$FIXTURE_REGIONS"
+          if [[ "${#accounts[@]}" -ne 4 ]]; then
+            echo "fixture-account-ids must contain exactly four account IDs" >&2
+            exit 2
+          fi
+          if [[ "${#regions[@]}" -ne 4 ]]; then
+            echo "fixture-regions must contain exactly four regions" >&2
+            exit 2
+          fi
+          mkdir -p .tmp/bombadil-live-config
+          {
+            echo "version: 3"
+            echo "credentials:"
+            echo "  - id: gha-sdk"
+            echo "    alias: gha-sdk"
+            echo "    provider: sdkProfile"
+            echo "    sdkProfile: {}"
+            for i in 0 1 2 3; do
+              echo "  - id: fixture-$((i + 1))"
+              echo "    alias: fixture-$((i + 1))"
+              echo "    provider: assumeRole"
+              echo "    assumeRole:"
+              echo "      sourceCredentialId: gha-sdk"
+              echo "      roleArn: arn:aws:iam::${accounts[$i]}:role/${FIXTURE_ROLE_NAME}"
+              echo "      sessionName: a1s-bombadil-live"
+            done
+            echo "regionScopes:"
+            for i in 0 1 2 3; do
+              echo "  - id: fixture-$((i + 1))-${regions[$i]}"
+              echo "    alias: fixture-$((i + 1))-${regions[$i]}"
+              echo "    credentialId: fixture-$((i + 1))"
+              echo "    region: ${regions[$i]}"
+            done
+            echo "groupScopes:"
+            echo "  - id: fixtures"
+            echo "    alias: fixtures"
+            echo "    regionScopeIds:"
+            for i in 0 1 2 3; do
+              echo "      - fixture-$((i + 1))-${regions[$i]}"
+            done
+            echo "scopeAliasReservations:"
+            for i in 0 1 2 3; do
+              echo "  - alias: fixture-$((i + 1))-${regions[$i]}"
+              echo "    ownerKind: regionScope"
+              echo "    ownerId: fixture-$((i + 1))-${regions[$i]}"
+            done
+            echo "  - alias: fixtures"
+            echo "    ownerKind: groupScope"
+            echo "    ownerId: fixtures"
+            echo "activeScope:"
+            echo "  kind: group"
+            echo "  id: fixtures"
+            echo "  resourceType: ${RESOURCE_TYPE}"
+            echo "fetch:"
+            echo "  pageSize: 5"
+            echo "  prefetchPages: 0"
+            echo "  prefetchAhead: 5"
+            echo "  detailFetchers: 1"
+            echo "  ratePerSecond: 1"
+          } > .tmp/bombadil-live-config/config.yaml
+          printf '{}\n' > .tmp/bombadil-live-config/credentials.yaml
+
+      - name: Type-check Bombadil specs
+        run: npm run test:bombadil:types
+
+      - name: Run live Bombadil
+        env:
+          A1S_BOMBADIL_LIVE: "1"
+          A1S_LIVE_CONFIG_DIR: ${{ github.workspace }}/.tmp/bombadil-live-config
+          A1S_BOMBADIL_EXE: ${{ github.workspace }}/.tmp/bombadil-bin/a1s
+          BOMBADIL_TIME_LIMIT: ${{ inputs.time-limit }}
+          BOMBADIL_OUTPUT_PATH: ${{ github.workspace }}/.tmp/bombadil-live-output
+        run: npm run test:bombadil:live
+
+      - name: Upload Bombadil traces
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: bombadil-live-output
+          path: .tmp/bombadil-live-output
+          if-no-files-found: ignore

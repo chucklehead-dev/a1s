@@ -1,0 +1,137 @@
+import { always, eventually, now } from "@antithesishq/bombadil";
+
+import { surface } from "./extractors.ts";
+
+function isNonBrowserSurface(): boolean {
+  const screen = surface.current.screen;
+  return (
+    screen === "device-auth" ||
+    screen === "resource-type" ||
+    screen === "columns" ||
+    screen === "context-table" ||
+    screen === "save-export" ||
+    screen === "prefetch-warning" ||
+    screen === "listing-errors" ||
+    screen === "delete-error" ||
+    screen === "create-target" ||
+    screen === "confirm"
+  );
+}
+
+function footerHasAny(hints: string[]): boolean {
+  const footer = surface.current.footer;
+  return hints.some((hint) => footer.indexOf(hint) >= 0);
+}
+
+function loadingVisible(): boolean {
+  const current = surface.current;
+  const frame = current.frame.toLowerCase();
+  if (current.screen === "device-auth") return false;
+  return (
+    current.list.loading ||
+    current.list.fetchingMore ||
+    current.detail.loading ||
+    frame.indexOf("waiting for authorization") >= 0
+  );
+}
+
+function loadingSettled(): boolean {
+  const current = surface.current;
+  return (
+    !loadingVisible() ||
+    current.list.identifiers.length > 0 ||
+    current.list.empty ||
+    current.list.error ||
+    current.detail.ready ||
+    current.detail.error ||
+    current.danger.formattedError
+  );
+}
+
+export const processDoesNotTerminateUnexpectedly = always(() =>
+  !surface.current.terminated ||
+  surface.current.generatedActionSafety.quit ||
+  surface.current.generatedActionSafety.ctrlC,
+);
+
+export const startupEventuallyClears = always(
+  now(() => surface.current.screen === "startup").implies(
+    eventually(() => surface.current.screen !== "startup").within(5, "seconds"),
+  ),
+);
+
+export const loadingEventuallySettles = always(
+  now(() => loadingVisible()).implies(
+    eventually(() => loadingSettled()).within(45, "seconds"),
+  ),
+);
+
+export const footerHelpMatchesSurface = always(() => {
+  if (!isNonBrowserSurface()) return true;
+  return !footerHasAny([
+    ": command",
+    "r refresh",
+    "c columns",
+    "E errors",
+    "P prefetch",
+    "+ create",
+    "e edit",
+    "del delete",
+    "S save",
+  ]);
+});
+
+export const detailFooterOmitsListOnlyActions = always(() => {
+  if (surface.current.screen !== "resource-detail") return true;
+  return !footerHasAny([
+    "enter select",
+    "c columns",
+    "E errors",
+    "P prefetch",
+    "+ create",
+    "S save",
+  ]);
+});
+
+export const columnPickerItemsAreDisjoint = always(() => {
+  if (surface.current.screen !== "columns") return true;
+  return (
+    surface.current.columns.overlap.length === 0 &&
+    surface.current.columns.duplicates.length === 0
+  );
+});
+
+export const readOnlySpecShowsNoMutationProgress = always(() =>
+  !surface.current.danger.mutationProgress,
+);
+
+export const readOnlySpecNeverSubmitsConfirm = always(() =>
+  !surface.current.generatedActionSafety.submitConfirm,
+);
+
+export const liveNeverShowsDeviceAuthorization = always(() =>
+  !surface.current.danger.deviceAuth,
+);
+
+export const liveNeverReturnsToSsoSetup = always(() =>
+  surface.current.screen === "startup" ||
+  surface.current.screen !== "device-auth",
+);
+
+export const liveNeverShowsMutationConfirmSubmission = always(() =>
+  !surface.current.danger.mutationProgress &&
+  !surface.current.generatedActionSafety.submitConfirm,
+);
+
+export const liveNeverShowsExternalEditor = always(() =>
+  !surface.current.danger.externalEditor,
+);
+
+export const liveGeneratorNeverQuits = always(() =>
+  !surface.current.generatedActionSafety.quit &&
+  !surface.current.generatedActionSafety.ctrlC,
+);
+
+export const liveGeneratorNeverSubmitsMutation = always(() =>
+  !surface.current.generatedActionSafety.submitConfirm,
+);

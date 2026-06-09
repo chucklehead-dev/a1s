@@ -1,0 +1,309 @@
+import { from, integers } from "@antithesishq/bombadil";
+import {
+  actions,
+  weighted,
+  type Action,
+} from "@antithesishq/bombadil/terminal";
+
+import { surface } from "./extractors.ts";
+
+const KEY = {
+  esc: "\x1b",
+  enter: "\r",
+  tab: "\x09",
+  ctrlSpace: "\x00",
+  ctrlBackslash: "\x1c",
+  backspace: "\x7f",
+  delete: "\x1b[3~",
+  up: "\x1b[A",
+  down: "\x1b[B",
+  pageUp: "\x1b[5~",
+  pageDown: "\x1b[6~",
+};
+
+const TYPE_FRAGMENTS = [
+  "credentials",
+  "creds",
+  "scope",
+  "aliases",
+  "alias",
+  "sso",
+  "ec2",
+  "iam",
+  "s3",
+  "bucket",
+  "instance",
+  "role",
+  "policy",
+  "log",
+];
+
+function typeText(text: string): Action {
+  return { TypeText: { text } };
+}
+
+function resize(columns: number, rows: number): Action {
+  return { Resize: { size: { columns, rows } } };
+}
+
+function oneOf<T>(items: T[]): T {
+  return from(items).generate();
+}
+
+function hasRows(): boolean {
+  return surface.current.list.identifiers.length > 0;
+}
+
+function isBrowser(): boolean {
+  return (
+    surface.current.screen === "resource-list" ||
+    surface.current.screen === "resource-detail"
+  );
+}
+
+export const idle = actions((): Action[] => [typeText("")]);
+
+export const resizeTerminal = actions((): Action[] => [
+  resize(
+    integers().min(40).max(161).generate(),
+    integers().min(10).max(51).generate(),
+  ),
+]);
+
+export const genericNavigation = actions((): Action[] => {
+  const current = surface.current;
+  const out: Action[] = [
+    typeText(KEY.up),
+    typeText(KEY.down),
+    typeText("j"),
+    typeText("k"),
+    typeText("?"),
+    typeText(""),
+  ];
+
+  if (current.screen !== "startup") out.push(typeText(KEY.esc));
+  if (current.screen === "resource-detail") {
+    out.push(typeText(KEY.pageUp), typeText(KEY.pageDown));
+    out.push({ ScrollUp: {} }, { ScrollDown: {} });
+  }
+  return out;
+});
+
+export const pickerInput = actions((): Action[] => {
+  const current = surface.current;
+  if (current.screen !== "resource-type") {
+    return [];
+  }
+
+  return [
+    typeText("/"),
+    typeText(oneOf(TYPE_FRAGMENTS)),
+    typeText(KEY.backspace),
+    typeText(KEY.up),
+    typeText(KEY.down),
+    typeText(KEY.enter),
+    typeText(KEY.esc),
+  ];
+});
+
+export const livePickerInput = actions((): Action[] => {
+  const current = surface.current;
+  if (current.screen !== "resource-type") {
+    return [];
+  }
+
+  return [
+    typeText("/"),
+    typeText(oneOf(TYPE_FRAGMENTS)),
+    typeText(KEY.backspace),
+    typeText(KEY.up),
+    typeText(KEY.down),
+    typeText(KEY.enter),
+    typeText(KEY.esc),
+  ];
+});
+
+export const browserReadOnlyActions = actions((): Action[] => {
+  const current = surface.current;
+  if (current.overlay !== "none") return [];
+
+  switch (current.screen) {
+    case "resource-list": {
+      const out: Action[] = [
+        typeText("r"),
+        typeText(":"),
+        typeText("c"),
+        typeText("P"),
+        typeText("S"),
+        typeText("E"),
+        typeText(KEY.up),
+        typeText(KEY.down),
+      ];
+      if (hasRows()) out.push(typeText(KEY.enter), typeText(" "));
+      return out;
+    }
+    case "resource-detail":
+      return [
+        typeText("r"),
+        typeText(":"),
+        typeText("S"),
+        typeText(KEY.esc),
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText(KEY.pageUp),
+        typeText(KEY.pageDown),
+      ];
+    default:
+      return [];
+  }
+});
+
+export const liveBrowserReadOnlyActions = actions((): Action[] => {
+  const current = surface.current;
+  if (current.overlay !== "none") return [];
+
+  switch (current.screen) {
+    case "resource-list": {
+      const out: Action[] = [
+        typeText("r"),
+        typeText(":"),
+        typeText("c"),
+        typeText("P"),
+        typeText("S"),
+        typeText(KEY.up),
+        typeText(KEY.down),
+      ];
+      if (hasRows()) out.push(typeText(KEY.enter), typeText(" "));
+      return out;
+    }
+    case "resource-detail":
+      return [
+        typeText("r"),
+        typeText(":"),
+        typeText(KEY.esc),
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText(KEY.pageUp),
+        typeText(KEY.pageDown),
+      ];
+    default:
+      return [];
+  }
+});
+
+export const overlayActions = actions((): Action[] => {
+  const current = surface.current;
+  switch (current.screen) {
+    case "columns":
+      return [
+        typeText(" "),
+        typeText(KEY.ctrlSpace),
+        typeText(KEY.ctrlBackslash),
+        typeText(KEY.delete),
+        typeText(KEY.backspace),
+        typeText("J"),
+        typeText("K"),
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText(KEY.enter),
+        typeText(KEY.esc),
+      ];
+    case "confirm":
+      return [typeText("n"), typeText(KEY.esc)];
+    case "context-table":
+      return [
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText(KEY.enter),
+        typeText(KEY.esc),
+        typeText(" "),
+      ];
+    case "save-export":
+      return [
+        typeText(KEY.tab),
+        typeText(KEY.esc),
+        typeText(KEY.backspace),
+      ];
+    case "prefetch-warning":
+      return [typeText(" "), typeText(KEY.enter), typeText(KEY.esc)];
+    case "listing-errors":
+      return [
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText(KEY.pageUp),
+        typeText(KEY.pageDown),
+        typeText(KEY.esc),
+      ];
+    case "delete-error":
+      return [
+        typeText("a"),
+        typeText("r"),
+        typeText("c"),
+        typeText("i"),
+        typeText(KEY.esc),
+      ];
+    case "create-target":
+      return [
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText(KEY.esc),
+        typeText(KEY.backspace),
+      ];
+    case "resource-type":
+      return [
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText(KEY.tab),
+        typeText(KEY.enter),
+        typeText(KEY.esc),
+        typeText(oneOf(TYPE_FRAGMENTS)),
+        typeText(KEY.backspace),
+      ];
+    default:
+      return [];
+  }
+});
+
+export const writeCancelEntrypoints = actions((): Action[] => {
+  const current = surface.current;
+  if (current.overlay !== "none") return [];
+  if (!isBrowser()) return [];
+
+  const out: Action[] = [];
+  if (current.screen === "resource-list") {
+    out.push(typeText("+"));
+  }
+  if (hasRows() || current.screen === "resource-detail") {
+    out.push(typeText("e"), typeText(KEY.delete));
+  }
+  return out;
+});
+
+export const liveWriteCancelEntrypoints = actions((): Action[] => {
+  const current = surface.current;
+  if (current.overlay !== "none") return [];
+  if (!isBrowser()) return [];
+  if (!hasRows() && current.screen !== "resource-detail") return [];
+
+  return [typeText(KEY.delete)];
+});
+
+export const readOnlyTerminalActions = weighted([
+  [40, idle],
+  [8, resizeTerminal],
+  [20, genericNavigation],
+  [25, browserReadOnlyActions],
+  [25, overlayActions],
+  [8, pickerInput],
+  [4, writeCancelEntrypoints],
+]);
+
+export const liveReadOnlyTerminalActions = weighted([
+  [50, idle],
+  [6, resizeTerminal],
+  [20, genericNavigation],
+  [28, liveBrowserReadOnlyActions],
+  [28, overlayActions],
+  [8, livePickerInput],
+  [2, liveWriteCancelEntrypoints],
+]);

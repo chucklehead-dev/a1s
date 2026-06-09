@@ -1,0 +1,50 @@
+# Tableview Component
+
+Package: `internal/tui/tableview`
+
+`tableview.Model[K]` wraps `bubbles/table.Model` with optional row keys and
+selection marks. It exists to keep table shape replacement and keyed selection
+consistent across screens.
+
+## Responsibilities
+
+- Delegate table update and rendering to `bubbles/table`.
+- Store row keys parallel to rendered rows.
+- Expose the selected key at the current cursor.
+- Provide current-row toggle, range mark, clear, count, and ordered-mark helpers.
+- Replace columns, rows, and keys safely with `SetData`.
+- Replace columns and rows safely on raw `bubbles/table` instances with
+  `ReplaceData`.
+
+## Safe Replacement
+
+`SetData` clears table rows before changing columns, then installs the new rows
+and reclamps the cursor. This ordering protects against the row/column mismatch
+panic that can occur when a table redraws stale rows against a new column shape.
+
+Use `SetUnkeyedData` for tables that need the safe row/column ordering but do
+not have stable row keys.
+
+Use `ReplaceData` for screens that intentionally keep raw `bubbles/table` state
+but still need the safe replacement ordering.
+
+## Caller Responsibilities
+
+Callers build columns, rows, and keys. They also own semantic actions against
+marked rows, persistence, AWS calls, status messages, and screen transitions.
+
+## Current Consumers
+
+- `cmd/a1s/screen_resourcelist.go` uses `tableview.Model[resourceRef]` for the
+  browser table, selected resource keys, and marked-row delete targets.
+- Credential/scope-table subflows use `ReplaceData` while they continue to own
+  their raw table model and app-specific mark state.
+- `cmd/a1s/screen_columns.go` uses `ReplaceData` while it keeps ordering,
+  required-row, and implicit-column semantics local to the column picker.
+
+Credential/scope-table and column-picker screens still use `bubbles/table`
+directly plus local or `selection.Model` state; moving them to `tableview` is a
+possible future slice only if it simplifies the screen without hiding
+app-specific row logic.
+
+Tests live in `internal/tui/tableview/tableview_test.go`.

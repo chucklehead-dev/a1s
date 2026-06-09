@@ -1,0 +1,13 @@
+{
+  "scripts": {
+    "test:bombadil": "npm run test:bombadil:types && npm run test:bombadil:help",
+    "test:bombadil:types": "tsc -p tests/bombadil/tsconfig.json",
+    "test:bombadil:help": "bash tests/bombadil/run-help.sh",
+    "test:bombadil:readonly": "bash tests/bombadil/run-readonly.sh",
+    "test:bombadil:live": "bash tests/bombadil/run-live-readonly.sh"
+  },
+  "devDependencies": {
+    "@antithesishq/bombadil": "^0.5.0",
+    "typescript": "^6.0.3"
+  }
+}
