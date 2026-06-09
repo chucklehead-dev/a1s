@@ -12,6 +12,7 @@ type Model[K comparable] struct {
 	tbl  table.Model
 	keys []K
 	sel  selection.Model[K]
+	top  int
 }
 
 // New returns a tableview around tbl.
@@ -23,40 +24,85 @@ func New[K comparable](tbl table.Model) Model[K] {
 func (m *Model[K]) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	m.tbl, cmd = m.tbl.Update(msg)
+	m.updateTopForCursor()
 	return cmd
 }
 
 func (m *Model[K]) View() string { return m.tbl.View() }
 
-func (m *Model[K]) SetWidth(w int)  { m.tbl.SetWidth(w) }
-func (m *Model[K]) SetHeight(h int) { m.tbl.SetHeight(h) }
+func (m *Model[K]) SetWidth(w int) {
+	m.tbl.SetWidth(w)
+	m.updateTopForCursor()
+}
+func (m *Model[K]) SetHeight(h int) {
+	m.tbl.SetHeight(h)
+	m.updateTopForCursor()
+}
 func (m *Model[K]) SetSize(w, h int) {
 	m.SetWidth(w)
 	m.SetHeight(h)
 }
 
-func (m *Model[K]) Cursor() int       { return m.tbl.Cursor() }
-func (m *Model[K]) SetCursor(n int)   { m.tbl.SetCursor(n) }
+func (m *Model[K]) Cursor() int { return m.tbl.Cursor() }
+func (m *Model[K]) SetCursor(n int) {
+	m.tbl.SetCursor(n)
+	m.updateTopForCursor()
+}
 func (m *Model[K]) Rows() []table.Row { return m.tbl.Rows() }
 func (m *Model[K]) Columns() []table.Column {
 	return m.tbl.Columns()
 }
 
-func (m *Model[K]) SetRows(rows []table.Row)       { m.tbl.SetRows(rows) }
-func (m *Model[K]) SetColumns(cols []table.Column) { m.tbl.SetColumns(cols) }
+func (m *Model[K]) SetRows(rows []table.Row) {
+	m.tbl.SetRows(rows)
+	m.updateTopForCursor()
+}
+func (m *Model[K]) SetColumns(cols []table.Column) {
+	m.tbl.SetColumns(cols)
+	m.updateTopForCursor()
+}
 
 // SetData replaces columns, rows, and row keys. It clears rows before changing
 // columns so bubbles/table never renders stale rows against a new column shape.
 func (m *Model[K]) SetData(cols []table.Column, rows []table.Row, keys []K) {
-	ReplaceData(&m.tbl, cols, rows)
+	cursor := m.tbl.Cursor()
+	if sameColumns(m.tbl.Columns(), cols) {
+		replaceRows(&m.tbl, rows, cursor)
+	} else {
+		replaceDataAtTop(&m.tbl, cols, rows, cursor, m.top)
+	}
 	m.keys = append(m.keys[:0], keys...)
+	m.updateTopForCursor()
 }
 
-// ReplaceData safely replaces columns and rows on a raw bubbles table. It clears
+// ReplaceData safely replaces columns and rows on a raw bubbles table. It keeps
+// the existing viewport when the column shape is unchanged; otherwise it clears
 // rows before changing columns so bubbles/table never renders stale rows against
 // a new column shape, then reclamps the cursor when rows are present.
 func ReplaceData(tbl *table.Model, cols []table.Column, rows []table.Row) {
 	cursor := tbl.Cursor()
+	if sameColumns(tbl.Columns(), cols) {
+		replaceRows(tbl, rows, cursor)
+		return
+	}
+	replaceDataVisible(tbl, cols, rows, cursor)
+}
+
+func replaceRows(tbl *table.Model, rows []table.Row, cursor int) {
+	tbl.SetRows(rows)
+	if len(rows) == 0 {
+		return
+	}
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor >= len(rows) {
+		cursor = len(rows) - 1
+	}
+	tbl.SetCursor(cursor)
+}
+
+func replaceDataVisible(tbl *table.Model, cols []table.Column, rows []table.Row, cursor int) {
 	tbl.SetRows(nil)
 	tbl.SetColumns(cols)
 	tbl.SetRows(rows)
@@ -71,6 +117,78 @@ func ReplaceData(tbl *table.Model, cols []table.Column, rows []table.Row) {
 	}
 	tbl.GotoTop()
 	tbl.MoveDown(cursor)
+}
+
+func replaceDataAtTop(tbl *table.Model, cols []table.Column, rows []table.Row, cursor, top int) {
+	tbl.SetRows(nil)
+	tbl.SetColumns(cols)
+	tbl.SetRows(rows)
+	if len(rows) == 0 {
+		return
+	}
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor >= len(rows) {
+		cursor = len(rows) - 1
+	}
+	top = clampTopForCursor(top, cursor, tbl.Height(), len(rows))
+	bottom := min(len(rows)-1, top+max(1, tbl.Height())-1)
+	tbl.GotoTop()
+	tbl.MoveDown(bottom)
+	if cursor < bottom {
+		tbl.MoveUp(bottom - cursor)
+	} else if cursor > bottom {
+		tbl.MoveDown(cursor - bottom)
+	}
+}
+
+func (m *Model[K]) updateTopForCursor() {
+	m.top = clampTopForCursor(m.top, m.tbl.Cursor(), m.tbl.Height(), len(m.tbl.Rows()))
+}
+
+func clampTopForCursor(top, cursor, height, rows int) int {
+	if rows <= 0 || cursor < 0 {
+		return 0
+	}
+	if height < 1 {
+		height = 1
+	}
+	if cursor >= rows {
+		cursor = rows - 1
+	}
+	maxTop := max(0, rows-height)
+	if top < 0 {
+		top = 0
+	}
+	if top > maxTop {
+		top = maxTop
+	}
+	if cursor < top {
+		top = cursor
+	}
+	if cursor >= top+height {
+		top = cursor - height + 1
+	}
+	if top < 0 {
+		return 0
+	}
+	if top > maxTop {
+		return maxTop
+	}
+	return top
+}
+
+func sameColumns(a, b []table.Column) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // SetUnkeyedData safely replaces columns and rows, preserving cursor where

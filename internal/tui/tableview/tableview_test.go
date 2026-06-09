@@ -1,6 +1,7 @@
 package tableview
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -99,12 +100,61 @@ func TestReplaceDataKeepsScrolledCursorVisible(t *testing.T) {
 	}
 }
 
+func TestReplaceDataKeepsViewportForSameColumns(t *testing.T) {
+	rows := paddedRows("row-", 30)
+	cols := []table.Column{{Title: "A", Width: 12}}
+	tbl := table.New(
+		table.WithFocused(true),
+		table.WithWidth(20),
+		table.WithHeight(6),
+		table.WithColumns(cols),
+		table.WithRows(rows),
+	)
+	tbl.MoveDown(18)
+	tbl.MoveUp(2)
+	beforeView := tbl.View()
+	beforeTop := firstVisibleRow(t, beforeView, "row-", len(rows))
+
+	updated := paddedRows("updated-", 30)
+	ReplaceData(&tbl, cols, updated)
+	afterView := tbl.View()
+
+	if got := tbl.Cursor(); got != 16 {
+		t.Fatalf("cursor = %d, want preserved 16", got)
+	}
+	if afterTop := firstVisibleRow(t, afterView, "updated-", len(updated)); afterTop != beforeTop {
+		t.Fatalf("top visible row = %d, want preserved %d\nbefore:\n%s\nafter:\n%s", afterTop, beforeTop, beforeView, afterView)
+	}
+	if !strings.Contains(afterView, "updated-16") {
+		t.Fatalf("selected row is not visible after same-column replacement:\n%s", afterView)
+	}
+}
+
 func numberedRows(prefix string, n int) []table.Row {
 	rows := make([]table.Row, n)
 	for i := range rows {
 		rows[i] = table.Row{prefix + strconv.Itoa(i)}
 	}
 	return rows
+}
+
+func paddedRows(prefix string, n int) []table.Row {
+	rows := make([]table.Row, n)
+	for i := range rows {
+		rows[i] = table.Row{fmt.Sprintf("%s%02d", prefix, i)}
+	}
+	return rows
+}
+
+func firstVisibleRow(t *testing.T, view, prefix string, n int) int {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		if strings.Contains(view, fmt.Sprintf("%s%02d", prefix, i)) {
+			return i
+		}
+	}
+	t.Fatalf("no %q row visible in:\n%s", prefix, view)
+	return -1
 }
 
 func TestSelectionDelegatesToKeys(t *testing.T) {
