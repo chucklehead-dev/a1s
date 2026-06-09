@@ -91,6 +91,8 @@ func ReplaceData(tbl *table.Model, cols []table.Column, rows []table.Row) {
 func replaceRows(tbl *table.Model, rows []table.Row, cursor int) {
 	tbl.SetRows(rows)
 	if len(rows) == 0 {
+		tbl.GotoTop()
+		tbl.SetCursor(0)
 		return
 	}
 	if cursor < 0 {
@@ -107,6 +109,8 @@ func replaceDataVisible(tbl *table.Model, cols []table.Column, rows []table.Row,
 	tbl.SetColumns(cols)
 	tbl.SetRows(rows)
 	if len(rows) == 0 {
+		tbl.GotoTop()
+		tbl.SetCursor(0)
 		return
 	}
 	if cursor < 0 {
@@ -124,6 +128,8 @@ func replaceDataAtTop(tbl *table.Model, cols []table.Column, rows []table.Row, c
 	tbl.SetColumns(cols)
 	tbl.SetRows(rows)
 	if len(rows) == 0 {
+		tbl.GotoTop()
+		tbl.SetCursor(0)
 		return
 	}
 	if cursor < 0 {

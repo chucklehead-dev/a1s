@@ -78,6 +78,28 @@ func TestReplaceDataAllowsEmptyRows(t *testing.T) {
 	}
 }
 
+func TestReplaceDataEmptyResetKeepsFirstLoadedRowVisible(t *testing.T) {
+	tbl := table.New(
+		table.WithFocused(true),
+		table.WithWidth(20),
+		table.WithHeight(6),
+		table.WithColumns([]table.Column{{Title: "Old", Width: 12}}),
+		table.WithRows(paddedRows("old-", 30)),
+	)
+	tbl.MoveDown(18)
+
+	cols := []table.Column{{Title: "New", Width: 12}}
+	ReplaceData(&tbl, cols, nil)
+	ReplaceData(&tbl, cols, paddedRows("new-", 5))
+
+	if got := tbl.Cursor(); got != 0 {
+		t.Fatalf("cursor = %d, want reset 0", got)
+	}
+	if view := tbl.View(); !strings.Contains(view, "new-00") {
+		t.Fatalf("first loaded row is not visible after empty replacement:\n%s", view)
+	}
+}
+
 func TestReplaceDataKeepsScrolledCursorVisible(t *testing.T) {
 	rows := numberedRows("row-", 30)
 	tbl := table.New(

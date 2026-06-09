@@ -21,9 +21,11 @@ consistent across screens.
 `SetData` preserves the existing viewport when only row content changes. When
 the column shape changes, it clears table rows before changing columns, then
 installs the new rows and reclamps the cursor through table movement from the
-top so the viewport follows the selected row after data replacement. This
-ordering protects against the row/column mismatch panic that can occur when a
-table redraws stale rows against a new column shape.
+top so the viewport follows the selected row after data replacement. Empty
+replacements reset the raw table viewport to the top so modal/table flows do not
+inherit a stale scroll window before their first rows arrive. This ordering
+protects against the row/column mismatch panic that can occur when a table
+redraws stale rows against a new column shape.
 
 Use `SetUnkeyedData` for tables that need the safe row/column ordering but do
 not have stable row keys.
