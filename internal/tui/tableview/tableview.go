@@ -69,7 +69,8 @@ func ReplaceData(tbl *table.Model, cols []table.Column, rows []table.Row) {
 	if cursor >= len(rows) {
 		cursor = len(rows) - 1
 	}
-	tbl.SetCursor(cursor)
+	tbl.GotoTop()
+	tbl.MoveDown(cursor)
 }
 
 // SetUnkeyedData safely replaces columns and rows, preserving cursor where

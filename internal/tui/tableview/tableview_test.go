@@ -1,6 +1,8 @@
 package tableview
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"charm.land/bubbles/v2/table"
@@ -73,6 +75,36 @@ func TestReplaceDataAllowsEmptyRows(t *testing.T) {
 	if got := tbl.Columns()[0].Title; got != "B" {
 		t.Fatalf("column title = %q, want B", got)
 	}
+}
+
+func TestReplaceDataKeepsScrolledCursorVisible(t *testing.T) {
+	rows := numberedRows("row-", 30)
+	tbl := table.New(
+		table.WithFocused(true),
+		table.WithWidth(20),
+		table.WithHeight(6),
+		table.WithColumns([]table.Column{{Title: "A", Width: 12}}),
+		table.WithRows(rows),
+	)
+	tbl.MoveDown(18)
+
+	updated := numberedRows("updated-", 30)
+	ReplaceData(&tbl, []table.Column{{Title: "A", Width: 12}}, updated)
+
+	if got := tbl.Cursor(); got != 18 {
+		t.Fatalf("cursor = %d, want preserved 18", got)
+	}
+	if view := tbl.View(); !strings.Contains(view, "updated-18") {
+		t.Fatalf("selected row is not visible after data replacement:\n%s", view)
+	}
+}
+
+func numberedRows(prefix string, n int) []table.Row {
+	rows := make([]table.Row, n)
+	for i := range rows {
+		rows[i] = table.Row{prefix + strconv.Itoa(i)}
+	}
+	return rows
 }
 
 func TestSelectionDelegatesToKeys(t *testing.T) {

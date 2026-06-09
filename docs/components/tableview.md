@@ -19,8 +19,10 @@ consistent across screens.
 ## Safe Replacement
 
 `SetData` clears table rows before changing columns, then installs the new rows
-and reclamps the cursor. This ordering protects against the row/column mismatch
-panic that can occur when a table redraws stale rows against a new column shape.
+and reclamps the cursor. It restores the cursor through table movement from the
+top so the viewport follows the selected row after data replacement. This
+ordering protects against the row/column mismatch panic that can occur when a
+table redraws stale rows against a new column shape.
 
 Use `SetUnkeyedData` for tables that need the safe row/column ordering but do
 not have stable row keys.
