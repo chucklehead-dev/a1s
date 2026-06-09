@@ -78,16 +78,22 @@ func (l SSOAccountLister) ListAccountsAndRoles(ctx context.Context, token string
 	return l.ListAccountsAndRolesStream(ctx, token, nil)
 }
 
-// ListAccountsAndRolesStream lists SSO accounts first, then fans out role
-// pagination per account. emit is called with each account's roles as soon as
-// that account finishes so UI callers can stream rows before the full refresh is
-// complete. The returned slice contains the complete, sorted result set.
-func (l SSOAccountLister) ListAccountsAndRolesStream(ctx context.Context, token string, emit func([]AccountRole) bool) ([]AccountRole, error) {
-	accounts, err := l.listAccounts(ctx, token)
-	if err != nil {
-		return nil, err
-	}
-	return l.listRolesForAccounts(ctx, token, accounts, emit)
+// AccountRoleUpdate is one incremental SSO account-role discovery update.
+// AccountsDiscovered and AccountsCompleted are deltas so callers can aggregate
+// progress across registrations while Items carries newly completed role rows.
+type AccountRoleUpdate struct {
+	Items              []AccountRole
+	AccountsDiscovered int
+	AccountsCompleted  int
+}
+
+// ListAccountsAndRolesStream fans out role pagination per account while account
+// pagination is still running. emit is called from a single goroutine with
+// progress deltas and account-role batches so UI callers can stream rows before
+// the full refresh is complete. The returned slice contains the complete, sorted
+// result set.
+func (l SSOAccountLister) ListAccountsAndRolesStream(ctx context.Context, token string, emit func(AccountRoleUpdate) bool) ([]AccountRole, error) {
+	return l.listRolesForAccounts(ctx, token, emit)
 }
 
 type ssoAccountInfo struct {
@@ -95,57 +101,28 @@ type ssoAccountInfo struct {
 	name string
 }
 
-func (l SSOAccountLister) listAccounts(ctx context.Context, token string) ([]ssoAccountInfo, error) {
-	accounts := make([]ssoAccountInfo, 0, 32)
-	accountPager := sso.NewListAccountsPaginator(l.SSO, &sso.ListAccountsInput{
-		AccessToken: &token,
-		MaxResults:  aws.Int32(100),
-	})
-	for accountPager.HasMorePages() {
-		page, err := accountPager.NextPage(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("list accounts: %w", err)
-		}
-		for _, acct := range page.AccountList {
-			accountID := aws.ToString(acct.AccountId)
-			if accountID == "" {
-				continue
-			}
-			accounts = append(accounts, ssoAccountInfo{
-				id:   accountID,
-				name: aws.ToString(acct.AccountName),
-			})
-		}
-	}
-	return accounts, nil
-}
-
 const ssoAccountRoleConcurrency = 8
 
 type ssoAccountRoleBatch struct {
-	items []AccountRole
-	err   error
+	update AccountRoleUpdate
+	err    error
 }
 
-func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string, accounts []ssoAccountInfo, emit func([]AccountRole) bool) ([]AccountRole, error) {
-	if len(accounts) == 0 {
-		return nil, nil
-	}
+func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string, emit func(AccountRoleUpdate) bool) ([]AccountRole, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	workers := min(ssoAccountRoleConcurrency, len(accounts))
-	jobs := make(chan ssoAccountInfo)
-	results := make(chan ssoAccountRoleBatch, len(accounts))
+	jobs := make(chan ssoAccountInfo, ssoAccountRoleConcurrency)
+	results := make(chan ssoAccountRoleBatch, ssoAccountRoleConcurrency*2)
 	var wg sync.WaitGroup
-	for range workers {
+	for range ssoAccountRoleConcurrency {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for acct := range jobs {
 				items, err := l.listRolesForAccount(ctx, token, acct)
 				select {
-				case results <- ssoAccountRoleBatch{items: items, err: err}:
+				case results <- ssoAccountRoleBatch{update: AccountRoleUpdate{Items: items, AccountsCompleted: 1}, err: err}:
 				case <-ctx.Done():
 					return
 				}
@@ -156,13 +133,34 @@ func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string
 			}
 		}()
 	}
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		defer close(jobs)
-		for _, acct := range accounts {
-			select {
-			case jobs <- acct:
-			case <-ctx.Done():
+		accountPager := sso.NewListAccountsPaginator(l.SSO, &sso.ListAccountsInput{
+			AccessToken: &token,
+			MaxResults:  aws.Int32(100),
+		})
+		for accountPager.HasMorePages() {
+			page, err := accountPager.NextPage(ctx)
+			if err != nil {
+				sendSsoAccountRoleBatch(ctx, results, ssoAccountRoleBatch{err: fmt.Errorf("list accounts: %w", err)})
+				cancel()
 				return
+			}
+			for _, acct := range page.AccountList {
+				accountID := aws.ToString(acct.AccountId)
+				if accountID == "" {
+					continue
+				}
+				if !sendSsoAccountRoleBatch(ctx, results, ssoAccountRoleBatch{update: AccountRoleUpdate{AccountsDiscovered: 1}}) {
+					return
+				}
+				select {
+				case jobs <- ssoAccountInfo{id: accountID, name: aws.ToString(acct.AccountName)}:
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 	}()
@@ -171,22 +169,47 @@ func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string
 		close(results)
 	}()
 
-	items := make([]AccountRole, 0, len(accounts))
+	items := make([]AccountRole, 0, 64)
+	var firstErr error
 	for batch := range results {
-		if batch.err != nil {
-			return nil, batch.err
-		}
-		items = append(items, batch.items...)
-		if emit != nil && len(batch.items) > 0 && !emit(batch.items) {
+		if batch.err != nil && firstErr == nil {
+			firstErr = batch.err
 			cancel()
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			return nil, context.Canceled
+			continue
 		}
+		if firstErr != nil {
+			continue
+		}
+		items = append(items, batch.update.Items...)
+		if emit != nil && !emptyAccountRoleUpdate(batch.update) && !emit(batch.update) {
+			cancel()
+			if firstErr == nil {
+				if err := ctx.Err(); err != nil {
+					firstErr = err
+				} else {
+					firstErr = context.Canceled
+				}
+			}
+		}
+	}
+	if firstErr != nil {
+		return nil, firstErr
 	}
 	sortAccountRoles(items)
 	return items, nil
+}
+
+func sendSsoAccountRoleBatch(ctx context.Context, results chan<- ssoAccountRoleBatch, batch ssoAccountRoleBatch) bool {
+	select {
+	case results <- batch:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func emptyAccountRoleUpdate(update AccountRoleUpdate) bool {
+	return len(update.Items) == 0 && update.AccountsDiscovered == 0 && update.AccountsCompleted == 0
 }
 
 func (l SSOAccountLister) listRolesForAccount(ctx context.Context, token string, acct ssoAccountInfo) ([]AccountRole, error) {

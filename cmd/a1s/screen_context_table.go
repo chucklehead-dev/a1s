@@ -59,6 +59,8 @@ type contextTableScreen struct {
 	a1sFingerprints    map[config.CredentialID]string
 	a1sPending         int
 	a1sTotal           int
+	a1sAccountsKnown   int
+	a1sAccountsDone    int
 	a1sFreshStarted    map[config.CredentialID]bool
 	a1sFreshPrior      map[string]a1sAccountRoleRow
 	a1sRows            []a1sAccountRoleRow
@@ -125,6 +127,8 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.a1sFingerprints = nil
 	s.a1sPending = 0
 	s.a1sTotal = 0
+	s.a1sAccountsKnown = 0
+	s.a1sAccountsDone = 0
 	s.a1sFreshStarted = nil
 	s.a1sFreshPrior = nil
 	s.a1sRows = nil

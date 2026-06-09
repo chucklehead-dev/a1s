@@ -56,12 +56,12 @@ func (f *fakeStreamingAccountLister) ListAccountsAndRoles(ctx context.Context, t
 	return roles, f.err
 }
 
-func (f *fakeStreamingAccountLister) ListAccountsAndRolesStream(ctx context.Context, token string, emit func([]awsclient.AccountRole) bool) ([]awsclient.AccountRole, error) {
+func (f *fakeStreamingAccountLister) ListAccountsAndRolesStream(ctx context.Context, token string, emit func(awsclient.AccountRoleUpdate) bool) ([]awsclient.AccountRole, error) {
 	f.gotToken = token
 	roles := make([]awsclient.AccountRole, 0)
 	for _, batch := range f.batches {
 		roles = append(roles, batch...)
-		if emit != nil && !emit(batch) {
+		if emit != nil && !emit(awsclient.AccountRoleUpdate{Items: batch, AccountsDiscovered: 1, AccountsCompleted: 1}) {
 			return roles, ctx.Err()
 		}
 	}
@@ -184,7 +184,7 @@ func TestStreamSsoAccountRolesCmdEmitsBatchesThenDone(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", first)
 	}
-	if first.event.done || first.event.err != nil || len(first.event.items) != 1 || first.event.items[0].accountID != "123456789012" {
+	if first.event.done || first.event.err != nil || len(first.event.items) != 1 || first.event.items[0].accountID != "123456789012" || first.event.accountsDiscovered != 1 || first.event.accountsCompleted != 1 {
 		t.Fatalf("first event = %#v, want first account role batch", first.event)
 	}
 	if lister.gotToken != "access-token" {
@@ -195,7 +195,7 @@ func TestStreamSsoAccountRolesCmdEmitsBatchesThenDone(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", second)
 	}
-	if second.event.done || second.event.err != nil || len(second.event.items) != 1 || second.event.items[0].accountID != "210987654321" {
+	if second.event.done || second.event.err != nil || len(second.event.items) != 1 || second.event.items[0].accountID != "210987654321" || second.event.accountsDiscovered != 1 || second.event.accountsCompleted != 1 {
 		t.Fatalf("second event = %#v, want second account role batch", second.event)
 	}
 

@@ -433,13 +433,19 @@ func (m model) loadingStatusText() string {
 		}
 	}
 	if m.state == screenResourceList && m.resourceList.loading {
+		loaded := len(m.resourceList.ids)
 		if m.groupPageLoads > 0 {
-			return fmt.Sprintf("listing %d scope(s)", m.groupPageLoads)
+			return fmt.Sprintf("listing resources: %d pending, %d loaded", m.groupPageLoads, loaded)
 		}
-		return "listing resources"
+		return fmt.Sprintf("listing resources: 1 pending, %d loaded", loaded)
 	}
 	if m.fetch != nil && !m.fetch.Idle() {
-		return "fetching details"
+		counts := m.fetch.InFlightCounts()
+		total := counts.Background + counts.Priority
+		if counts.Priority > 0 {
+			return fmt.Sprintf("fetching details: %d active, %d priority", total, counts.Priority)
+		}
+		return fmt.Sprintf("fetching details: %d active", total)
 	}
 	if len(m.deleteBatch.InFlight) > 0 {
 		return fmt.Sprintf("deleting %d resource(s)", len(m.deleteBatch.InFlight))
@@ -464,9 +470,17 @@ func (s contextTableScreen) loadingStatusText() string {
 		if done < 0 {
 			done = 0
 		}
-		status := fmt.Sprintf("fetching SSO roles %d/%d", done, total)
+		status := fmt.Sprintf("SSO roles: %d complete, %d pending", done, max(0, s.a1sPending))
+		accountsKnown := s.a1sAccountsKnown
+		accountsDone := s.a1sAccountsDone
+		if accountsDone > accountsKnown {
+			accountsDone = accountsKnown
+		}
+		if accountsKnown > 0 {
+			status += fmt.Sprintf(", accounts %d/%d", accountsDone, accountsKnown)
+		}
 		if len(s.a1sRows) > 0 {
-			status += fmt.Sprintf(", %d row(s)", len(s.a1sRows))
+			status += fmt.Sprintf(", %d rows", len(s.a1sRows))
 		}
 		return status
 	case contextTableModeResourceRegionPicker:
@@ -481,9 +495,9 @@ func (s contextTableScreen) loadingStatusText() string {
 		if done < 0 {
 			done = 0
 		}
-		status := fmt.Sprintf("fetching regions %d/%d", done, total)
+		status := fmt.Sprintf("regions: %d complete, %d pending", done, max(0, s.resPending))
 		if len(s.resRegions) > 0 {
-			status += fmt.Sprintf(", %d region(s)", len(s.resRegions))
+			status += fmt.Sprintf(", %d regions", len(s.resRegions))
 		}
 		return status
 	default:

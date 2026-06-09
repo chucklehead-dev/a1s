@@ -96,6 +96,8 @@ func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config
 	s.a1sFingerprints = make(map[config.CredentialID]string, len(ids))
 	s.a1sPending = 0
 	s.a1sTotal = 0
+	s.a1sAccountsKnown = 0
+	s.a1sAccountsDone = 0
 	s.a1sFreshStarted = make(map[config.CredentialID]bool, len(ids))
 	s.a1sFreshPrior = make(map[string]a1sAccountRoleRow)
 	s.a1sRows = nil
@@ -184,6 +186,8 @@ func (s *contextTableScreen) updateA1SSOAccountRolesStream(m *model, msg ssoAcco
 	event := msg.event
 	terminal := event.done || event.err != nil
 	if event.fingerprint == s.a1sFingerprints[event.ssoRegistrationID] {
+		s.a1sAccountsKnown += event.accountsDiscovered
+		s.a1sAccountsDone += event.accountsCompleted
 		switch {
 		case event.err != nil:
 			s.handleA1SSOAccountRoleLoadErr(m, event.err)

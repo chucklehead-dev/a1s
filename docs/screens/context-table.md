@@ -40,18 +40,21 @@ surface after the initial component extraction.
 - Creates SSO role credentials by marking one or more SSO registration
   credentials, enumerating account/role rows for each selected registration, and
   creating selected role credentials. Cached account/role rows may render while
-  fresh discovery runs; fresh account-role batches are merged into the table as
-  they arrive, and successful refresh replaces rows for the refreshed
-  registration by registration/account/role key so cached and fresh rows do not
-  duplicate. Pending account/role aliases can be renamed before the marked rows
-  are created.
+  fresh discovery runs; fresh discovery starts account-role requests as account
+  pages arrive, merges completed account-role batches into the table, and shows
+  registration/account completion plus row counts in the breadcrumb row.
+  Successful refresh replaces rows for the refreshed registration by
+  registration/account/role key so cached and fresh rows do not duplicate.
+  Pending account/role aliases can be renamed before the marked rows are
+  created.
 - Creates region scopes by selecting or marking one or more credentials, then
   selecting or marking enabled AWS regions. The region table is the union of
   enabled/default-enabled regions reported by the selected credentials. Region
   discovery fans out across selected credentials, merges each credential result
-  as it arrives, and shows pending/completed fetch progress in the breadcrumb
-  row. Creation writes one `regionScope` for each selected region and supporting
-  credential pair; multiple created scopes also create a `groupScope`.
+  as it arrives, and shows completed/pending credential progress plus region
+  counts in the breadcrumb row. Creation writes one `regionScope` for each
+  selected region and supporting credential pair; multiple created scopes also
+  create a `groupScope`.
 - Renames credentials and scopes and applies alias validation.
 - Deletes credential and scope configuration through
   `ctrl+d`, including SSO registration cascades to SSO role credentials,

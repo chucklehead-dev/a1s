@@ -62,12 +62,14 @@ type ssoAccountRolesStreamMsg struct {
 }
 
 type ssoAccountRolesStreamEvent struct {
-	ssoRegistrationID config.CredentialID
-	fingerprint       string
-	items             []accountRoleItem
-	creds             config.SSOCreds
-	err               error
-	done              bool
+	ssoRegistrationID  config.CredentialID
+	fingerprint        string
+	items              []accountRoleItem
+	creds              config.SSOCreds
+	accountsDiscovered int
+	accountsCompleted  int
+	err                error
+	done               bool
 }
 
 type ssoAccountRolesLoadErrMsg struct {

@@ -154,6 +154,11 @@ type FetchStats struct {
 	Throttles        uint64
 }
 
+type InFlightCounts struct {
+	Background int
+	Priority   int
+}
+
 // detailKey namespaces cached detail by scope + type + identifier so the cache
 // is safely reused across revisits to the same scope/type. Using a struct (not
 // a "/"-joined string) makes distinct (scope,type,id) tuples impossible to
@@ -331,6 +336,12 @@ func (f *Fetcher) Idle() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.inflight) == 0 && len(f.prioInfl) == 0
+}
+
+func (f *Fetcher) InFlightCounts() InFlightCounts {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return InFlightCounts{Background: len(f.inflight), Priority: len(f.prioInfl)}
 }
 
 // PriorityActive reports whether a user-initiated (priority) detail fetch is in

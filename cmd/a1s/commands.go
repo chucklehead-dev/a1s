@@ -249,7 +249,7 @@ func loadSsoAccountRolesCmd(id config.CredentialID, fingerprint string, c *ssoCl
 }
 
 type streamingAccountLister interface {
-	ListAccountsAndRolesStream(ctx context.Context, token string, emit func([]awsclient.AccountRole) bool) ([]awsclient.AccountRole, error)
+	ListAccountsAndRolesStream(ctx context.Context, token string, emit func(awsclient.AccountRoleUpdate) bool) ([]awsclient.AccountRole, error)
 }
 
 func streamSsoAccountRolesCmd(id config.CredentialID, fingerprint string, c *ssoClient, lister accountLister, cache *scopecache.Cache) tea.Cmd {
@@ -289,12 +289,18 @@ func runSsoAccountRolesStream(id config.CredentialID, fingerprint string, c *sso
 	}
 	var roles []awsclient.AccountRole
 	if streamer, ok := lister.(streamingAccountLister); ok {
-		roles, err = streamer.ListAccountsAndRolesStream(ctx, token, func(batch []awsclient.AccountRole) bool {
-			items := accountRoleItems(batch)
-			if len(items) == 0 {
+		roles, err = streamer.ListAccountsAndRolesStream(ctx, token, func(update awsclient.AccountRoleUpdate) bool {
+			items := accountRoleItems(update.Items)
+			if len(items) == 0 && update.AccountsDiscovered == 0 && update.AccountsCompleted == 0 {
 				return true
 			}
-			return send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, items: items})
+			return send(ssoAccountRolesStreamEvent{
+				ssoRegistrationID:  id,
+				fingerprint:        fingerprint,
+				items:              items,
+				accountsDiscovered: update.AccountsDiscovered,
+				accountsCompleted:  update.AccountsCompleted,
+			})
 		})
 	} else {
 		roles, err = lister.ListAccountsAndRoles(ctx, token)

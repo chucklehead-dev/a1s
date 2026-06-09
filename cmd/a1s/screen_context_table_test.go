@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -806,7 +807,7 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 	if cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"}); cmd == nil {
 		t.Fatal("opening SSO role creation should start streaming account/role rows")
 	}
-	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "fetching SSO roles 0/1") {
+	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "SSO roles: 0 complete, 1 pending") {
 		t.Fatalf("loading status = %q, want initial SSO role progress", got)
 	}
 	fingerprint := ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration)
@@ -818,13 +819,15 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 			items: []accountRoleItem{{
 				accountID: "123456789012", accountName: "Production", roleName: "Administrator Access",
 			}},
+			accountsDiscovered: 1,
+			accountsCompleted:  1,
 		},
 	})
 
 	if got := len(m.contextTable.a1sRows); got != 1 {
 		t.Fatalf("streamed rows = %d, want 1", got)
 	}
-	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "fetching SSO roles 0/1") || !strings.Contains(got, "1 row(s)") {
+	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "SSO roles: 0 complete, 1 pending") || !strings.Contains(got, "accounts 1/1") || !strings.Contains(got, "1 rows") {
 		t.Fatalf("loading status after chunk = %q, want pending progress with row count", got)
 	}
 
@@ -845,6 +848,54 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 	}
 	if got := m.creds.SSORegistrations["corp-sso"].AccessToken; got != "fresh" {
 		t.Fatalf("persisted SSO access token = %q, want fresh", got)
+	}
+}
+
+func TestContextTableSSORoleFirstStreamKeepsCursorVisibleAfterScrolledTable(t *testing.T) {
+	m := commandPaletteTargetModel(t)
+	seedCredentialPassphrase(t, &m)
+	for i := 0; i < 24; i++ {
+		alias := fmt.Sprintf("sdk-%02d", i)
+		m.cfg.Credentials = append(m.cfg.Credentials, config.Credential{
+			ID:       config.CredentialID(alias),
+			Alias:    alias,
+			Provider: config.CredentialProviderSDKProfile,
+			SDKProfile: &config.SDKProfileCredentialProvider{
+				Profile: alias,
+			},
+		})
+	}
+	m.cfg.Credentials = append(m.cfg.Credentials, testSSORegistrationCredential("corp-sso", "corp"))
+	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
+		t.Fatalf("refresh context runtime: %v", issues)
+	}
+	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: 14})
+	_ = m.openContextTable(contextTableCredentials)
+	m.contextTable.setSize(termWidth, 6)
+	m.contextTable.tbl.MoveDown(len(m.cfg.Credentials) - 1)
+
+	if cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"}); cmd == nil {
+		t.Fatal("opening SSO role creation should start loading")
+	}
+	fingerprint := ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[len(m.cfg.Credentials)-1].SSORegistration)
+	_ = m.handleSsoAccountRolesStream(ssoAccountRolesStreamMsg{
+		event: ssoAccountRolesStreamEvent{
+			ssoRegistrationID: "corp-sso",
+			fingerprint:       fingerprint,
+			items: []accountRoleItem{
+				{accountID: "123456789012", accountName: "Production", roleName: "Administrator Access"},
+				{accountID: "210987654321", accountName: "Shared Services", roleName: "Read Only"},
+			},
+			accountsDiscovered: 2,
+			accountsCompleted:  2,
+		},
+	})
+
+	if got := m.contextTable.tbl.Cursor(); got != 0 {
+		t.Fatalf("cursor = %d, want first streamed row selected", got)
+	}
+	if view := m.contextTable.tbl.View(); !strings.Contains(view, "Production") {
+		t.Fatalf("selected first streamed row is not visible:\n%s", view)
 	}
 }
 
@@ -1280,7 +1331,7 @@ func TestContextTableRegionPickerActivityTracksPendingCredentials(t *testing.T) 
 	if cmd := m.contextTable.openResourceRegionPicker(&m, []config.CredentialID{"sdk", "ops"}); cmd == nil {
 		t.Fatal("selecting multiple credentials should start region discovery")
 	}
-	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "fetching regions 0/2") {
+	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "regions: 0 complete, 2 pending") {
 		t.Fatalf("loading status = %q, want initial region progress", got)
 	}
 
@@ -1292,7 +1343,7 @@ func TestContextTableRegionPickerActivityTracksPendingCredentials(t *testing.T) 
 		},
 	})
 
-	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "fetching regions 1/2") || !strings.Contains(got, "1 region(s)") {
+	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "regions: 1 complete, 1 pending") || !strings.Contains(got, "1 regions") {
 		t.Fatalf("loading status after first result = %q, want partial region progress", got)
 	}
 
