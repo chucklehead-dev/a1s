@@ -10,8 +10,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
-	"github.com/chucklehead-dev/a1s/internal/tui/selection"
-	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
 func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
@@ -53,7 +51,7 @@ func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 	s.resRegionSources = nil
 	s.resLoad.Reset()
 	s.resRegions = nil
-	s.resRegionMarks = selection.New[string]()
+	s.resRegionTbl = newAppTableView[string]()
 	s.resErr = ""
 	s.rebuildResourceCredentialRows()
 	s.resCredentialTbl.SetCursor(0)
@@ -171,7 +169,12 @@ func (s *contextTableScreen) openResourceRegionPicker(m *model, ids []config.Cre
 	s.resCredentialAlias = resourceCredentialSelectionLabel(m, ids)
 	s.resFingerprints = make(map[config.CredentialID]string, len(ids))
 	s.resFingerprint = ""
-	s.resRegionMarks = selection.New[string]()
+	s.resRegionTbl = newAppTableView[string]()
+	if s.h < 1 {
+		s.resRegionTbl.SetSize(s.w, 1)
+	} else {
+		s.resRegionTbl.SetSize(s.w, s.h)
+	}
 	s.resRegionSources = make(map[string][]config.CredentialID)
 	s.resLoad.Reset()
 	s.resErr = ""
@@ -189,7 +192,7 @@ func (s *contextTableScreen) openResourceRegionPicker(m *model, ids []config.Cre
 		s.resLoad.Begin(1)
 		cmds = append(cmds, loadCredentialRegionsCmd(id, fingerprint, m.contextRuntime.resolver, m.regionListerForCredential, m.scopeStore))
 	}
-	s.tbl.SetCursor(0)
+	s.resRegionTbl.SetCursor(0)
 	m.status = ""
 	m.spinnerActive = true
 	return tea.Batch(append([]tea.Cmd{m.spinner.Tick}, cmds...)...)
@@ -241,7 +244,7 @@ func (s *contextTableScreen) updateResourceRegionPicker(m *model, msg tea.Msg) t
 		}
 	}
 	var cmd tea.Cmd
-	s.tbl, cmd = s.tbl.Update(msg)
+	cmd = s.resRegionTbl.Update(msg)
 	return cmd
 }
 
@@ -260,9 +263,6 @@ func (s *contextTableScreen) resourceRegionFingerprintMatches(id config.Credenti
 func (s *contextTableScreen) setResourceRegionRows(items []regionItem) {
 	s.resRegions = dedupeRegionItems(items)
 	s.rebuildResourceRegionRows()
-	if len(s.resRegions) > 0 && (s.tbl.Cursor() < 0 || s.tbl.Cursor() >= len(s.resRegions)) {
-		s.tbl.SetCursor(0)
-	}
 }
 
 func (s *contextTableScreen) addResourceRegionItems(id config.CredentialID, items []regionItem) {
@@ -303,49 +303,36 @@ func dedupeRegionItems(items []regionItem) []regionItem {
 }
 
 func (s *contextTableScreen) rebuildResourceRegionRows() {
-	cursor := s.tbl.Cursor()
 	rows := make([]table.Row, 0, len(s.resRegions))
+	keys := make([]string, 0, len(s.resRegions))
 	for _, item := range s.resRegions {
+		key := strings.TrimSpace(item.name)
 		mark := ""
-		if s.resRegionMarks.Marked(item.name) {
+		if s.resRegionTbl.Marked(key) {
 			mark = "*"
 		}
 		rows = append(rows, table.Row{mark, item.name})
+		keys = append(keys, key)
 	}
-	tableview.ReplaceData(&s.tbl, s.resRegionColumns(), rows)
-	if len(rows) == 0 {
-		return
-	}
-	if cursor < 0 || cursor >= len(rows) {
-		cursor = 0
-	}
-	s.tbl.SetCursor(cursor)
+	s.resRegionTbl.SetData(s.resRegionColumns(), rows, keys)
 }
 
 func (s *contextTableScreen) toggleCurrentResourceRegionMark() {
-	if s.resRegionMarks.Toggle(s.resourceRegionKeys(), s.tbl.Cursor(), selectableResourceRegion) {
+	if s.resRegionTbl.ToggleMark(selectableResourceRegion) {
 		s.rebuildResourceRegionRows()
 	}
 }
 
 func (s *contextTableScreen) markResourceRegionRangeToCursor() {
-	if s.resRegionMarks.MarkRange(s.resourceRegionKeys(), s.tbl.Cursor(), selectableResourceRegion) {
+	if s.resRegionTbl.MarkRange(selectableResourceRegion) {
 		s.rebuildResourceRegionRows()
 	}
 }
 
 func (s *contextTableScreen) clearResourceRegionMarks() {
-	if s.resRegionMarks.Clear() {
+	if s.resRegionTbl.ClearMarks() {
 		s.rebuildResourceRegionRows()
 	}
-}
-
-func (s *contextTableScreen) resourceRegionKeys() []string {
-	keys := make([]string, len(s.resRegions))
-	for i, item := range s.resRegions {
-		keys[i] = item.name
-	}
-	return keys
 }
 
 func selectableResourceRegion(_ int, region string) bool {
@@ -353,7 +340,21 @@ func selectableResourceRegion(_ int, region string) bool {
 }
 
 func (s *contextTableScreen) selectedResourceRegions() []string {
-	return markedOrCursorSelection(s.resourceRegionKeys(), &s.resRegionMarks, s.tbl.Cursor(), selectableResourceRegion)
+	marked := s.resRegionTbl.OrderedMarked()
+	if len(marked) > 0 {
+		selected := make([]string, 0, len(marked))
+		for _, region := range marked {
+			if selectableResourceRegion(0, region) {
+				selected = append(selected, region)
+			}
+		}
+		return selected
+	}
+	region, ok := s.resRegionTbl.SelectedKey()
+	if !ok || !selectableResourceRegion(0, region) {
+		return nil
+	}
+	return []string{region}
 }
 
 func (s *contextTableScreen) submitSelectedResourceRegions(m *model) tea.Cmd {
@@ -507,7 +508,7 @@ func (s *contextTableScreen) resourceContextFlowView(m *model) string {
 		if s.resErr != "" {
 			lines = append(lines, errStyle.Render("⚠ could not refresh regions: "+s.resErr))
 		}
-		lines = append(lines, "", s.tbl.View())
+		lines = append(lines, "", s.resRegionTbl.View())
 		if len(s.resRegions) == 0 {
 			lines = append(lines, dimStyle.Render("no enabled regions available"))
 		}

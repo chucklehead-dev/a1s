@@ -1243,7 +1243,7 @@ func TestContextTableResourceSubmitCreatesGroupForMultipleRegions(t *testing.T) 
 		{name: "us-east-2", optStatus: "ENABLED_BY_DEFAULT"},
 		{name: "us-west-1", optStatus: "ENABLED"},
 	})
-	m.contextTable.resRegionMarks.SetMarks(map[string]struct{}{
+	m.contextTable.resRegionTbl.SetMarks(map[string]struct{}{
 		"us-east-2": {},
 		"us-west-1": {},
 	})
@@ -1311,7 +1311,7 @@ func TestContextTableResourceSubmitCreatesScopesForMultipleCredentialRegionUnion
 	if got := []string{m.contextTable.resRegions[0].name, m.contextTable.resRegions[1].name, m.contextTable.resRegions[2].name}; strings.Join(got, ",") != "eu-west-1,us-east-1,us-west-2" {
 		t.Fatalf("region union = %v, want alphabetical union", got)
 	}
-	m.contextTable.resRegionMarks.SetMarks(map[string]struct{}{
+	m.contextTable.resRegionTbl.SetMarks(map[string]struct{}{
 		"eu-west-1": {},
 		"us-west-2": {},
 	})
@@ -1340,6 +1340,34 @@ func TestContextTableResourceSubmitCreatesScopesForMultipleCredentialRegionUnion
 	}
 	if _, ok := m.contextIndex.RegionScopes["sdk-eu-west-1"]; ok {
 		t.Fatal("created sdk-eu-west-1 even though sdk did not report eu-west-1")
+	}
+}
+
+func TestContextTableResourceRegionMarksFollowKeysAfterMerge(t *testing.T) {
+	m := commandPaletteTargetModel(t)
+	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+	_ = m.openContextTable(contextTableResources)
+	if cmd := m.contextTable.openResourceRegionPicker(&m, []config.CredentialID{"sdk"}); cmd == nil {
+		t.Fatal("selecting a credential should start region discovery")
+	}
+
+	m.contextTable.addResourceRegionItems("sdk", []regionItem{{name: "us-west-2"}})
+	m.contextTable.resRegionTbl.SetMarks(map[string]struct{}{"us-west-2": {}})
+
+	m.contextTable.addResourceRegionItems("sdk", []regionItem{
+		{name: "us-east-1"},
+		{name: "us-west-2"},
+	})
+
+	rows := m.contextTable.resRegionTbl.Rows()
+	if len(rows) != 2 {
+		t.Fatalf("rows = %#v, want two region rows", rows)
+	}
+	if rows[0][1] != "us-east-1" || rows[0][0] != "" {
+		t.Fatalf("first row = %#v, want unmarked us-east-1 row", rows[0])
+	}
+	if rows[1][1] != "us-west-2" || rows[1][0] != "*" {
+		t.Fatalf("second row = %#v, want marked us-west-2 row after resort", rows[1])
 	}
 }
 

@@ -85,7 +85,7 @@ type contextTableScreen struct {
 	resRegionSources   map[string][]config.CredentialID
 	resLoad            loadProgress
 	resRegions         []regionItem
-	resRegionMarks     selection.Model[string]
+	resRegionTbl       tableview.Model[string]
 	resErr             string
 	deletePlan         contextDeletePlan
 	w, h               int
@@ -96,6 +96,7 @@ func newContextTableScreen() contextTableScreen {
 		tbl:              table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
 		a1sTbl:           newAppTableView[string](),
 		resCredentialTbl: newAppTableView[config.CredentialID](),
+		resRegionTbl:     newAppTableView[string](),
 		forms:            newContextTableForms(),
 	}
 }
@@ -133,7 +134,7 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.a1sFreshStarted = nil
 	s.a1sFreshPrior = nil
 	s.a1sRows = nil
-	s.a1sTbl = tableview.New[string](table.New(table.WithFocused(true), table.WithStyles(appTableStyles())))
+	s.a1sTbl = newAppTableView[string]()
 	s.a1sRenameIndex = -1
 	s.a1sErr = ""
 	s.renameTarget = config.ScopeRef{}
@@ -155,7 +156,7 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.resRegionSources = nil
 	s.resLoad.Reset()
 	s.resRegions = nil
-	s.resRegionMarks = selection.New[string]()
+	s.resRegionTbl = newAppTableView[string]()
 	s.resErr = ""
 	s.deletePlan = contextDeletePlan{}
 	s.forms.reset()
@@ -187,7 +188,8 @@ func (s *contextTableScreen) setSize(w, h int) {
 		s.resCredentialTbl.SetSize(w, h)
 		s.resCredentialTbl.SetColumns(s.resCredentialColumns())
 	case contextTableModeResourceRegionPicker:
-		s.tbl.SetColumns(s.resRegionColumns())
+		s.resRegionTbl.SetSize(w, h)
+		s.resRegionTbl.SetColumns(s.resRegionColumns())
 	default:
 		s.tbl.SetColumns(s.columns())
 	}
