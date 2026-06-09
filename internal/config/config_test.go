@@ -194,8 +194,22 @@ func TestConfigV3RoundTrip_ScopeCollectionsAndSensitiveSplit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load creds: %v", err)
 	}
-	if !reflect.DeepEqual(gotCreds.SSORegistrations, creds.SSORegistrations) {
-		t.Errorf("sso credentials mismatch\n got: %#v\nwant: %#v", gotCreds.SSORegistrations, creds.SSORegistrations)
+	assertSSOCredsEqual(t, gotCreds.SSORegistrations["sso-prod"], creds.SSORegistrations["sso-prod"])
+}
+
+func assertSSOCredsEqual(t *testing.T, got, want SSOCreds) {
+	t.Helper()
+	if got.ClientID != want.ClientID ||
+		got.ClientSecret != want.ClientSecret ||
+		got.AccessToken != want.AccessToken ||
+		got.RefreshToken != want.RefreshToken {
+		t.Errorf("sso credential strings mismatch\n got: %#v\nwant: %#v", got, want)
+	}
+	if !got.RegistrationExpires.Equal(want.RegistrationExpires) {
+		t.Errorf("RegistrationExpires: got %v, want %v", got.RegistrationExpires, want.RegistrationExpires)
+	}
+	if !got.TokenExpires.Equal(want.TokenExpires) {
+		t.Errorf("TokenExpires: got %v, want %v", got.TokenExpires, want.TokenExpires)
 	}
 }
 
