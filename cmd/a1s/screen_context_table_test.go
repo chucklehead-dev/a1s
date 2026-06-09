@@ -733,8 +733,8 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("opening SSO role creation should start loading account/role rows")
 	}
-	if m.contextTable.mode != contextTableModeA1SSSOAccountRoles || !m.contextTable.a1sLoading || m.contextTable.a1sSelectedSso != "corp-sso" {
-		t.Fatalf("picker state = mode %v loading %v selected %q", m.contextTable.mode, m.contextTable.a1sLoading, m.contextTable.a1sSelectedSso)
+	if m.contextTable.mode != contextTableModeA1SSSOAccountRoles || !m.contextTable.a1sLoad.Active() || m.contextTable.a1sSelectedSso != "corp-sso" {
+		t.Fatalf("picker state = mode %v loading %v selected %q", m.contextTable.mode, m.contextTable.a1sLoad.Active(), m.contextTable.a1sSelectedSso)
 	}
 	refreshedCreds := config.SSOCreds{
 		ClientID:            "client",
@@ -753,7 +753,7 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 			{accountID: "210987654321", accountName: "Shared Services", roleName: "Read Only"},
 		},
 	})
-	if m.contextTable.a1sLoading || m.spinnerActive {
+	if m.contextTable.a1sLoad.Active() || m.spinnerActive {
 		t.Fatal("loaded account/role rows should clear loading state")
 	}
 	m.contextTable.a1sMarks.SetMarks(map[int]struct{}{0: {}, 1: {}})
@@ -840,7 +840,7 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 		},
 	})
 
-	if m.contextTable.a1sLoading || m.spinnerActive {
+	if m.contextTable.a1sLoad.Active() || m.spinnerActive {
 		t.Fatal("terminal stream event should clear SSO loading state")
 	}
 	if got := m.contextTable.loadingStatusText(); got != "" {
@@ -982,8 +982,7 @@ func TestContextTableA1SSORefreshMergesCachedRows(t *testing.T) {
 	fingerprint := ssoRegistrationFingerprint("corp-sso", *reg.SSORegistration)
 	m.contextTable.mode = contextTableModeA1SSSOAccountRoles
 	m.contextTable.a1sFingerprints = map[config.CredentialID]string{"corp-sso": fingerprint}
-	m.contextTable.a1sPending = 1
-	m.contextTable.a1sLoading = true
+	m.contextTable.a1sLoad.Begin(1)
 	m.contextTable.addA1SSOAccountRoleRows(&m, "corp-sso", []accountRoleItem{{
 		accountID: "123456789012", accountName: "Production", roleName: "Administrator Access",
 	}})
@@ -1275,7 +1274,7 @@ func TestContextTableResourceSubmitCreatesScopesForMultipleCredentialRegionUnion
 			{name: "us-west-2", optStatus: "ENABLED"},
 		},
 	})
-	if m.contextTable.resLoading || m.spinnerActive {
+	if m.contextTable.resLoad.Active() || m.spinnerActive {
 		t.Fatal("loaded region rows should clear loading state after all selected credentials finish")
 	}
 	if got := []string{m.contextTable.resRegions[0].name, m.contextTable.resRegions[1].name, m.contextTable.resRegions[2].name}; strings.Join(got, ",") != "eu-west-1,us-east-1,us-west-2" {
@@ -1355,7 +1354,7 @@ func TestContextTableRegionPickerActivityTracksPendingCredentials(t *testing.T) 
 		},
 	})
 
-	if m.contextTable.resLoading || m.spinnerActive {
+	if m.contextTable.resLoad.Active() || m.spinnerActive {
 		t.Fatal("final region result should clear loading state")
 	}
 	if got := m.contextTable.loadingStatusText(); got != "" {
@@ -1520,7 +1519,7 @@ func TestContextTableResourceRegionPickerUsesCacheOnlyBeforeRefresh(t *testing.T
 	if cmd == nil {
 		t.Fatal("selecting a credential should start region refresh")
 	}
-	if !m.contextTable.resLoading {
+	if !m.contextTable.resLoad.Active() {
 		t.Fatal("region picker should still be refreshing cached rows")
 	}
 	if got := m.contextTable.resRegions; len(got) != 1 || got[0].name != "eu-central-1" {
@@ -1721,7 +1720,7 @@ func TestContextTableRegionCredentialChallengeOpensPrompt(t *testing.T) {
 	m.contextTable.mode = contextTableModeResourceRegionPicker
 	m.contextTable.resSelectedCred = "sdk"
 	m.contextTable.resFingerprint = credentialContextFingerprint(m.cfg, "sdk")
-	m.contextTable.resLoading = true
+	m.contextTable.resLoad.Begin(1)
 	m.spinnerActive = true
 
 	_ = m.contextTable.update(&m, credentialRegionsLoadErrMsg{
@@ -1740,7 +1739,7 @@ func TestContextTableRegionCredentialChallengeOpensPrompt(t *testing.T) {
 	if m.credentialPrompt.challenge.Kind != credentialChallengeMFA || m.credentialPrompt.retry.kind != credentialRetryResourceRegions {
 		t.Fatalf("credential prompt = %#v retry=%#v", m.credentialPrompt.challenge, m.credentialPrompt.retry)
 	}
-	if m.contextTable.resLoading || m.spinnerActive {
+	if m.contextTable.resLoad.Active() || m.spinnerActive {
 		t.Fatal("credential challenge should clear region loading state")
 	}
 }
@@ -1766,7 +1765,7 @@ func openResourceRegionPickerForSDK(t *testing.T, m *model, items []regionItem) 
 		fingerprint:         credentialContextFingerprint(m.cfg, "sdk"),
 		items:               items,
 	})
-	if m.contextTable.resLoading || m.spinnerActive {
+	if m.contextTable.resLoad.Active() || m.spinnerActive {
 		t.Fatal("loaded region rows should clear loading state")
 	}
 }

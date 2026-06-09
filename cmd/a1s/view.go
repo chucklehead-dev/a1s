@@ -459,18 +459,10 @@ func (m model) loadingStatusText() string {
 func (s contextTableScreen) loadingStatusText() string {
 	switch s.mode {
 	case contextTableModeA1SSSOAccountRoles:
-		if !s.a1sLoading && s.a1sPending == 0 {
+		if !s.a1sLoad.Active() {
 			return ""
 		}
-		total := s.a1sTotal
-		if total <= 0 {
-			total = s.a1sPending
-		}
-		done := total - s.a1sPending
-		if done < 0 {
-			done = 0
-		}
-		status := fmt.Sprintf("SSO roles: %d complete, %d pending", done, max(0, s.a1sPending))
+		status := s.a1sLoad.Summary("SSO roles")
 		accountsKnown := s.a1sAccountsKnown
 		accountsDone := s.a1sAccountsDone
 		if accountsDone > accountsKnown {
@@ -484,18 +476,10 @@ func (s contextTableScreen) loadingStatusText() string {
 		}
 		return status
 	case contextTableModeResourceRegionPicker:
-		if !s.resLoading && s.resPending == 0 {
+		if !s.resLoad.Active() {
 			return ""
 		}
-		total := s.resTotal
-		if total <= 0 {
-			total = s.resPending
-		}
-		done := total - s.resPending
-		if done < 0 {
-			done = 0
-		}
-		status := fmt.Sprintf("regions: %d complete, %d pending", done, max(0, s.resPending))
+		status := s.resLoad.Summary("regions")
 		if len(s.resRegions) > 0 {
 			status += fmt.Sprintf(", %d regions", len(s.resRegions))
 		}

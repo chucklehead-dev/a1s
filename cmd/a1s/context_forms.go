@@ -402,7 +402,7 @@ func (s *contextTableScreen) promptView(m *model) (string, bool) {
 		return modal(s.resourceContextFlowView(m))
 	}
 	if s.mode == contextTableModeA1SSSOAccountRoles {
-		if s.a1sLoading && len(s.a1sRows) == 0 {
+		if s.a1sLoad.Active() && len(s.a1sRows) == 0 {
 			return modal(dimStyle.Render("loading account/role combinations…"))
 		}
 		if s.a1sErr != "" && len(s.a1sRows) == 0 {
@@ -414,7 +414,7 @@ func (s *contextTableScreen) promptView(m *model) (string, bool) {
 		lines := []string{
 			accentStyle.Render("Create SSO Role Credentials"),
 		}
-		if s.a1sLoading {
+		if s.a1sLoad.Active() {
 			lines = append(lines, dimStyle.Render("refreshing account/role combinations..."))
 		}
 		lines = append(lines, "", s.tbl.View())

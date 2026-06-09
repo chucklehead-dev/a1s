@@ -46,11 +46,9 @@ func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 	s.resFingerprint = ""
 	s.resFingerprints = nil
 	s.resRegionSources = nil
-	s.resPending = 0
-	s.resTotal = 0
+	s.resLoad.Reset()
 	s.resRegions = nil
 	s.resRegionMarks = selection.New[string]()
-	s.resLoading = false
 	s.resErr = ""
 	s.rebuildResourceCredentialRows()
 	s.tbl.SetCursor(0)
@@ -173,10 +171,8 @@ func (s *contextTableScreen) openResourceRegionPicker(m *model, ids []config.Cre
 	s.resFingerprint = ""
 	s.resRegionMarks = selection.New[string]()
 	s.resRegionSources = make(map[string][]config.CredentialID)
-	s.resLoading = true
+	s.resLoad.Reset()
 	s.resErr = ""
-	s.resPending = 0
-	s.resTotal = 0
 	s.setResourceRegionRows(nil)
 	cmds := make([]tea.Cmd, 0, len(ids)+1)
 	for _, id := range ids {
@@ -188,8 +184,7 @@ func (s *contextTableScreen) openResourceRegionPicker(m *model, ids []config.Cre
 		if cached, ok := m.scopeStore.GetCredentialRegions(string(id), fingerprint); ok {
 			s.addResourceRegionItems(id, regionItemsFromCache(cached))
 		}
-		s.resPending++
-		s.resTotal++
+		s.resLoad.Begin(1)
 		cmds = append(cmds, loadCredentialRegionsCmd(id, fingerprint, m.contextRuntime.resolver, m.regionListerForCredential, m.scopeStore))
 	}
 	s.tbl.SetCursor(0)
@@ -249,12 +244,8 @@ func (s *contextTableScreen) updateResourceRegionPicker(m *model, msg tea.Msg) t
 }
 
 func (s *contextTableScreen) finishResourceRegionLoad(m *model) {
-	s.resPending--
-	if s.resPending <= 0 {
-		s.resPending = 0
-		s.resLoading = false
-		m.spinnerActive = false
-	}
+	s.resLoad.Finish()
+	m.spinnerActive = s.resLoad.Active()
 }
 
 func (s *contextTableScreen) resourceRegionFingerprintMatches(id config.CredentialID, fingerprint string) bool {
@@ -521,7 +512,7 @@ func (s *contextTableScreen) resourceContextFlowView(m *model) string {
 			accentStyle.Render("Create Region Scopes"),
 			dimStyle.Render("Credential: " + s.resCredentialAlias),
 		}
-		if s.resLoading {
+		if s.resLoad.Active() {
 			lines = append(lines, dimStyle.Render("refreshing enabled regions..."))
 		}
 		if s.resErr != "" {

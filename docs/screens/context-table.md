@@ -13,6 +13,7 @@ Code:
 - `cmd/a1s/context_delete_plan.go`
 - `cmd/a1s/context_table_rows.go`
 - `cmd/a1s/context_mutation.go`
+- `cmd/a1s/load_progress.go`
 
 `contextTableScreen` manages credentials, region scopes, group scopes, and the
 read-only resource-type alias table. SSO registration and SSO role records are
@@ -101,11 +102,14 @@ surface after the initial component extraction.
 - `context_table_rows.go`: row construction for credential, scope, and alias
   tables.
 - `context_mutation.go`: app-level config mutation and parsing adapters.
+- `load_progress.go`: app-local pending/completed progress counters shared by
+  context-table async loaders.
 
 Credential/scope-table subflows keep their raw `bubbles/table` model because
 workflow state and row semantics are app-specific. They use
 `internal/tui/tableview` only for safe row/column replacement through
-`ReplaceData`.
+`ReplaceData`. Table workflows share a small app-local helper for repeated
+progress counting.
 
 ## Boundaries
 

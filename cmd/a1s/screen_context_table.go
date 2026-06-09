@@ -57,8 +57,7 @@ type contextTableScreen struct {
 	a1sSsoIDs          []config.CredentialID
 	a1sSelectedSso     config.CredentialID
 	a1sFingerprints    map[config.CredentialID]string
-	a1sPending         int
-	a1sTotal           int
+	a1sLoad            loadProgress
 	a1sAccountsKnown   int
 	a1sAccountsDone    int
 	a1sFreshStarted    map[config.CredentialID]bool
@@ -66,7 +65,6 @@ type contextTableScreen struct {
 	a1sRows            []a1sAccountRoleRow
 	a1sMarks           selection.Model[int]
 	a1sRenameIndex     int
-	a1sLoading         bool
 	a1sErr             string
 	renameTarget       config.ScopeRef
 	renameCredID       config.CredentialID
@@ -85,11 +83,9 @@ type contextTableScreen struct {
 	resFingerprint     string
 	resFingerprints    map[config.CredentialID]string
 	resRegionSources   map[string][]config.CredentialID
-	resPending         int
-	resTotal           int
+	resLoad            loadProgress
 	resRegions         []regionItem
 	resRegionMarks     selection.Model[string]
-	resLoading         bool
 	resErr             string
 	deletePlan         contextDeletePlan
 	w, h               int
@@ -125,8 +121,7 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.a1sSsoIDs = nil
 	s.a1sSelectedSso = ""
 	s.a1sFingerprints = nil
-	s.a1sPending = 0
-	s.a1sTotal = 0
+	s.a1sLoad.Reset()
 	s.a1sAccountsKnown = 0
 	s.a1sAccountsDone = 0
 	s.a1sFreshStarted = nil
@@ -134,7 +129,6 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.a1sRows = nil
 	s.a1sMarks = selection.New[int]()
 	s.a1sRenameIndex = -1
-	s.a1sLoading = false
 	s.a1sErr = ""
 	s.renameTarget = config.ScopeRef{}
 	s.renameCredID = ""
@@ -153,11 +147,9 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.resFingerprint = ""
 	s.resFingerprints = nil
 	s.resRegionSources = nil
-	s.resPending = 0
-	s.resTotal = 0
+	s.resLoad.Reset()
 	s.resRegions = nil
 	s.resRegionMarks = selection.New[string]()
-	s.resLoading = false
 	s.resErr = ""
 	s.deletePlan = contextDeletePlan{}
 	s.forms.reset()

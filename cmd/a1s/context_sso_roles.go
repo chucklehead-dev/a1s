@@ -94,15 +94,13 @@ func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config
 		s.a1sSelectedSso = ids[0]
 	}
 	s.a1sFingerprints = make(map[config.CredentialID]string, len(ids))
-	s.a1sPending = 0
-	s.a1sTotal = 0
+	s.a1sLoad.Reset()
 	s.a1sAccountsKnown = 0
 	s.a1sAccountsDone = 0
 	s.a1sFreshStarted = make(map[config.CredentialID]bool, len(ids))
 	s.a1sFreshPrior = make(map[string]a1sAccountRoleRow)
 	s.a1sRows = nil
 	s.a1sMarks = selection.New[int]()
-	s.a1sLoading = true
 	s.a1sErr = ""
 	tableview.ReplaceData(&s.tbl, s.a1sAccountRoleColumns(), nil)
 	s.tbl.SetCursor(0)
@@ -118,12 +116,10 @@ func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config
 		if cached, ok := m.scopeStore.GetAccountRoles(string(id), fingerprint); ok {
 			s.addA1SSOAccountRoleRows(m, id, accountRoleItemsFromCache(cached))
 		}
-		s.a1sPending++
-		s.a1sTotal++
+		s.a1sLoad.Begin(1)
 		cmds = append(cmds, streamSsoAccountRolesCmd(id, fingerprint, client, m.accountLister(client), m.scopeStore))
 	}
-	if s.a1sPending == 0 {
-		s.a1sLoading = false
+	if !s.a1sLoad.Active() {
 		m.spinnerActive = false
 		m.status = "⚠ no valid SSO registration credentials selected"
 		return nil
@@ -240,12 +236,8 @@ func (s *contextTableScreen) removeA1SSOAccountRoleRows(registrationID config.Cr
 }
 
 func (s *contextTableScreen) finishA1SSOAccountRoleLoad(m *model) {
-	s.a1sPending--
-	if s.a1sPending <= 0 {
-		s.a1sPending = 0
-		s.a1sLoading = false
-		m.spinnerActive = false
-	}
+	s.a1sLoad.Finish()
+	m.spinnerActive = s.a1sLoad.Active()
 }
 
 func (s *contextTableScreen) handleA1SSOAccountRoleLoadErr(m *model, err error) {
