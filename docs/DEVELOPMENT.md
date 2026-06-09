@@ -160,8 +160,9 @@ Public releases are published through `.github/workflows/release.yml`:
 
 1. Push a SemVer tag such as `v0.1.0`, or run the manual `Release` workflow from
    `main`.
-2. Leave manual `dry_run` enabled to validate local archives without creating a
-   tag or GitHub release.
+2. Leave manual `dry_run` enabled to build snapshot archives, attach them to the
+   workflow run as an Actions artifact, and avoid creating a tag or GitHub
+   release.
 3. Disable manual `dry_run` to create or reuse the tag at current `main`, then
    publish GoReleaser archives and checksums.
 
