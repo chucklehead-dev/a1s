@@ -70,8 +70,9 @@ surface after the initial component extraction.
   refresh token is present, authorization first attempts a refresh before
   starting a new device-code flow.
 - Marks SSO registration credentials, region scopes, and SSO account/role
-  rows through
-  `internal/tui/selection`.
+  rows through shared selection helpers. The SSO account/role picker stores
+  marks by registration/account/role key so streamed row merges and resorting do
+  not move marks to a different role.
 - Splits table help placement: movement, selection/back, command palette, and
   marking keys stay in the footer for normal tables, while credential/scope
   creation, delete, rename, SSO register/authorize, and SSO role alias actions
@@ -108,12 +109,13 @@ surface after the initial component extraction.
 - `table_selection.go`: app-local marked-row-or-cursor fallback selection
   helper shared by table workflows.
 
-Credential/scope-table subflows keep their raw `bubbles/table` model because
-workflow state and row semantics are app-specific. They use
-`internal/tui/tableview` only for safe row/column replacement through
-`ReplaceData`. Table workflows share a small app-local helper for repeated
-progress counting and for the convention that marked rows define action scope
-when present, otherwise the cursor row is used.
+The SSO account/role picker uses `internal/tui/tableview.Model` keyed by
+registration/account/role identity. Other credential/scope-table subflows still
+keep their raw `bubbles/table` model because workflow state and row semantics
+are app-specific. They use `internal/tui/tableview` only for safe row/column
+replacement through `ReplaceData`. Table workflows share a small app-local
+helper for repeated progress counting and for the convention that marked rows
+define action scope when present, otherwise the cursor row is used.
 
 ## Boundaries
 

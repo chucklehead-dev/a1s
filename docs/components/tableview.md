@@ -42,14 +42,17 @@ marked rows, persistence, AWS calls, status messages, and screen transitions.
 
 - `cmd/a1s/screen_resourcelist.go` uses `tableview.Model[resourceRef]` for the
   browser table, selected resource keys, and marked-row delete targets.
-- Credential/scope-table subflows use `ReplaceData` while they continue to own
-  their raw table model and app-specific mark state.
+- `cmd/a1s/context_sso_roles.go` uses `tableview.Model[string]` for the SSO
+  account/role picker, keyed by registration/account/role identity so streamed
+  merges and resorting preserve marks on the intended role.
+- Other credential/scope-table subflows use `ReplaceData` while they continue
+  to own their raw table model and app-specific mark state.
 - `cmd/a1s/screen_columns.go` uses `ReplaceData` while it keeps ordering,
   required-row, and implicit-column semantics local to the column picker.
 
-Credential/scope-table and column-picker screens still use `bubbles/table`
-directly plus local or `selection.Model` state; moving them to `tableview` is a
-possible future slice only if it simplifies the screen without hiding
-app-specific row logic.
+Credential/scope-table and column-picker screens may still use `bubbles/table`
+directly plus local or `selection.Model` state; moving each remaining subflow to
+`tableview` is a possible future slice only if it simplifies the screen without
+hiding app-specific row logic.
 
 Tests live in `internal/tui/tableview/tableview_test.go`.
