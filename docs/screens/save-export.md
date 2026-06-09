@@ -21,7 +21,8 @@ layered over the current resource list. It is the first overlay migrated to
 - Queues missing detail through the shared fetcher priority lane, so export can
   fetch multiple rows concurrently while still respecting the configured fetch
   concurrency cap and per credential/region rate buckets.
-- Calls root-model export helpers and reports result status.
+- Calls root-model export helpers, reports successful completion in status text,
+  and opens the shared error modal for file, detail-fetch, or write failures.
 
 ## Boundaries
 
@@ -31,7 +32,9 @@ validation, warning state, export mode, progress state, and calls to
 progress states all render through the shared modal adapter over the resource
 table. The all-properties progress job is driven by normal detail-ready messages
 from `internal/fetch` so Bubble Tea can keep rendering while bounded fetch
-workers populate the detail cache.
+workers populate the detail cache. Export failures close the export overlay and
+open the shared error modal with `ExportResources`, the active scope context,
+output path, and formatted error reason.
 
 ## Tests
 

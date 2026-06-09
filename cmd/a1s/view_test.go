@@ -313,9 +313,9 @@ var viewCases = []viewCase{
 		return m
 	}},
 	{"list", "error", func(t *testing.T) model {
-		// A failed page load surfaces in the status bar (via the discriminated
-		// resourcesPageErrMsg, which also clears the list loading flag) without
-		// leaving the current screen.
+		// A failed page load opens the error modal (via the discriminated
+		// resourcesPageErrMsg, which also clears the list loading flag) over the
+		// current screen.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.resourceList.reset()

@@ -206,8 +206,12 @@ func TestEditReadyErrorCancels(t *testing.T) {
 	if m.editSess.active {
 		t.Error("a load error should cancel the edit session")
 	}
-	if !strings.HasPrefix(m.status, "⚠") {
-		t.Errorf("status = %q, want a warning", m.status)
+	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "AccessDenied") {
+		t.Fatalf("error modal = %v/%q, want AccessDenied", m.overlay, m.errorModal.reason)
+	}
+	if !containsErrorField(m.errorModal.fields, "operation", "GetResource") ||
+		!containsErrorField(m.errorModal.fields, "identifier", "my-id") {
+		t.Errorf("error fields = %#v, want operation and identifier context", m.errorModal.fields)
 	}
 	if cmd != nil {
 		t.Error("a cancelled edit should not return a command")

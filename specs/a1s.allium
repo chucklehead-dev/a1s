@@ -1809,6 +1809,14 @@ surface ResourceBrowser {
         -- left/right arrows or h/l pan by complete scrollable columns and can
         -- hide a column to widen the remaining visible columns. Panning does not
         -- alter selected column order, row identity, or export output.
+        -- Single-scope list failures, active detail-load failures, resource
+        -- mutation failures, and export failures open a read-only error modal
+        -- instead of placing the full error in footer status text. The modal
+        -- includes the operation, resource type when known, scope alias or cache
+        -- key, credential identity, region, identifier or output path when known,
+        -- and the formatted SDK/error reason. Grouped listing failures keep
+        -- accumulating in the grouped listing error table so partial successes
+        -- remain browseable.
 
     provides:
         RunBuiltInCommand(operator, command)

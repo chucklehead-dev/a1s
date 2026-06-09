@@ -183,13 +183,13 @@ func (m *model) exportDetailCached(ref resourceRef) bool {
 func (m *model) startAllPropertiesExportJob(path string) tea.Cmd {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
-		m.status = "⚠ export failed: " + err.Error()
+		m.showErrorModal("Export failed", err, m.resourceErrorFields("ExportResources", "", m.browseScope(), errorModalField{Label: "path", Value: path})...)
 		return nil
 	}
 	missing := m.exportAllPropertiesMissingRefs()
 	if err := m.enqueueExportDetails(missing); err != nil {
 		_ = f.Close()
-		m.status = "⚠ export failed: " + err.Error()
+		m.showErrorModal("Export failed", err, m.resourceErrorFields("ExportResources", "", m.browseScope(), errorModalField{Label: "path", Value: path})...)
 		return nil
 	}
 	m.saveExport.startJob(path, f, len(m.resourceList.ids), missing)
@@ -270,7 +270,7 @@ func (m *model) finishExportJob() {
 	job := m.saveExport.job
 	if err := m.saveExport.closeJob(); err != nil {
 		m.closeOverlay()
-		m.status = "⚠ export failed: " + err.Error()
+		m.showErrorModal("Export failed", err, m.resourceErrorFields("ExportResources", "", m.browseScope(), errorModalField{Label: "path", Value: job.path})...)
 		return
 	}
 	m.closeOverlay()
@@ -278,9 +278,10 @@ func (m *model) finishExportJob() {
 }
 
 func (m *model) failExportJob(err error) {
+	path := m.saveExport.job.path
 	_ = m.saveExport.closeJob()
 	m.closeOverlay()
-	m.status = "⚠ export failed: " + err.Error()
+	m.showErrorModal("Export failed", err, m.resourceErrorFields("ExportResources", "", m.browseScope(), errorModalField{Label: "path", Value: path})...)
 }
 
 func (m *model) exportAllPropertiesRow(idx int) (map[string]any, error) {

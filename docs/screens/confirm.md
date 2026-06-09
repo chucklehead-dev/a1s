@@ -18,6 +18,12 @@ Payloads live on the root model or create/edit sessions. The confirm overlay is
 display and dispatch only; it does not validate schemas, compute patches, start
 waiters, or own editor temp files.
 
+Create, update, and single-delete failures that are not part of a delete batch
+open the shared error modal with operation, type, scope, identifier when known,
+and the formatted SDK error reason. Create/update validation or submit errors
+that can be corrected in the editor remain annotated in the draft file and
+reopen the editor instead of interrupting that workflow with a modal.
+
 ## Tests
 
 Use `screen_confirm_test.go`, create/edit tests, and delete batch tests when

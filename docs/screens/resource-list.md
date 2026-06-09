@@ -79,6 +79,14 @@ with reverse video, so row highlighting stays consistent with the credential,
 scope, alias, and modal tables. While a filter is active, the title count is the
 matching row count and a light-background `</filter>` badge follows the count.
 
+Failed single-scope `ListResources` page loads open the shared error modal over
+the current table instead of replacing the table body or writing the full error
+into the footer. The modal includes the CloudControl operation, resource type,
+scope alias/cache key, credential identity, region, and formatted SDK error
+reason. Grouped browsing is different: each failed member scope is accumulated
+for the grouped-errors overlay while successful member scopes continue to render
+rows in the table.
+
 ## Tests
 
 Use `resource_list_property_test.go`, `resource_marks_test.go`,

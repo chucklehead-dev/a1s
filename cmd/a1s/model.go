@@ -44,6 +44,7 @@ const (
 	overlaySaveExport
 	overlayPrefetchWarning
 	overlayConfirm
+	overlayError
 	overlayCredentialPrompt
 	overlayCredentialEncryption
 )
@@ -107,6 +108,7 @@ type model struct {
 	saveExport       saveExportScreen
 	prefetchWarn     prefetchWarningScreen
 	confirm          confirmScreen
+	errorModal       errorModalScreen
 	credentialPrompt credentialPromptScreen
 	encryptionPrompt credentialEncryptionScreen
 
@@ -267,6 +269,7 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	m.saveExport = newSaveExportScreen()
 	m.prefetchWarn = newPrefetchWarningScreen()
 	m.credentialPrompt = newCredentialPromptScreen()
+	m.errorModal = newErrorModalScreen()
 	m.encryptionPrompt = newCredentialEncryptionScreen()
 	m.resourceType.showCommands(&m)
 	if p, ok := rt.Dependencies.ModelProviders.(providers); ok {

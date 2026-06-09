@@ -49,6 +49,7 @@ var (
 	_ screenController = (*saveExportScreen)(nil)
 	_ screenController = (*prefetchWarningScreen)(nil)
 	_ screenController = (*confirmScreen)(nil)
+	_ screenController = (*errorModalScreen)(nil)
 	_ screenController = (*credentialPromptScreen)(nil)
 	_ screenController = (*credentialEncryptionScreen)(nil)
 )
@@ -196,6 +197,11 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		get:   func(m *model) screenController { return &m.confirm },
 		label: "confirm",
 		// filterActive nil: a y/n modal with no text entry.
+	},
+	overlayError: {
+		get:   func(m *model) screenController { return &m.errorModal },
+		label: "error",
+		// filterActive nil: read-only modal with no text entry.
 	},
 	overlayCredentialPrompt: {
 		get:          func(m *model) screenController { return &m.credentialPrompt },

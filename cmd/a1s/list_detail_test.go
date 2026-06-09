@@ -419,16 +419,35 @@ func TestPageErrClearsLoadingOnlyForCurrentGen(t *testing.T) {
 	if !m.resourceList.loading {
 		t.Error("an unrelated generic errMsg cleared the list loading flag (double-fetch risk)")
 	}
+	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "accounts list failed") {
+		t.Fatalf("generic errMsg overlay = %v reason = %q, want error modal", m.overlay, m.errorModal.reason)
+	}
 
 	m = step(m, resourcesPageErrMsg{gen: 5, err: errStub("not listable")})
 	if m.resourceList.loading {
 		t.Error("the current-generation page error did not clear loading")
 	}
-	// The page error now surfaces IN-BODY via the list screen's inline err (where
-	// the table would be), not the global footer status.
-	if !strings.Contains(m.resourceList.err, "not listable") {
-		t.Errorf("resourceList.err = %q, want the page error surfaced", m.resourceList.err)
+	if m.resourceList.err != "" {
+		t.Errorf("resourceList.err = %q, want page errors surfaced by modal only", m.resourceList.err)
 	}
+	if m.overlay != overlayError {
+		t.Fatalf("overlay = %v, want error modal", m.overlay)
+	}
+	if !strings.Contains(m.errorModal.reason, "not listable") {
+		t.Errorf("error modal reason = %q, want page error", m.errorModal.reason)
+	}
+	if !containsErrorField(m.errorModal.fields, "operation", "ListResources") {
+		t.Errorf("error modal fields = %#v, want ListResources operation", m.errorModal.fields)
+	}
+}
+
+func containsErrorField(fields []errorModalField, label, value string) bool {
+	for _, field := range fields {
+		if field.Label == label && field.Value == value {
+			return true
+		}
+	}
+	return false
 }
 
 // TestListBodyHeightHonest: the resource-list body (table + reserved status

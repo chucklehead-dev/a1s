@@ -101,8 +101,7 @@ func (m *model) handleSpinnerTick(msg spinner.TickMsg) tea.Cmd {
 }
 
 func (m *model) handleErrMsg(msg errMsg) {
-	m.status = "⚠ " + formatAWSError(msg.err)
-	m.spinnerActive = false
+	m.showErrorModal("Operation failed", msg.err)
 }
 
 func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
@@ -125,9 +124,10 @@ func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 		m.resourceList.loading = m.groupPageLoads > 0
 		return
 	}
-	m.resourceList.err = formatAWSError(msg.err)
+	m.resourceList.err = ""
 	m.spinnerActive = false
 	m.resourceList.loading = false
+	m.showErrorModal("Could not load resources", msg.err, m.resourceErrorFields("ListResources", msg.typeName, msg.browseScope(m))...)
 }
 
 func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
@@ -162,6 +162,7 @@ func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 	} else if renderDetail {
 		// Surface the error only for the fetch the open detail view is waiting on.
 		m.resourceDtl.showErrorRef(ref, msg.err)
+		m.showErrorModal("Could not load resource detail", msg.err, m.resourceErrorFields("GetResource", msg.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
 	}
 	m.handleExportDetailReady(msg, ref)
 	m.spinnerActive = m.saveExport.job.active || !m.fetch.Idle()

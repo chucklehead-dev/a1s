@@ -110,7 +110,7 @@ func (m *model) openCreateForScope(scope browseScope) tea.Cmd {
 	scope = scope.withFallback(m.browseScope())
 	describer, err := m.schemaDescriberForScope(scope)
 	if err != nil {
-		m.status = "⚠ could not create resource: " + err.Error()
+		m.showErrorModal("Could not create resource", err, m.resourceErrorFields("DescribeType", m.aws.typeName, scope)...)
 		return nil
 	}
 	// Drop any prior session (and its temp file) before starting a new one.
@@ -260,12 +260,14 @@ func (m *model) openEdit() tea.Cmd {
 	}
 	getter, err := m.priorityDetailGetterForScope(ref.scope)
 	if err != nil {
-		m.status = "⚠ could not edit resource: " + err.Error()
+		m.showErrorModal("Could not edit resource", err,
+			m.resourceErrorFields("GetResource", m.aws.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
 		return nil
 	}
 	describer, err := m.schemaDescriberForScope(ref.scope)
 	if err != nil {
-		m.status = "⚠ could not edit resource: " + err.Error()
+		m.showErrorModal("Could not edit resource", err,
+			m.resourceErrorFields("DescribeType", m.aws.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
 		return nil
 	}
 	m.clearEditSession() // drop any prior session (and its temp file) first
@@ -294,11 +296,17 @@ func (m *model) handleEditReady(msg editReadyMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
-		m.cancelEdit("⚠ could not load resource for editing: " + formatAWSError(msg.err))
+		ref := m.editSess.resourceRef(m.browseScope())
+		m.cancelEdit("")
+		m.showErrorModal("Could not load resource for editing", msg.err,
+			m.resourceErrorFields("GetResource", msg.typeName, ref.scope, errorModalField{Label: "identifier", Value: msg.identifier})...)
 		return nil
 	}
 	if strings.TrimSpace(msg.current) == "" {
-		m.cancelEdit("⚠ resource has no current state to edit")
+		ref := m.editSess.resourceRef(m.browseScope())
+		m.cancelEdit("")
+		m.showErrorModal("Could not load resource for editing", errors.New("resource has no current state to edit"),
+			m.resourceErrorFields("GetResource", msg.typeName, ref.scope, errorModalField{Label: "identifier", Value: msg.identifier})...)
 		return nil
 	}
 	parsed, _ := props.ParseSchemaForCreate(msg.schema)

@@ -19,7 +19,9 @@ or from a priority detail fetch.
 Detail fetch results are handled by root `Update`, which calls `showRef` or
 `showErrorRef` only for the active resource. The screen avoids resetting scroll
 or replacing loaded content when duplicate priority/background detail results
-arrive.
+arrive. Active detail-load failures also open the shared error modal with
+`GetResource`, type, scope, identity, region, identifier, and the formatted SDK
+reason so the actionable error is not constrained to the footer.
 
 ## Tests
 

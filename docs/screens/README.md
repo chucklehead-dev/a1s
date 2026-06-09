@@ -30,6 +30,7 @@ Overlay surfaces:
 - [`overlaySaveExport`](save-export.md)
 - [`overlayPrefetchWarning`](prefetch-warning.md)
 - [`overlayConfirm`](confirm.md)
+- [`overlayError`](error-modal.md)
 - [`overlayCredentialPrompt`](credential-prompt.md)
 
 ## Maintenance Rules

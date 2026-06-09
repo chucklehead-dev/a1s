@@ -69,8 +69,7 @@ func (m *model) handleMutationStartErr(msg mutationStartErrMsg) tea.Cmd {
 		return m.reopenEditWithError("submit rejected: " + formatAWSError(msg.err))
 	}
 	removeIfTemp(msg.sourcePath)
-	m.status = "⚠ " + msg.op.verb() + ": " + formatAWSError(msg.err)
-	m.spinnerActive = false
+	m.showErrorModal(mutationErrorTitle(msg.op, ""), msg.err, m.resourceErrorFields(mutationErrorOperation(msg.op), msg.typeName, browseScopeFromCacheKey(msg.scopeKey))...)
 	return nil
 }
 
@@ -90,11 +89,7 @@ func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
 			return m.reopenEditWithError(formatAWSError(msg.err))
 		}
 		removeIfTemp(msg.sourcePath)
-		id := msg.identifier
-		if id != "" {
-			id = " " + id
-		}
-		m.status = "⚠ " + msg.op.verb() + id + ": " + formatAWSError(msg.err)
+		m.showErrorModal(mutationErrorTitle(msg.op, msg.identifier), msg.err, m.resourceErrorFields(mutationErrorOperation(msg.op), msg.typeName, browseScopeFromCacheKey(msg.scopeKey), errorModalField{Label: "identifier", Value: msg.identifier})...)
 		return nil
 	}
 	// Success: the create/edit temp file + session are done with.
@@ -135,7 +130,9 @@ func (m *model) submitCreate() tea.Cmd {
 	scope := m.createSess.browseScope(m.browseScope())
 	mut, err := m.mutatorForScope(scope)
 	if err != nil {
-		m.cancelCreate("⚠ could not create resource: " + err.Error())
+		m.cancelCreate("")
+		m.showErrorModal("Could not create resource", err,
+			m.resourceErrorFields("CreateResource", typ, scope)...)
 		return nil
 	}
 	m.overlay = overlayNone
@@ -175,7 +172,9 @@ func (m *model) submitUpdate() tea.Cmd {
 	ref := m.editSess.resourceRef(m.browseScope())
 	mut, err := m.mutatorForScope(ref.scope)
 	if err != nil {
-		m.cancelEdit("⚠ could not update resource: " + err.Error())
+		m.cancelEdit("")
+		m.showErrorModal("Could not update resource", err,
+			m.resourceErrorFields("UpdateResource", typ, ref.scope, errorModalField{Label: "identifier", Value: id})...)
 		return nil
 	}
 	m.overlay = overlayNone
@@ -222,4 +221,29 @@ func (m *model) acceptMutationResult(op mutationOp, gen int, scopeKey, typeName,
 		return false
 	}
 	return scopeKey == m.editSess.resourceRef(m.browseScope()).scope.cacheKey()
+}
+
+func mutationErrorTitle(op mutationOp, identifier string) string {
+	title := "Create failed"
+	switch op {
+	case mutationDelete:
+		title = "Delete failed"
+	case mutationUpdate:
+		title = "Update failed"
+	}
+	if identifier != "" {
+		title += ": " + identifier
+	}
+	return title
+}
+
+func mutationErrorOperation(op mutationOp) string {
+	switch op {
+	case mutationDelete:
+		return "DeleteResource"
+	case mutationUpdate:
+		return "UpdateResource"
+	default:
+		return "CreateResource"
+	}
 }

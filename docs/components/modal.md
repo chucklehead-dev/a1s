@@ -15,3 +15,8 @@ modal body, validation, focus state, and all submit/cancel behavior.
 Screens decide when a workflow is modal, what title/body to show, and how keys
 map to actions. `cmd/a1s/modal_view.go` adapts the reusable component to the app
 by choosing a bounded width, height, and horizontal centering.
+
+The shared error modal is an app-level caller of this component. Error modal
+content should be self-contained: title, operation, resource type when known,
+scope/identity/region context, affected identifier or path when known, formatted
+SDK/error reason, and the close keys.

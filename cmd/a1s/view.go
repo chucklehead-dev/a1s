@@ -327,6 +327,9 @@ func (m model) shellBody() string {
 	if m.overlay == overlaySaveExport {
 		return m.bodyWithModal(m.underlyingBody(), modalBox(m.saveExport.view(&m), m.bodyWidth(), m.bodyHeight()))
 	}
+	if m.overlay == overlayError {
+		return m.bodyWithModal(m.underlyingBody(), modalBox(m.errorModal.view(&m), m.bodyWidth(), m.bodyHeight()))
+	}
 	if m.overlay == overlayNone && m.state == screenResourceType {
 		return ""
 	}

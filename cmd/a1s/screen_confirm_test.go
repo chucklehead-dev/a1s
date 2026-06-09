@@ -730,8 +730,12 @@ func TestMutationDoneFailureSurfaces(t *testing.T) {
 		identifier: "id", err: errors.New("provisioning failed"),
 	})
 	m = next.(model)
-	if !strings.HasPrefix(m.status, "⚠") || !strings.Contains(m.status, "provisioning failed") {
-		t.Errorf("status = %q, want a warning with the failure", m.status)
+	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "provisioning failed") {
+		t.Fatalf("error modal = %v/%q, want provisioning failure", m.overlay, m.errorModal.reason)
+	}
+	if !containsErrorField(m.errorModal.fields, "operation", "CreateResource") ||
+		!containsErrorField(m.errorModal.fields, "identifier", "id") {
+		t.Errorf("error fields = %#v, want operation and identifier context", m.errorModal.fields)
 	}
 	if cmd != nil {
 		t.Error("a failed mutation should not refresh the list")
@@ -761,8 +765,11 @@ func TestMutationStartErrDeleteSurfaces(t *testing.T) {
 		err: errors.New("access denied"),
 	})
 	m = next.(model)
-	if !strings.HasPrefix(m.status, "⚠") || !strings.Contains(m.status, "access denied") {
-		t.Errorf("status = %q, want a warning", m.status)
+	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "access denied") {
+		t.Fatalf("error modal = %v/%q, want access denied", m.overlay, m.errorModal.reason)
+	}
+	if !containsErrorField(m.errorModal.fields, "operation", "DeleteResource") {
+		t.Errorf("error fields = %#v, want delete operation context", m.errorModal.fields)
 	}
 }
 

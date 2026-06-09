@@ -1,30 +1,30 @@
-Scope:      east [Region]                           <ctrl+r>  refresh    <c>       columns          
-Credential: sdk                                     <shift+p> prefetch   <ctrl+s>  save             
-Account:    Production [111111111111]               <+>       create     <e>       edit             
-Region:     us-east-1                               <ctrl+d>  delete     <y>       YAML             
-┌─────────────────────────────────────── instance(east)[0] ────────────────────────────────────────┐
-│⚠ could not load resources:                                                                       │
-│                                                                                                  │
-│AWS::Foo::Bar does not support listing                                                            │
+Scope:      east [Region]                                                                           
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌───────────────────────────────────────────── error ──────────────────────────────────────────────┐
+│ Identifier    Arn                                                                                │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
+│       ┌──────────────────────────────────────────────────────────────────────────────────┐       │
+│       │Could not load resources                                                          │       │
+│       │                                                                                  │       │
+│       │operation: ListResources                                                          │       │
+│       │type: AWS::EC2::Instance                                                          │       │
+│       │scope: east                                                                       │       │
+│       │identity: AdministratorAccess @ Production (111111111111)                         │       │
+│       │region: us-east-1                                                                 │       │
+│       │                                                                                  │       │
+│       │reason:                                                                           │       │
+│       │AWS::Foo::Bar does not support listing                                            │       │
+│       │                                                                                  │       │
+│       │esc/enter close                                                                   │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <AWS::EC2::Instance>                                                                               
-↑/↓/←/→ h/j/k/l scroll • enter select • esc back • : command • / filter • space mark …              
+ <error>    <AWS::EC2::Instance>                                                                    
+esc back • enter select • ? help                                                                    

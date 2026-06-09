@@ -164,7 +164,7 @@ func (s *saveExportScreen) export(m *model) tea.Cmd {
 		count, err = m.exportShownColumnsJSONL(path)
 	}
 	if err != nil {
-		m.status = "⚠ export failed: " + err.Error()
+		m.showErrorModal("Export failed", err, m.resourceErrorFields("ExportResources", "", m.browseScope(), errorModalField{Label: "path", Value: path})...)
 		return nil
 	}
 	s.warning = false
