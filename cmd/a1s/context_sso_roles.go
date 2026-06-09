@@ -9,8 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
-	"github.com/chucklehead-dev/a1s/internal/tui/selection"
-	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
 type a1sAccountRoleRow struct {
@@ -100,10 +98,15 @@ func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config
 	s.a1sFreshStarted = make(map[config.CredentialID]bool, len(ids))
 	s.a1sFreshPrior = make(map[string]a1sAccountRoleRow)
 	s.a1sRows = nil
-	s.a1sMarks = selection.New[int]()
 	s.a1sErr = ""
-	tableview.ReplaceData(&s.tbl, s.a1sAccountRoleColumns(), nil)
-	s.tbl.SetCursor(0)
+	if s.h < 1 {
+		s.a1sTbl.SetSize(s.w, 1)
+	} else {
+		s.a1sTbl.SetSize(s.w, s.h)
+	}
+	s.a1sTbl.ClearMarks()
+	s.a1sTbl.SetData(s.a1sAccountRoleColumns(), nil, nil)
+	s.a1sTbl.SetCursor(0)
 	cmds := []tea.Cmd{m.spinner.Tick}
 	for _, id := range ids {
 		credential, ok := m.contextIndex.Credentials[id]
@@ -174,7 +177,7 @@ func (s *contextTableScreen) updateA1SSSOAccountRoles(m *model, msg tea.Msg) tea
 		}
 	}
 	var cmd tea.Cmd
-	s.tbl, cmd = s.tbl.Update(msg)
+	cmd = s.a1sTbl.Update(msg)
 	return cmd
 }
 
@@ -220,7 +223,7 @@ func (s *contextTableScreen) beginFreshA1SSOAccountRoleRows(registrationID confi
 		}
 	}
 	s.removeA1SSOAccountRoleRows(registrationID)
-	s.a1sMarks = selection.New[int]()
+	s.a1sTbl.ClearMarks()
 	s.rebuildA1SSOAccountRoleRows()
 }
 
@@ -251,17 +254,17 @@ func (s *contextTableScreen) handleA1SSOAccountRoleLoadErr(m *model, err error) 
 }
 
 func (s *contextTableScreen) openA1SSOAliasPrompt(m *model) tea.Cmd {
-	cursor := s.tbl.Cursor()
-	if cursor < 0 || cursor >= len(s.a1sRows) {
+	idx, ok := s.selectedA1SSOAccountRoleIndex()
+	if !ok {
 		return nil
 	}
-	if s.a1sRows[cursor].exists {
+	if s.a1sRows[idx].exists {
 		m.status = "⚠ existing SSO role credentials cannot be renamed here"
 		return nil
 	}
 	s.mode = contextTableModeA1SSOAliasPrompt
-	s.a1sRenameIndex = cursor
-	s.forms.rename.SetValue(contextRenameAliasField, s.a1sRows[cursor].alias)
+	s.a1sRenameIndex = idx
+	s.forms.rename.SetValue(contextRenameAliasField, s.a1sRows[idx].alias)
 	return s.forms.rename.Focus(contextRenameAliasField)
 }
 
@@ -409,9 +412,11 @@ func (s *contextTableScreen) a1sAccountRoleRowIndex(key string) int {
 
 func (s *contextTableScreen) rebuildA1SSOAccountRoleRows() {
 	rows := make([]table.Row, 0, len(s.a1sRows))
-	for i, row := range s.a1sRows {
+	keys := make([]string, 0, len(s.a1sRows))
+	for _, row := range s.a1sRows {
+		key := row.accountRoleKey()
 		mark := ""
-		if s.a1sMarks.Marked(i) {
+		if s.a1sTbl.Marked(key) {
 			mark = "*"
 		}
 		state := ""
@@ -427,48 +432,81 @@ func (s *contextTableScreen) rebuildA1SSOAccountRoleRows() {
 			row.item.roleName,
 			state,
 		})
+		keys = append(keys, key)
 	}
-	tableview.ReplaceData(&s.tbl, s.a1sAccountRoleColumns(), rows)
+	s.a1sTbl.SetData(s.a1sAccountRoleColumns(), rows, keys)
 }
 
 func (s *contextTableScreen) toggleCurrentA1SSOMark() {
-	if s.a1sMarks.Toggle(s.a1sRowKeys(), s.tbl.Cursor(), s.selectableA1SSORow) {
+	if s.a1sTbl.ToggleMark(s.selectableA1SSORow) {
 		s.rebuildA1SSOAccountRoleRows()
 	}
 }
 
 func (s *contextTableScreen) markA1SSORangeToCursor() {
-	if s.a1sMarks.MarkRange(s.a1sRowKeys(), s.tbl.Cursor(), s.selectableA1SSORow) {
+	if s.a1sTbl.MarkRange(s.selectableA1SSORow) {
 		s.rebuildA1SSOAccountRoleRows()
 	}
 }
 
 func (s *contextTableScreen) clearA1SSOMarks() {
-	if s.a1sMarks.Clear() {
+	if s.a1sTbl.ClearMarks() {
 		s.rebuildA1SSOAccountRoleRows()
 	}
 }
 
-func (s *contextTableScreen) a1sRowKeys() []int {
-	keys := make([]int, len(s.a1sRows))
-	for i := range s.a1sRows {
-		keys[i] = i
+func (s *contextTableScreen) a1sRowKeys() []string {
+	keys := make([]string, len(s.a1sRows))
+	for i, row := range s.a1sRows {
+		keys[i] = row.accountRoleKey()
 	}
 	return keys
 }
 
-func (s *contextTableScreen) selectableA1SSORow(i, _ int) bool {
-	return i >= 0 && i < len(s.a1sRows) && !s.a1sRows[i].exists
+func (s *contextTableScreen) selectableA1SSORow(_ int, key string) bool {
+	idx := s.a1sAccountRoleRowIndex(key)
+	return idx >= 0 && !s.a1sRows[idx].exists
+}
+
+func (s *contextTableScreen) selectedA1SSOAccountRoleIndex() (int, bool) {
+	key, ok := s.a1sTbl.SelectedKey()
+	if !ok {
+		return -1, false
+	}
+	idx := s.a1sAccountRoleRowIndex(key)
+	return idx, idx >= 0
+}
+
+func (s *contextTableScreen) selectedA1SSOAccountRoleKeys() []string {
+	marked := s.a1sTbl.OrderedMarked()
+	if len(marked) > 0 {
+		selected := make([]string, 0, len(marked))
+		for _, key := range marked {
+			if s.selectableA1SSORow(0, key) {
+				selected = append(selected, key)
+			}
+		}
+		return selected
+	}
+	key, ok := s.a1sTbl.SelectedKey()
+	if !ok || !s.selectableA1SSORow(0, key) {
+		return nil
+	}
+	return []string{key}
 }
 
 func (s *contextTableScreen) submitA1SSOAccountRoles(m *model) tea.Cmd {
-	selected := markedOrCursorSelection(s.a1sRowKeys(), &s.a1sMarks, s.tbl.Cursor(), s.selectableA1SSORow)
+	selected := s.selectedA1SSOAccountRoleKeys()
 	if len(selected) == 0 {
 		m.status = "⚠ mark account/role rows to create"
 		return nil
 	}
 	oldLen := len(m.cfg.Credentials)
-	for _, idx := range selected {
+	for _, key := range selected {
+		idx := s.a1sAccountRoleRowIndex(key)
+		if idx < 0 {
+			continue
+		}
 		row := s.a1sRows[idx]
 		if row.exists {
 			continue

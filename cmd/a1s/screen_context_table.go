@@ -63,7 +63,7 @@ type contextTableScreen struct {
 	a1sFreshStarted    map[config.CredentialID]bool
 	a1sFreshPrior      map[string]a1sAccountRoleRow
 	a1sRows            []a1sAccountRoleRow
-	a1sMarks           selection.Model[int]
+	a1sTbl             tableview.Model[string]
 	a1sRenameIndex     int
 	a1sErr             string
 	renameTarget       config.ScopeRef
@@ -93,8 +93,9 @@ type contextTableScreen struct {
 
 func newContextTableScreen() contextTableScreen {
 	return contextTableScreen{
-		tbl:   table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
-		forms: newContextTableForms(),
+		tbl:    table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
+		a1sTbl: tableview.New[string](table.New(table.WithFocused(true), table.WithStyles(appTableStyles()))),
+		forms:  newContextTableForms(),
 	}
 }
 
@@ -127,7 +128,7 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.a1sFreshStarted = nil
 	s.a1sFreshPrior = nil
 	s.a1sRows = nil
-	s.a1sMarks = selection.New[int]()
+	s.a1sTbl = tableview.New[string](table.New(table.WithFocused(true), table.WithStyles(appTableStyles())))
 	s.a1sRenameIndex = -1
 	s.a1sErr = ""
 	s.renameTarget = config.ScopeRef{}
@@ -173,7 +174,8 @@ func (s *contextTableScreen) setSize(w, h int) {
 	s.tbl.SetHeight(h)
 	switch s.mode {
 	case contextTableModeA1SSSOAccountRoles:
-		s.tbl.SetColumns(s.a1sAccountRoleColumns())
+		s.a1sTbl.SetSize(w, h)
+		s.a1sTbl.SetColumns(s.a1sAccountRoleColumns())
 	case contextTableModeSSORegistrationModal:
 		s.tbl.SetColumns(s.columns())
 	case contextTableModeResourceCredentialSelect:

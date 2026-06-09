@@ -417,7 +417,7 @@ func (s *contextTableScreen) promptView(m *model) (string, bool) {
 		if s.a1sLoad.Active() {
 			lines = append(lines, dimStyle.Render("refreshing account/role combinations..."))
 		}
-		lines = append(lines, "", s.tbl.View())
+		lines = append(lines, "", s.a1sTbl.View())
 		return modal(lipgloss.JoinVertical(lipgloss.Left, lines...))
 	}
 	if s.mode == contextTableModeA1SSOAliasPrompt {

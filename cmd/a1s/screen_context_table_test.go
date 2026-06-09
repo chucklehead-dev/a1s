@@ -756,10 +756,13 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 	if m.contextTable.a1sLoad.Active() || m.spinnerActive {
 		t.Fatal("loaded account/role rows should clear loading state")
 	}
-	m.contextTable.a1sMarks.SetMarks(map[int]struct{}{0: {}, 1: {}})
 	if len(m.contextTable.a1sRows) != 2 || m.contextTable.a1sRows[0].exists || m.contextTable.a1sRows[1].exists {
 		t.Fatalf("loaded rows = %#v, want two creatable rows", m.contextTable.a1sRows)
 	}
+	m.contextTable.a1sTbl.SetMarks(map[string]struct{}{
+		m.contextTable.a1sRows[0].accountRoleKey(): {},
+		m.contextTable.a1sRows[1].accountRoleKey(): {},
+	})
 	if got := m.creds.SSORegistrations["corp-sso"]; got.AccessToken != "new-access" || got.RefreshToken != "new-refresh" {
 		t.Fatalf("refreshed SSO creds were not persisted before credential creation: %#v", got)
 	}
@@ -774,7 +777,7 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 	}
 	cc, ok := m.contextIndex.Credentials["production-administrator-access"]
 	if !ok {
-		t.Fatalf("production credential context missing from context index; status=%q rows=%#v marks=%#v contexts=%#v", m.status, m.contextTable.a1sRows, m.contextTable.a1sMarks, m.cfg.Credentials)
+		t.Fatalf("production credential context missing from context index; status=%q rows=%#v marks=%#v contexts=%#v", m.status, m.contextTable.a1sRows, m.contextTable.a1sTbl.Marks(), m.cfg.Credentials)
 	}
 	if cc.Provider != config.CredentialProviderSSORole || cc.SSORole == nil {
 		t.Fatalf("created credential context = %#v", cc)
@@ -891,10 +894,10 @@ func TestContextTableSSORoleFirstStreamKeepsCursorVisibleAfterScrolledTable(t *t
 		},
 	})
 
-	if got := m.contextTable.tbl.Cursor(); got != 0 {
+	if got := m.contextTable.a1sTbl.Cursor(); got != 0 {
 		t.Fatalf("cursor = %d, want first streamed row selected", got)
 	}
-	if view := m.contextTable.tbl.View(); !strings.Contains(view, "Production") {
+	if view := m.contextTable.a1sTbl.View(); !strings.Contains(view, "Production") {
 		t.Fatalf("selected first streamed row is not visible:\n%s", view)
 	}
 }
@@ -920,7 +923,7 @@ func TestContextTableA1SSOExistingRowsAreNotMarkedOrCreated(t *testing.T) {
 		}},
 	})
 	_ = m.contextTable.update(&m, spaceKey())
-	if got := m.contextTable.a1sMarks.Count(); got != 0 {
+	if got := m.contextTable.a1sTbl.MarkCount(); got != 0 {
 		t.Fatalf("marks = %d, want existing row to be unmarkable", got)
 	}
 
@@ -966,7 +969,7 @@ func TestContextTableA1SSORoleAliasCanBeRenamedBeforeCreate(t *testing.T) {
 	if got := m.contextTable.a1sRows[0].alias; got != "prod-admin" {
 		t.Fatalf("pending SSO role alias = %q, want prod-admin", got)
 	}
-	if rows := m.contextTable.tbl.Rows(); len(rows) != 1 || rows[0][1] != "prod-admin" {
+	if rows := m.contextTable.a1sTbl.Rows(); len(rows) != 1 || rows[0][1] != "prod-admin" {
 		t.Fatalf("rendered account/role rows = %#v, want renamed alias", rows)
 	}
 }
@@ -1011,6 +1014,34 @@ func TestContextTableA1SSORefreshMergesCachedRows(t *testing.T) {
 	}
 	if adminRows != 1 {
 		t.Fatalf("admin row count = %d, want one merged row: %#v", adminRows, m.contextTable.a1sRows)
+	}
+}
+
+func TestContextTableA1SSOMarksFollowAccountRoleKeysAfterMerge(t *testing.T) {
+	m := commandPaletteTargetModel(t)
+	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+	m.contextTable.mode = contextTableModeA1SSSOAccountRoles
+
+	m.contextTable.addA1SSOAccountRoleRows(&m, "corp-sso", []accountRoleItem{{
+		accountID: "200000000000", accountName: "Beta", roleName: "Administrator",
+	}})
+	markedKey := m.contextTable.a1sRows[0].accountRoleKey()
+	m.contextTable.a1sTbl.SetMarks(map[string]struct{}{markedKey: {}})
+
+	m.contextTable.addA1SSOAccountRoleRows(&m, "corp-sso", []accountRoleItem{
+		{accountID: "100000000000", accountName: "Alpha", roleName: "ReadOnly"},
+		{accountID: "200000000000", accountName: "Beta", roleName: "Administrator"},
+	})
+
+	rows := m.contextTable.a1sTbl.Rows()
+	if len(rows) != 2 {
+		t.Fatalf("rows = %#v, want two account-role rows", rows)
+	}
+	if rows[0][3] != "Alpha" || rows[0][0] != "" {
+		t.Fatalf("first row = %#v, want unmarked Alpha row", rows[0])
+	}
+	if rows[1][3] != "Beta" || rows[1][0] != "*" {
+		t.Fatalf("second row = %#v, want marked Beta row after resort", rows[1])
 	}
 }
 
