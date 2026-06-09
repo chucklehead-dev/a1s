@@ -462,19 +462,7 @@ func (s *contextTableScreen) selectableA1SSORow(i, _ int) bool {
 }
 
 func (s *contextTableScreen) submitA1SSOAccountRoles(m *model) tea.Cmd {
-	selected := make([]int, 0, s.a1sMarks.Count())
-	if s.a1sMarks.Count() > 0 {
-		for i := range s.a1sRows {
-			if s.a1sMarks.Marked(i) {
-				selected = append(selected, i)
-			}
-		}
-	} else {
-		cursor := s.tbl.Cursor()
-		if cursor >= 0 && cursor < len(s.a1sRows) && !s.a1sRows[cursor].exists {
-			selected = append(selected, cursor)
-		}
-	}
+	selected := markedOrCursorSelection(s.a1sRowKeys(), &s.a1sMarks, s.tbl.Cursor(), s.selectableA1SSORow)
 	if len(selected) == 0 {
 		m.status = "⚠ mark account/role rows to create"
 		return nil

@@ -121,20 +121,7 @@ func (s *contextTableScreen) updateResourceCredentialSelect(m *model, msg tea.Ms
 }
 
 func (s *contextTableScreen) selectedResourceCredentialIDs() []config.CredentialID {
-	selected := make([]config.CredentialID, 0, s.resCredentialMarks.Count())
-	if s.resCredentialMarks.Count() > 0 {
-		for _, id := range s.resCredentialIDs {
-			if s.resCredentialMarks.Marked(id) {
-				selected = append(selected, id)
-			}
-		}
-		return selected
-	}
-	cursor := s.tbl.Cursor()
-	if cursor >= 0 && cursor < len(s.resCredentialIDs) {
-		selected = append(selected, s.resCredentialIDs[cursor])
-	}
-	return selected
+	return markedOrCursorSelection(s.resCredentialIDs, &s.resCredentialMarks, s.tbl.Cursor(), selectableResourceCredential)
 }
 
 func (s *contextTableScreen) toggleCurrentResourceCredentialMark() {
@@ -351,20 +338,7 @@ func selectableResourceRegion(_ int, region string) bool {
 }
 
 func (s *contextTableScreen) selectedResourceRegions() []string {
-	selected := make([]string, 0, s.resRegionMarks.Count())
-	if s.resRegionMarks.Count() > 0 {
-		for _, item := range s.resRegions {
-			if s.resRegionMarks.Marked(item.name) {
-				selected = append(selected, item.name)
-			}
-		}
-		return selected
-	}
-	cursor := s.tbl.Cursor()
-	if cursor >= 0 && cursor < len(s.resRegions) {
-		selected = append(selected, s.resRegions[cursor].name)
-	}
-	return selected
+	return markedOrCursorSelection(s.resourceRegionKeys(), &s.resRegionMarks, s.tbl.Cursor(), selectableResourceRegion)
 }
 
 func (s *contextTableScreen) submitSelectedResourceRegions(m *model) tea.Cmd {
