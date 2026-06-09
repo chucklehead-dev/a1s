@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -286,6 +287,7 @@ func (m model) shellView() string {
 		BodyTitle:   m.shellBodyTitle(),
 		Body:        m.shellBody(),
 		Breadcrumbs: m.shellBreadcrumbs(),
+		Activity:    m.shellActivity(),
 		Toast:       m.shellToast(),
 		Footer:      m.shellFooter(),
 		Styles:      m.shellStyles(),
@@ -409,6 +411,84 @@ func breadcrumbBox(label string) string {
 		return ""
 	}
 	return crumbStyle.Render("<" + label + ">")
+}
+
+func (m model) shellActivity() string {
+	status := m.loadingStatusText()
+	if status == "" {
+		return ""
+	}
+	if m.spinnerActive {
+		if spin := strings.TrimSpace(m.spinner.View()); spin != "" {
+			status = spin + " " + status
+		}
+	}
+	return dimStyle.Render(status)
+}
+
+func (m model) loadingStatusText() string {
+	if m.state == screenContextTable {
+		if status := m.contextTable.loadingStatusText(); status != "" {
+			return status
+		}
+	}
+	if m.state == screenResourceList && m.resourceList.loading {
+		if m.groupPageLoads > 0 {
+			return fmt.Sprintf("listing %d scope(s)", m.groupPageLoads)
+		}
+		return "listing resources"
+	}
+	if m.fetch != nil && !m.fetch.Idle() {
+		return "fetching details"
+	}
+	if len(m.deleteBatch.InFlight) > 0 {
+		return fmt.Sprintf("deleting %d resource(s)", len(m.deleteBatch.InFlight))
+	}
+	if m.saveExport.job.active {
+		return "exporting"
+	}
+	return ""
+}
+
+func (s contextTableScreen) loadingStatusText() string {
+	switch s.mode {
+	case contextTableModeA1SSSOAccountRoles:
+		if !s.a1sLoading && s.a1sPending == 0 {
+			return ""
+		}
+		total := s.a1sTotal
+		if total <= 0 {
+			total = s.a1sPending
+		}
+		done := total - s.a1sPending
+		if done < 0 {
+			done = 0
+		}
+		status := fmt.Sprintf("fetching SSO roles %d/%d", done, total)
+		if len(s.a1sRows) > 0 {
+			status += fmt.Sprintf(", %d row(s)", len(s.a1sRows))
+		}
+		return status
+	case contextTableModeResourceRegionPicker:
+		if !s.resLoading && s.resPending == 0 {
+			return ""
+		}
+		total := s.resTotal
+		if total <= 0 {
+			total = s.resPending
+		}
+		done := total - s.resPending
+		if done < 0 {
+			done = 0
+		}
+		status := fmt.Sprintf("fetching regions %d/%d", done, total)
+		if len(s.resRegions) > 0 {
+			status += fmt.Sprintf(", %d region(s)", len(s.resRegions))
+		}
+		return status
+	default:
+		return ""
+	}
 }
 
 func (m model) shellToast() string {

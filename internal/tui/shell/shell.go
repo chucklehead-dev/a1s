@@ -49,6 +49,7 @@ type FrameSpec struct {
 	BodyTitle   string
 	Body        string
 	Breadcrumbs string
+	Activity    string
 	Toast       string
 	Footer      string
 	Styles      RenderStyles
@@ -74,7 +75,7 @@ func Render(spec FrameSpec) string {
 	lines = append(lines, header...)
 	lines = append(lines, prompt...)
 	lines = append(lines, Box(spec.BodyTitle, spec.Body, width, bodyHeight, BoxStyle{BorderColor: spec.Styles.BodyBorderColor})...)
-	lines = append(lines, Footer(spec.Breadcrumbs, spec.Toast, spec.Footer, width)...)
+	lines = append(lines, Footer(spec.Breadcrumbs, spec.Toast, spec.Footer, width, spec.Activity)...)
 
 	if spec.Height > 0 && len(lines) > spec.Height {
 		lines = lines[:spec.Height]
@@ -207,11 +208,24 @@ func fixedLines(s string, width, height int) []string {
 	return out
 }
 
-func Footer(breadcrumbs, toast, footer string, width int) []string {
+func Footer(breadcrumbs, toast, footer string, width int, activities ...string) []string {
+	activity := ""
+	if len(activities) > 0 {
+		activity = activities[0]
+	}
 	crumbLine := Fit(breadcrumbs, width)
 	if toast != "" {
 		label := " " + toast + " "
 		crumbLine = Center(label, width)
+	}
+	if activity != "" {
+		activityWidth := lipgloss.Width(activity)
+		if activityWidth >= width {
+			crumbLine = ansi.Truncate(activity, width, "")
+		} else {
+			leftWidth := width - activityWidth
+			crumbLine = Fit(ansi.Truncate(crumbLine, leftWidth, ""), leftWidth) + activity
+		}
 	}
 	return []string{crumbLine, Fit(footer, width)}
 }

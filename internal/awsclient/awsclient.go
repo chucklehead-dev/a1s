@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -74,7 +75,28 @@ type MutationWaiter interface {
 type SSOAccountLister struct{ SSO *sso.Client }
 
 func (l SSOAccountLister) ListAccountsAndRoles(ctx context.Context, token string) ([]AccountRole, error) {
-	items := make([]AccountRole, 0, 64)
+	return l.ListAccountsAndRolesStream(ctx, token, nil)
+}
+
+// ListAccountsAndRolesStream lists SSO accounts first, then fans out role
+// pagination per account. emit is called with each account's roles as soon as
+// that account finishes so UI callers can stream rows before the full refresh is
+// complete. The returned slice contains the complete, sorted result set.
+func (l SSOAccountLister) ListAccountsAndRolesStream(ctx context.Context, token string, emit func([]AccountRole) bool) ([]AccountRole, error) {
+	accounts, err := l.listAccounts(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	return l.listRolesForAccounts(ctx, token, accounts, emit)
+}
+
+type ssoAccountInfo struct {
+	id   string
+	name string
+}
+
+func (l SSOAccountLister) listAccounts(ctx context.Context, token string) ([]ssoAccountInfo, error) {
+	accounts := make([]ssoAccountInfo, 0, 32)
 	accountPager := sso.NewListAccountsPaginator(l.SSO, &sso.ListAccountsInput{
 		AccessToken: &token,
 		MaxResults:  aws.Int32(100),
@@ -85,27 +107,135 @@ func (l SSOAccountLister) ListAccountsAndRoles(ctx context.Context, token string
 			return nil, fmt.Errorf("list accounts: %w", err)
 		}
 		for _, acct := range page.AccountList {
-			rolePager := sso.NewListAccountRolesPaginator(l.SSO, &sso.ListAccountRolesInput{
-				AccountId:   acct.AccountId,
-				AccessToken: &token,
-				MaxResults:  aws.Int32(100),
-			})
-			for rolePager.HasMorePages() {
-				roles, err := rolePager.NextPage(ctx)
-				if err != nil {
-					return nil, fmt.Errorf("list account roles: %w", err)
-				}
-				for _, role := range roles.RoleList {
-					items = append(items, AccountRole{
-						AccountID:   aws.ToString(acct.AccountId),
-						AccountName: aws.ToString(acct.AccountName),
-						RoleName:    aws.ToString(role.RoleName),
-					})
-				}
+			accountID := aws.ToString(acct.AccountId)
+			if accountID == "" {
+				continue
 			}
+			accounts = append(accounts, ssoAccountInfo{
+				id:   accountID,
+				name: aws.ToString(acct.AccountName),
+			})
 		}
 	}
+	return accounts, nil
+}
+
+const ssoAccountRoleConcurrency = 8
+
+type ssoAccountRoleBatch struct {
+	items []AccountRole
+	err   error
+}
+
+func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string, accounts []ssoAccountInfo, emit func([]AccountRole) bool) ([]AccountRole, error) {
+	if len(accounts) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	workers := min(ssoAccountRoleConcurrency, len(accounts))
+	jobs := make(chan ssoAccountInfo)
+	results := make(chan ssoAccountRoleBatch, len(accounts))
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for acct := range jobs {
+				items, err := l.listRolesForAccount(ctx, token, acct)
+				select {
+				case results <- ssoAccountRoleBatch{items: items, err: err}:
+				case <-ctx.Done():
+					return
+				}
+				if err != nil {
+					cancel()
+					return
+				}
+			}
+		}()
+	}
+	go func() {
+		defer close(jobs)
+		for _, acct := range accounts {
+			select {
+			case jobs <- acct:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	items := make([]AccountRole, 0, len(accounts))
+	for batch := range results {
+		if batch.err != nil {
+			return nil, batch.err
+		}
+		items = append(items, batch.items...)
+		if emit != nil && len(batch.items) > 0 && !emit(batch.items) {
+			cancel()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, context.Canceled
+		}
+	}
+	sortAccountRoles(items)
 	return items, nil
+}
+
+func (l SSOAccountLister) listRolesForAccount(ctx context.Context, token string, acct ssoAccountInfo) ([]AccountRole, error) {
+	rolePager := sso.NewListAccountRolesPaginator(l.SSO, &sso.ListAccountRolesInput{
+		AccountId:   &acct.id,
+		AccessToken: &token,
+		MaxResults:  aws.Int32(100),
+	})
+	items := make([]AccountRole, 0, 4)
+	for rolePager.HasMorePages() {
+		roles, err := rolePager.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list account roles: %w", err)
+		}
+		for _, role := range roles.RoleList {
+			roleName := aws.ToString(role.RoleName)
+			if roleName == "" {
+				continue
+			}
+			items = append(items, AccountRole{
+				AccountID:   acct.id,
+				AccountName: acct.name,
+				RoleName:    roleName,
+			})
+		}
+	}
+	sortAccountRoles(items)
+	return items, nil
+}
+
+func sortAccountRoles(items []AccountRole) {
+	slices.SortFunc(items, func(a, b AccountRole) int {
+		if cmp := strings.Compare(firstNonEmpty(a.AccountName, a.AccountID), firstNonEmpty(b.AccountName, b.AccountID)); cmp != 0 {
+			return cmp
+		}
+		if cmp := strings.Compare(a.AccountID, b.AccountID); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.RoleName, b.RoleName)
+	})
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 type AccountRegionLister struct{ Account *account.Client }

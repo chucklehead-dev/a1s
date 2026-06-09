@@ -119,3 +119,19 @@ func TestFooterToastUsesBreadcrumbRow(t *testing.T) {
 		t.Fatalf("toast should obscure breadcrumbs in this plain renderer: %q", lines[0])
 	}
 }
+
+func TestFooterRightAlignsActivityWithBreadcrumbs(t *testing.T) {
+	lines := Footer("<resources>", "", "help", 40, "fetching 1/3")
+	if len(lines) != 2 {
+		t.Fatalf("footer lines = %d, want 2", len(lines))
+	}
+	if !strings.Contains(lines[0], "<resources>") {
+		t.Fatalf("breadcrumbs missing: %q", lines[0])
+	}
+	if !strings.HasSuffix(lines[0], "fetching 1/3") {
+		t.Fatalf("activity not right-aligned: %q", lines[0])
+	}
+	if got := lipgloss.Width(lines[0]); got != 40 {
+		t.Fatalf("line width = %d, want 40: %q", got, lines[0])
+	}
+}

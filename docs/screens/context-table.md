@@ -40,15 +40,18 @@ surface after the initial component extraction.
 - Creates SSO role credentials by marking one or more SSO registration
   credentials, enumerating account/role rows for each selected registration, and
   creating selected role credentials. Cached account/role rows may render while
-  fresh discovery runs; successful refresh replaces rows for the refreshed
+  fresh discovery runs; fresh account-role batches are merged into the table as
+  they arrive, and successful refresh replaces rows for the refreshed
   registration by registration/account/role key so cached and fresh rows do not
   duplicate. Pending account/role aliases can be renamed before the marked rows
   are created.
 - Creates region scopes by selecting or marking one or more credentials, then
   selecting or marking enabled AWS regions. The region table is the union of
-  enabled/default-enabled regions reported by the selected credentials. Creation
-  writes one `regionScope` for each selected region and supporting credential
-  pair; multiple created scopes also create a `groupScope`.
+  enabled/default-enabled regions reported by the selected credentials. Region
+  discovery fans out across selected credentials, merges each credential result
+  as it arrives, and shows pending/completed fetch progress in the breadcrumb
+  row. Creation writes one `regionScope` for each selected region and supporting
+  credential pair; multiple created scopes also create a `groupScope`.
 - Renames credentials and scopes and applies alias validation.
 - Deletes credential and scope configuration through
   `ctrl+d`, including SSO registration cascades to SSO role credentials,

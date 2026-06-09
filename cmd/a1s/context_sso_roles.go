@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"charm.land/bubbles/v2/table"
@@ -94,6 +95,9 @@ func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config
 	}
 	s.a1sFingerprints = make(map[config.CredentialID]string, len(ids))
 	s.a1sPending = 0
+	s.a1sTotal = 0
+	s.a1sFreshStarted = make(map[config.CredentialID]bool, len(ids))
+	s.a1sFreshPrior = make(map[string]a1sAccountRoleRow)
 	s.a1sRows = nil
 	s.a1sMarks = selection.New[int]()
 	s.a1sLoading = true
@@ -113,7 +117,8 @@ func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config
 			s.addA1SSOAccountRoleRows(m, id, accountRoleItemsFromCache(cached))
 		}
 		s.a1sPending++
-		cmds = append(cmds, loadSsoAccountRolesCmd(id, fingerprint, client, m.accountLister(client), m.scopeStore))
+		s.a1sTotal++
+		cmds = append(cmds, streamSsoAccountRolesCmd(id, fingerprint, client, m.accountLister(client), m.scopeStore))
 	}
 	if s.a1sPending == 0 {
 		s.a1sLoading = false
@@ -128,34 +133,23 @@ func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config
 
 func (s *contextTableScreen) updateA1SSSOAccountRoles(m *model, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
+	case ssoAccountRolesStreamMsg:
+		return s.updateA1SSOAccountRolesStream(m, msg)
 	case ssoAccountRolesLoadedMsg:
 		if msg.fingerprint != s.a1sFingerprints[msg.ssoRegistrationID] {
 			return nil
 		}
 		s.a1sErr = ""
-		s.a1sPending--
-		if s.a1sPending <= 0 {
-			s.a1sLoading = false
-			m.spinnerActive = false
-		}
 		m.persistSsoCreds(msg.ssoRegistrationID, msg.creds)
-		s.replaceA1SSOAccountRoleRows(m, msg.ssoRegistrationID, msg.items)
+		s.beginFreshA1SSOAccountRoleRows(msg.ssoRegistrationID)
+		s.mergeA1SSOAccountRoleRows(m, msg.ssoRegistrationID, msg.items, false)
+		s.finishA1SSOAccountRoleLoad(m)
 		return nil
 	case ssoAccountRolesLoadErrMsg:
 		if msg.fingerprint != s.a1sFingerprints[msg.ssoRegistrationID] {
 			return nil
 		}
-		s.a1sPending--
-		if s.a1sPending <= 0 {
-			s.a1sLoading = false
-			m.spinnerActive = false
-		}
-		if len(s.a1sRows) == 0 {
-			s.a1sErr = formatAWSError(msg.err)
-		} else {
-			s.a1sErr = ""
-			m.status = "⚠ could not refresh account/role rows; using cached rows"
-		}
+		s.handleA1SSOAccountRoleLoadErr(m, msg.err)
 		return nil
 	case tea.KeyPressMsg:
 		switch {
@@ -184,6 +178,80 @@ func (s *contextTableScreen) updateA1SSSOAccountRoles(m *model, msg tea.Msg) tea
 	var cmd tea.Cmd
 	s.tbl, cmd = s.tbl.Update(msg)
 	return cmd
+}
+
+func (s *contextTableScreen) updateA1SSOAccountRolesStream(m *model, msg ssoAccountRolesStreamMsg) tea.Cmd {
+	event := msg.event
+	terminal := event.done || event.err != nil
+	if event.fingerprint == s.a1sFingerprints[event.ssoRegistrationID] {
+		switch {
+		case event.err != nil:
+			s.handleA1SSOAccountRoleLoadErr(m, event.err)
+		case event.done:
+			s.beginFreshA1SSOAccountRoleRows(event.ssoRegistrationID)
+			m.persistSsoCreds(event.ssoRegistrationID, event.creds)
+			s.finishA1SSOAccountRoleLoad(m)
+		default:
+			s.a1sErr = ""
+			s.beginFreshA1SSOAccountRoleRows(event.ssoRegistrationID)
+			s.mergeA1SSOAccountRoleRows(m, event.ssoRegistrationID, event.items, false)
+		}
+	}
+	if !terminal {
+		return waitForSsoAccountRolesStream(msg.events)
+	}
+	return nil
+}
+
+func (s *contextTableScreen) beginFreshA1SSOAccountRoleRows(registrationID config.CredentialID) {
+	if s.a1sFreshStarted == nil {
+		s.a1sFreshStarted = make(map[config.CredentialID]bool)
+	}
+	if s.a1sFreshStarted[registrationID] {
+		return
+	}
+	s.a1sFreshStarted[registrationID] = true
+	if s.a1sFreshPrior == nil {
+		s.a1sFreshPrior = make(map[string]a1sAccountRoleRow)
+	}
+	for _, row := range s.a1sRows {
+		if row.registrationID == registrationID {
+			s.a1sFreshPrior[row.accountRoleKey()] = row
+		}
+	}
+	s.removeA1SSOAccountRoleRows(registrationID)
+	s.a1sMarks = selection.New[int]()
+	s.rebuildA1SSOAccountRoleRows()
+}
+
+func (s *contextTableScreen) removeA1SSOAccountRoleRows(registrationID config.CredentialID) {
+	rows := s.a1sRows[:0]
+	for _, row := range s.a1sRows {
+		if row.registrationID == registrationID {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	s.a1sRows = rows
+}
+
+func (s *contextTableScreen) finishA1SSOAccountRoleLoad(m *model) {
+	s.a1sPending--
+	if s.a1sPending <= 0 {
+		s.a1sPending = 0
+		s.a1sLoading = false
+		m.spinnerActive = false
+	}
+}
+
+func (s *contextTableScreen) handleA1SSOAccountRoleLoadErr(m *model, err error) {
+	s.finishA1SSOAccountRoleLoad(m)
+	if len(s.a1sRows) == 0 {
+		s.a1sErr = formatAWSError(err)
+	} else {
+		s.a1sErr = ""
+		m.status = "⚠ could not refresh account/role rows; using cached rows"
+	}
 }
 
 func (s *contextTableScreen) openA1SSOAliasPrompt(m *model) tea.Cmd {
@@ -264,6 +332,9 @@ func (s *contextTableScreen) replaceA1SSOAccountRoleRows(m *model, registrationI
 
 func (s *contextTableScreen) mergeA1SSOAccountRoleRows(m *model, registrationID config.CredentialID, items []accountRoleItem, replace bool) {
 	prior := make(map[string]a1sAccountRoleRow)
+	for key, row := range s.a1sFreshPrior {
+		prior[key] = row
+	}
 	if replace {
 		rows := s.a1sRows[:0]
 		for _, row := range s.a1sRows {
@@ -310,7 +381,25 @@ func (s *contextTableScreen) mergeA1SSOAccountRoleRows(m *model, registrationID 
 			s.a1sRows = append(s.a1sRows, row)
 		}
 	}
+	sortA1SSOAccountRoleRows(s.a1sRows)
 	s.rebuildA1SSOAccountRoleRows()
+}
+
+func sortA1SSOAccountRoleRows(rows []a1sAccountRoleRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		left := rows[i]
+		right := rows[j]
+		if cmp := strings.Compare(left.registrationAlias, right.registrationAlias); cmp != 0 {
+			return cmp < 0
+		}
+		if cmp := strings.Compare(firstNonEmpty(left.item.accountName, left.item.accountID), firstNonEmpty(right.item.accountName, right.item.accountID)); cmp != 0 {
+			return cmp < 0
+		}
+		if cmp := strings.Compare(left.item.accountID, right.item.accountID); cmp != 0 {
+			return cmp < 0
+		}
+		return strings.Compare(left.item.roleName, right.item.roleName) < 0
+	})
 }
 
 func (s *contextTableScreen) a1sAccountRoleRowIndex(key string) int {

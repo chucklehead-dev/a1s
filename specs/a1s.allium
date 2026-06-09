@@ -616,8 +616,10 @@ rule SelectSsoRegistrationsForRoleCredentials {
         -- marks one or more SSO registration credentials, then a1s loads
         -- account+role combinations from those registrations and shows them in a
         -- markable table. Cached combinations can render while fresh discovery
-        -- runs; successful refresh replaces cached rows by
-        -- registration/account/role identity instead of appending duplicates.
+        -- runs; fresh account-role batches can appear incrementally before the
+        -- full registration refresh completes. Successful refresh replaces cached
+        -- rows by registration/account/role identity instead of appending
+        -- duplicates. The breadcrumb row shows active/pending discovery progress.
 }
 
 rule CreateMarkedSsoRoleCredentials {
@@ -737,8 +739,10 @@ rule CreateRegionScopes {
         -- first selects one or more credentials, then shows the union of enabled
         -- and default-enabled regions reported by those credentials. Submitting
         -- creates only credential+region pairs that were reported for that
-        -- credential. Multiple created RegionScopes also create a GroupScope
-        -- containing them.
+        -- credential. Region discovery fans out across selected credentials and
+        -- merges each credential result as it arrives while the breadcrumb row
+        -- shows active/pending discovery progress. Multiple created RegionScopes
+        -- also create a GroupScope containing them.
 }
 
 rule CreateGroupScope {

@@ -56,6 +56,20 @@ type ssoAccountRolesLoadedMsg struct {
 	cached            bool
 }
 
+type ssoAccountRolesStreamMsg struct {
+	event  ssoAccountRolesStreamEvent
+	events <-chan ssoAccountRolesStreamEvent
+}
+
+type ssoAccountRolesStreamEvent struct {
+	ssoRegistrationID config.CredentialID
+	fingerprint       string
+	items             []accountRoleItem
+	creds             config.SSOCreds
+	err               error
+	done              bool
+}
+
 type ssoAccountRolesLoadErrMsg struct {
 	ssoRegistrationID config.CredentialID
 	fingerprint       string

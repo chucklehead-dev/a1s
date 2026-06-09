@@ -47,6 +47,7 @@ func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 	s.resFingerprints = nil
 	s.resRegionSources = nil
 	s.resPending = 0
+	s.resTotal = 0
 	s.resRegions = nil
 	s.resRegionMarks = selection.New[string]()
 	s.resLoading = false
@@ -175,6 +176,7 @@ func (s *contextTableScreen) openResourceRegionPicker(m *model, ids []config.Cre
 	s.resLoading = true
 	s.resErr = ""
 	s.resPending = 0
+	s.resTotal = 0
 	s.setResourceRegionRows(nil)
 	cmds := make([]tea.Cmd, 0, len(ids)+1)
 	for _, id := range ids {
@@ -187,6 +189,7 @@ func (s *contextTableScreen) openResourceRegionPicker(m *model, ids []config.Cre
 			s.addResourceRegionItems(id, regionItemsFromCache(cached))
 		}
 		s.resPending++
+		s.resTotal++
 		cmds = append(cmds, loadCredentialRegionsCmd(id, fingerprint, m.contextRuntime.resolver, m.regionListerForCredential, m.scopeStore))
 	}
 	s.tbl.SetCursor(0)
@@ -201,11 +204,7 @@ func (s *contextTableScreen) updateResourceRegionPicker(m *model, msg tea.Msg) t
 		if !s.resourceRegionFingerprintMatches(msg.credentialContextID, msg.fingerprint) {
 			return nil
 		}
-		s.resPending--
-		if s.resPending <= 0 {
-			s.resLoading = false
-			m.spinnerActive = false
-		}
+		s.finishResourceRegionLoad(m)
 		s.resErr = ""
 		s.addResourceRegionItems(msg.credentialContextID, msg.items)
 		return nil
@@ -213,11 +212,7 @@ func (s *contextTableScreen) updateResourceRegionPicker(m *model, msg tea.Msg) t
 		if !s.resourceRegionFingerprintMatches(msg.credentialContextID, msg.fingerprint) {
 			return nil
 		}
-		s.resPending--
-		if s.resPending <= 0 {
-			s.resLoading = false
-			m.spinnerActive = false
-		}
+		s.finishResourceRegionLoad(m)
 		if m.openCredentialChallengePrompt(msg.err, credentialChallengeRetry{
 			kind:         credentialRetryResourceRegions,
 			credentialID: msg.credentialContextID,
@@ -251,6 +246,15 @@ func (s *contextTableScreen) updateResourceRegionPicker(m *model, msg tea.Msg) t
 	var cmd tea.Cmd
 	s.tbl, cmd = s.tbl.Update(msg)
 	return cmd
+}
+
+func (s *contextTableScreen) finishResourceRegionLoad(m *model) {
+	s.resPending--
+	if s.resPending <= 0 {
+		s.resPending = 0
+		s.resLoading = false
+		m.spinnerActive = false
+	}
 }
 
 func (s *contextTableScreen) resourceRegionFingerprintMatches(id config.CredentialID, fingerprint string) bool {

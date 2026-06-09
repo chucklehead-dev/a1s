@@ -793,6 +793,61 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 	}
 }
 
+func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
+	m := commandPaletteTargetModel(t)
+	seedCredentialPassphrase(t, &m)
+	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+	m.cfg.Credentials = append(m.cfg.Credentials, testSSORegistrationCredential("corp-sso", "corp"))
+	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
+		t.Fatalf("refresh context runtime: %v", issues)
+	}
+	_ = m.openContextTable(contextTableCredentials)
+	m.contextTable.tbl.SetCursor(len(m.cfg.Credentials) - 1)
+	if cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"}); cmd == nil {
+		t.Fatal("opening SSO role creation should start streaming account/role rows")
+	}
+	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "fetching SSO roles 0/1") {
+		t.Fatalf("loading status = %q, want initial SSO role progress", got)
+	}
+	fingerprint := ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration)
+
+	_ = m.handleSsoAccountRolesStream(ssoAccountRolesStreamMsg{
+		event: ssoAccountRolesStreamEvent{
+			ssoRegistrationID: "corp-sso",
+			fingerprint:       fingerprint,
+			items: []accountRoleItem{{
+				accountID: "123456789012", accountName: "Production", roleName: "Administrator Access",
+			}},
+		},
+	})
+
+	if got := len(m.contextTable.a1sRows); got != 1 {
+		t.Fatalf("streamed rows = %d, want 1", got)
+	}
+	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "fetching SSO roles 0/1") || !strings.Contains(got, "1 row(s)") {
+		t.Fatalf("loading status after chunk = %q, want pending progress with row count", got)
+	}
+
+	_ = m.handleSsoAccountRolesStream(ssoAccountRolesStreamMsg{
+		event: ssoAccountRolesStreamEvent{
+			ssoRegistrationID: "corp-sso",
+			fingerprint:       fingerprint,
+			creds:             config.SSOCreds{AccessToken: "fresh"},
+			done:              true,
+		},
+	})
+
+	if m.contextTable.a1sLoading || m.spinnerActive {
+		t.Fatal("terminal stream event should clear SSO loading state")
+	}
+	if got := m.contextTable.loadingStatusText(); got != "" {
+		t.Fatalf("loading status after done = %q, want empty", got)
+	}
+	if got := m.creds.SSORegistrations["corp-sso"].AccessToken; got != "fresh" {
+		t.Fatalf("persisted SSO access token = %q, want fresh", got)
+	}
+}
+
 func TestContextTableA1SSOExistingRowsAreNotMarkedOrCreated(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
@@ -1204,6 +1259,56 @@ func TestContextTableResourceSubmitCreatesScopesForMultipleCredentialRegionUnion
 	}
 	if _, ok := m.contextIndex.RegionScopes["sdk-eu-west-1"]; ok {
 		t.Fatal("created sdk-eu-west-1 even though sdk did not report eu-west-1")
+	}
+}
+
+func TestContextTableRegionPickerActivityTracksPendingCredentials(t *testing.T) {
+	m := commandPaletteTargetModel(t)
+	m.cfg.Credentials = append(m.cfg.Credentials, config.Credential{
+		ID:       "ops",
+		Alias:    "ops",
+		Provider: config.CredentialProviderSDKProfile,
+		SDKProfile: &config.SDKProfileCredentialProvider{
+			Profile: "ops",
+		},
+	})
+	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
+		t.Fatalf("refresh context runtime: %v", issues)
+	}
+	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+	_ = m.openContextTable(contextTableResources)
+	if cmd := m.contextTable.openResourceRegionPicker(&m, []config.CredentialID{"sdk", "ops"}); cmd == nil {
+		t.Fatal("selecting multiple credentials should start region discovery")
+	}
+	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "fetching regions 0/2") {
+		t.Fatalf("loading status = %q, want initial region progress", got)
+	}
+
+	_ = m.contextTable.update(&m, credentialRegionsLoadedMsg{
+		credentialContextID: "sdk",
+		fingerprint:         credentialContextFingerprint(m.cfg, "sdk"),
+		items: []regionItem{
+			{name: "us-east-1", optStatus: "ENABLED_BY_DEFAULT"},
+		},
+	})
+
+	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "fetching regions 1/2") || !strings.Contains(got, "1 region(s)") {
+		t.Fatalf("loading status after first result = %q, want partial region progress", got)
+	}
+
+	_ = m.contextTable.update(&m, credentialRegionsLoadedMsg{
+		credentialContextID: "ops",
+		fingerprint:         credentialContextFingerprint(m.cfg, "ops"),
+		items: []regionItem{
+			{name: "us-west-2", optStatus: "ENABLED"},
+		},
+	})
+
+	if m.contextTable.resLoading || m.spinnerActive {
+		t.Fatal("final region result should clear loading state")
+	}
+	if got := m.contextTable.loadingStatusText(); got != "" {
+		t.Fatalf("loading status after done = %q, want empty", got)
 	}
 }
 

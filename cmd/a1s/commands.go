@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 
+	"github.com/chucklehead-dev/a1s/internal/awsclient"
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/fetch"
 	"github.com/chucklehead-dev/a1s/internal/props"
@@ -245,6 +246,74 @@ func loadSsoAccountRolesCmd(id config.CredentialID, fingerprint string, c *ssoCl
 		}
 		return ssoAccountRolesLoadedMsg{ssoRegistrationID: id, fingerprint: fingerprint, items: items, creds: c.credsSnapshot()}
 	}
+}
+
+type streamingAccountLister interface {
+	ListAccountsAndRolesStream(ctx context.Context, token string, emit func([]awsclient.AccountRole) bool) ([]awsclient.AccountRole, error)
+}
+
+func streamSsoAccountRolesCmd(id config.CredentialID, fingerprint string, c *ssoClient, lister accountLister, cache *scopecache.Cache) tea.Cmd {
+	return func() tea.Msg {
+		events := make(chan ssoAccountRolesStreamEvent, 16)
+		go runSsoAccountRolesStream(id, fingerprint, c, lister, cache, events)
+		return waitForSsoAccountRolesStream(events)()
+	}
+}
+
+func waitForSsoAccountRolesStream(events <-chan ssoAccountRolesStreamEvent) tea.Cmd {
+	return func() tea.Msg {
+		event, ok := <-events
+		if !ok {
+			return ssoAccountRolesStreamMsg{events: events, event: ssoAccountRolesStreamEvent{done: true}}
+		}
+		return ssoAccountRolesStreamMsg{events: events, event: event}
+	}
+}
+
+func runSsoAccountRolesStream(id config.CredentialID, fingerprint string, c *ssoClient, lister accountLister, cache *scopecache.Cache, events chan<- ssoAccountRolesStreamEvent) {
+	defer close(events)
+	ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
+	defer cancel()
+	send := func(event ssoAccountRolesStreamEvent) bool {
+		select {
+		case events <- event:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	token, err := c.RetrieveToken(ctx)
+	if err != nil {
+		send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, err: err})
+		return
+	}
+	var roles []awsclient.AccountRole
+	if streamer, ok := lister.(streamingAccountLister); ok {
+		roles, err = streamer.ListAccountsAndRolesStream(ctx, token, func(batch []awsclient.AccountRole) bool {
+			items := accountRoleItems(batch)
+			if len(items) == 0 {
+				return true
+			}
+			return send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, items: items})
+		})
+	} else {
+		roles, err = lister.ListAccountsAndRoles(ctx, token)
+		if err == nil {
+			items := accountRoleItems(roles)
+			if len(items) > 0 {
+				send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, items: items})
+			}
+		}
+	}
+	if err != nil {
+		send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, err: err})
+		return
+	}
+	items := accountRoleItems(roles)
+	if cache != nil {
+		_ = cache.PutAccountRoles(string(id), fingerprint, accountRolesFromItems(items))
+	}
+	send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, creds: c.credsSnapshot(), done: true})
 }
 
 func loadCredentialRegionsCmd(id config.CredentialID, fingerprint string, resolver credentialResolver, listerFor func(credentialResolution) regionLister, cache *scopecache.Cache) tea.Cmd {

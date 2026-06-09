@@ -58,6 +58,9 @@ type contextTableScreen struct {
 	a1sSelectedSso     config.CredentialID
 	a1sFingerprints    map[config.CredentialID]string
 	a1sPending         int
+	a1sTotal           int
+	a1sFreshStarted    map[config.CredentialID]bool
+	a1sFreshPrior      map[string]a1sAccountRoleRow
 	a1sRows            []a1sAccountRoleRow
 	a1sMarks           selection.Model[int]
 	a1sRenameIndex     int
@@ -81,6 +84,7 @@ type contextTableScreen struct {
 	resFingerprints    map[config.CredentialID]string
 	resRegionSources   map[string][]config.CredentialID
 	resPending         int
+	resTotal           int
 	resRegions         []regionItem
 	resRegionMarks     selection.Model[string]
 	resLoading         bool
@@ -120,6 +124,9 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.a1sSelectedSso = ""
 	s.a1sFingerprints = nil
 	s.a1sPending = 0
+	s.a1sTotal = 0
+	s.a1sFreshStarted = nil
+	s.a1sFreshPrior = nil
 	s.a1sRows = nil
 	s.a1sMarks = selection.New[int]()
 	s.a1sRenameIndex = -1
@@ -143,6 +150,7 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.resFingerprints = nil
 	s.resRegionSources = nil
 	s.resPending = 0
+	s.resTotal = 0
 	s.resRegions = nil
 	s.resRegionMarks = selection.New[string]()
 	s.resLoading = false

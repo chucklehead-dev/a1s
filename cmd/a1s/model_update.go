@@ -33,6 +33,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleErrMsg(msg)
 		return m, nil
 
+	case ssoAccountRolesStreamMsg:
+		return m, m.handleSsoAccountRolesStream(msg)
+
 	case resourcesPageMsg:
 		return m, m.handleResourcesPage(msg)
 
@@ -102,6 +105,16 @@ func (m *model) handleSpinnerTick(msg spinner.TickMsg) tea.Cmd {
 
 func (m *model) handleErrMsg(msg errMsg) {
 	m.showErrorModal("Operation failed", msg.err)
+}
+
+func (m *model) handleSsoAccountRolesStream(msg ssoAccountRolesStreamMsg) tea.Cmd {
+	if m.state == screenContextTable && m.contextTable.mode == contextTableModeA1SSSOAccountRoles {
+		return m.contextTable.updateA1SSOAccountRolesStream(m, msg)
+	}
+	if !msg.event.done && msg.event.err == nil {
+		return waitForSsoAccountRolesStream(msg.events)
+	}
+	return nil
 }
 
 func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {

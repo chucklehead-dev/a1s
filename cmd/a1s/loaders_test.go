@@ -41,6 +41,33 @@ func (f *fakeAccountLister) ListAccountsAndRoles(ctx context.Context, token stri
 	return roles, f.err
 }
 
+type fakeStreamingAccountLister struct {
+	gotToken string
+	batches  [][]awsclient.AccountRole
+	err      error
+}
+
+func (f *fakeStreamingAccountLister) ListAccountsAndRoles(ctx context.Context, token string) ([]awsclient.AccountRole, error) {
+	f.gotToken = token
+	roles := make([]awsclient.AccountRole, 0)
+	for _, batch := range f.batches {
+		roles = append(roles, batch...)
+	}
+	return roles, f.err
+}
+
+func (f *fakeStreamingAccountLister) ListAccountsAndRolesStream(ctx context.Context, token string, emit func([]awsclient.AccountRole) bool) ([]awsclient.AccountRole, error) {
+	f.gotToken = token
+	roles := make([]awsclient.AccountRole, 0)
+	for _, batch := range f.batches {
+		roles = append(roles, batch...)
+		if emit != nil && !emit(batch) {
+			return roles, ctx.Err()
+		}
+	}
+	return roles, f.err
+}
+
 type fakeTypeLister struct {
 	items []list.Item
 	err   error
@@ -143,6 +170,41 @@ func TestLoadSsoAccountRolesCmd_Success(t *testing.T) {
 	}
 	if got.creds.AccessToken != "access-tok" || got.creds.RefreshToken != "refresh" {
 		t.Fatalf("loaded creds snapshot = %#v", got.creds)
+	}
+}
+
+func TestStreamSsoAccountRolesCmdEmitsBatchesThenDone(t *testing.T) {
+	c := tokenClient("access-token")
+	lister := &fakeStreamingAccountLister{batches: [][]awsclient.AccountRole{
+		{{AccountID: "123456789012", AccountName: "Production", RoleName: "Admin"}},
+		{{AccountID: "210987654321", AccountName: "Shared", RoleName: "ReadOnly"}},
+	}}
+
+	first, ok := streamSsoAccountRolesCmd("corp-sso", "fp", c, lister, nil)().(ssoAccountRolesStreamMsg)
+	if !ok {
+		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", first)
+	}
+	if first.event.done || first.event.err != nil || len(first.event.items) != 1 || first.event.items[0].accountID != "123456789012" {
+		t.Fatalf("first event = %#v, want first account role batch", first.event)
+	}
+	if lister.gotToken != "access-token" {
+		t.Fatalf("token = %q, want access-token", lister.gotToken)
+	}
+
+	second, ok := waitForSsoAccountRolesStream(first.events)().(ssoAccountRolesStreamMsg)
+	if !ok {
+		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", second)
+	}
+	if second.event.done || second.event.err != nil || len(second.event.items) != 1 || second.event.items[0].accountID != "210987654321" {
+		t.Fatalf("second event = %#v, want second account role batch", second.event)
+	}
+
+	done, ok := waitForSsoAccountRolesStream(second.events)().(ssoAccountRolesStreamMsg)
+	if !ok {
+		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", done)
+	}
+	if !done.event.done || done.event.err != nil {
+		t.Fatalf("done event = %#v, want terminal success", done.event)
 	}
 }
 
