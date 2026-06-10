@@ -10,40 +10,25 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
-type deleteBatchStatus int
+// The delete-batch state machine types live in internal/app/mutate; these
+// aliases keep the package-local names while the cluster migrates.
+type deleteBatchStatus = mutate.DeleteBatchStatus
 
 const (
-	deleteBatchNone deleteBatchStatus = iota
-	deleteBatchConfirming
-	deleteBatchRunning
-	deleteBatchPaused
-	deleteBatchCompleted
-	deleteBatchAborted
+	deleteBatchNone       = mutate.DeleteBatchNone
+	deleteBatchConfirming = mutate.DeleteBatchConfirming
+	deleteBatchRunning    = mutate.DeleteBatchRunning
+	deleteBatchPaused     = mutate.DeleteBatchPaused
+	deleteBatchCompleted  = mutate.DeleteBatchCompleted
+	deleteBatchAborted    = mutate.DeleteBatchAborted
 )
 
 // deleteTarget aliases the mutate cluster's batch-target type.
 type deleteTarget = mutate.DeleteTarget
 
-type deleteFailure struct {
-	Target deleteTarget
-	Reason string
-}
+type deleteFailure = mutate.DeleteFailure
 
-type deleteBatchState struct {
-	ID                         int
-	Targets                    []deleteTarget
-	Status                     deleteBatchStatus
-	IgnoreFurtherErrors        bool
-	ChunkSize                  int
-	Next                       int
-	InFlight                   map[int]deleteTarget
-	Completed                  map[int]struct{}
-	Failures                   []deleteFailure
-	FailedIndex                int
-	LastError                  string
-	CompletedRefreshStarted    bool
-	AbortedWithInflightDeletes bool
-}
+type deleteBatchState = mutate.DeleteBatchState
 
 type deleteBatchStartedMsg = mutate.DeleteBatchStartedMsg
 
@@ -103,9 +88,9 @@ func (m *model) beginDeleteConfirmation(targets []deleteTarget) tea.Cmd {
 		return nil
 	}
 	cfg := m.cfg.DeleteConfig()
-	m.deleteBatchSeq++
-	m.deleteBatch = deleteBatchState{
-		ID:                  m.deleteBatchSeq,
+	m.mutate.DeleteSeq++
+	m.mutate.DeleteBatch = deleteBatchState{
+		ID:                  m.mutate.DeleteSeq,
 		Targets:             targets,
 		Status:              deleteBatchConfirming,
 		IgnoreFurtherErrors: cfg.IgnoreFurtherErrorsDefault,
@@ -122,7 +107,7 @@ func (m *model) beginDeleteConfirmation(targets []deleteTarget) tea.Cmd {
 }
 
 func (m *model) submitDeleteBatch() tea.Cmd {
-	if len(m.deleteBatch.Targets) == 0 || m.deleteBatch.Status != deleteBatchConfirming {
+	if len(m.mutate.DeleteBatch.Targets) == 0 || m.mutate.DeleteBatch.Status != deleteBatchConfirming {
 		return nil
 	}
 	m.closeOverlay()
@@ -130,53 +115,53 @@ func (m *model) submitDeleteBatch() tea.Cmd {
 	if m.state == screenResourceDetail {
 		nav = m.goBack()
 	}
-	m.deleteBatch.Status = deleteBatchRunning
-	if len(m.deleteBatch.Targets) == 1 {
-		m.status = "deleting " + m.deleteBatch.Targets[0].Ref.Identifier + "…"
+	m.mutate.DeleteBatch.Status = deleteBatchRunning
+	if len(m.mutate.DeleteBatch.Targets) == 1 {
+		m.status = "deleting " + m.mutate.DeleteBatch.Targets[0].Ref.Identifier + "…"
 	} else {
-		m.status = fmt.Sprintf("deleting %d resource(s)…", len(m.deleteBatch.Targets))
+		m.status = fmt.Sprintf("deleting %d resource(s)…", len(m.mutate.DeleteBatch.Targets))
 	}
 	m.spinnerActive = true
 	return tea.Batch(nav, m.spinner.Tick, m.launchNextDeleteChunk())
 }
 
 func (m *model) cancelDeleteConfirmation() {
-	if m.deleteBatch.Status == deleteBatchConfirming {
-		m.deleteBatch = deleteBatchState{}
+	if m.mutate.DeleteBatch.Status == deleteBatchConfirming {
+		m.mutate.DeleteBatch = deleteBatchState{}
 	}
 	m.goBack()
 }
 
 func (m *model) launchNextDeleteChunk() tea.Cmd {
-	if m.deleteBatch.Status != deleteBatchRunning {
+	if m.mutate.DeleteBatch.Status != deleteBatchRunning {
 		return nil
 	}
-	if m.deleteBatch.ChunkSize <= 0 {
-		m.deleteBatch.ChunkSize = config.DefaultDeleteParallelChunkSize
+	if m.mutate.DeleteBatch.ChunkSize <= 0 {
+		m.mutate.DeleteBatch.ChunkSize = config.DefaultDeleteParallelChunkSize
 	}
 	var cmds []tea.Cmd
-	for len(m.deleteBatch.InFlight) < m.deleteBatch.ChunkSize && m.deleteBatch.Next < len(m.deleteBatch.Targets) {
-		index := m.deleteBatch.Next
-		m.deleteBatch.Next++
+	for len(m.mutate.DeleteBatch.InFlight) < m.mutate.DeleteBatch.ChunkSize && m.mutate.DeleteBatch.Next < len(m.mutate.DeleteBatch.Targets) {
+		index := m.mutate.DeleteBatch.Next
+		m.mutate.DeleteBatch.Next++
 		cmds = append(cmds, m.launchDeleteTarget(index))
 	}
-	if len(cmds) == 0 && len(m.deleteBatch.InFlight) == 0 && m.deleteBatch.Next >= len(m.deleteBatch.Targets) {
+	if len(cmds) == 0 && len(m.mutate.DeleteBatch.InFlight) == 0 && m.mutate.DeleteBatch.Next >= len(m.mutate.DeleteBatch.Targets) {
 		return m.finishDeleteBatch()
 	}
-	m.spinnerActive = len(m.deleteBatch.InFlight) > 0
+	m.spinnerActive = len(m.mutate.DeleteBatch.InFlight) > 0
 	return tea.Batch(cmds...)
 }
 
 func (m *model) launchDeleteTarget(index int) tea.Cmd {
-	target := m.deleteBatch.Targets[index]
-	m.deleteBatch.InFlight[index] = target
+	target := m.mutate.DeleteBatch.Targets[index]
+	m.mutate.DeleteBatch.InFlight[index] = target
 	mut, err := m.deleteTargetMutator(target)
 	if err != nil {
 		return func() tea.Msg {
-			return deleteBatchStartedMsg{BatchID: m.deleteBatch.ID, Gen: m.gen, Index: index, Target: target, Err: err}
+			return deleteBatchStartedMsg{BatchID: m.mutate.DeleteBatch.ID, Gen: m.gen, Index: index, Target: target, Err: err}
 		}
 	}
-	return deleteBatchStartCmd(mut, m.deleteBatch.ID, m.gen, index, target)
+	return deleteBatchStartCmd(mut, m.mutate.DeleteBatch.ID, m.gen, index, target)
 }
 
 func (m *model) deleteTargetMutator(target deleteTarget) (resourceMutator, error) {
@@ -217,74 +202,74 @@ func (m *model) handleDeleteBatchDone(msg deleteBatchDoneMsg) tea.Cmd {
 }
 
 func (m *model) deleteBatchAccepts(batchID, gen, index int) bool {
-	if m.aws == nil || batchID != m.deleteBatch.ID || gen != m.gen {
+	if m.aws == nil || batchID != m.mutate.DeleteBatch.ID || gen != m.gen {
 		return false
 	}
-	if index < 0 || index >= len(m.deleteBatch.Targets) {
+	if index < 0 || index >= len(m.mutate.DeleteBatch.Targets) {
 		return false
 	}
-	return m.deleteBatch.Status == deleteBatchRunning || m.deleteBatch.Status == deleteBatchPaused
+	return m.mutate.DeleteBatch.Status == deleteBatchRunning || m.mutate.DeleteBatch.Status == deleteBatchPaused
 }
 
 func (m *model) deleteBatchTargetSucceeded(index int) {
-	delete(m.deleteBatch.InFlight, index)
-	m.deleteBatch.Completed[index] = struct{}{}
+	delete(m.mutate.DeleteBatch.InFlight, index)
+	m.mutate.DeleteBatch.Completed[index] = struct{}{}
 }
 
 func (m *model) deleteBatchTargetFailed(index int, target deleteTarget, err error) tea.Cmd {
-	delete(m.deleteBatch.InFlight, index)
+	delete(m.mutate.DeleteBatch.InFlight, index)
 	reason := awserror.Format(err)
-	m.deleteBatch.Failures = append(m.deleteBatch.Failures, deleteFailure{Target: target, Reason: reason})
-	if m.deleteBatch.IgnoreFurtherErrors {
+	m.mutate.DeleteBatch.Failures = append(m.mutate.DeleteBatch.Failures, deleteFailure{Target: target, Reason: reason})
+	if m.mutate.DeleteBatch.IgnoreFurtherErrors {
 		return m.launchNextDeleteChunk()
 	}
-	if m.deleteBatch.Status != deleteBatchPaused {
-		m.deleteBatch.Status = deleteBatchPaused
-		m.deleteBatch.FailedIndex = index
-		m.deleteBatch.LastError = reason
+	if m.mutate.DeleteBatch.Status != deleteBatchPaused {
+		m.mutate.DeleteBatch.Status = deleteBatchPaused
+		m.mutate.DeleteBatch.FailedIndex = index
+		m.mutate.DeleteBatch.LastError = reason
 		m.overlay = overlayDeleteError
-		m.deleteError.open(m.deleteBatch.IgnoreFurtherErrors)
+		m.deleteError.open(m.mutate.DeleteBatch.IgnoreFurtherErrors)
 		m.propagateSize()
 	}
-	m.spinnerActive = len(m.deleteBatch.InFlight) > 0
+	m.spinnerActive = len(m.mutate.DeleteBatch.InFlight) > 0
 	return nil
 }
 
 func (m *model) resolveDeleteBatchFailure(decision deleteFailureDecision, ignoreFurtherErrors bool) tea.Cmd {
-	if m.deleteBatch.Status != deleteBatchPaused {
+	if m.mutate.DeleteBatch.Status != deleteBatchPaused {
 		return nil
 	}
-	m.deleteBatch.IgnoreFurtherErrors = ignoreFurtherErrors
+	m.mutate.DeleteBatch.IgnoreFurtherErrors = ignoreFurtherErrors
 	m.closeOverlay()
 	switch decision {
 	case deleteFailureAbort:
-		m.deleteBatch.Status = deleteBatchAborted
-		m.deleteBatch.AbortedWithInflightDeletes = len(m.deleteBatch.InFlight) > 0
-		m.spinnerActive = len(m.deleteBatch.InFlight) > 0
-		m.status = fmt.Sprintf("delete batch aborted after %d/%d succeeded", len(m.deleteBatch.Completed), len(m.deleteBatch.Targets))
+		m.mutate.DeleteBatch.Status = deleteBatchAborted
+		m.mutate.DeleteBatch.AbortedWithInflightDeletes = len(m.mutate.DeleteBatch.InFlight) > 0
+		m.spinnerActive = len(m.mutate.DeleteBatch.InFlight) > 0
+		m.status = fmt.Sprintf("delete batch aborted after %d/%d succeeded", len(m.mutate.DeleteBatch.Completed), len(m.mutate.DeleteBatch.Targets))
 		return nil
 	case deleteFailureRetry:
-		index := m.deleteBatch.FailedIndex
-		m.deleteBatch.FailedIndex = -1
-		m.deleteBatch.LastError = ""
-		m.deleteBatch.Status = deleteBatchRunning
+		index := m.mutate.DeleteBatch.FailedIndex
+		m.mutate.DeleteBatch.FailedIndex = -1
+		m.mutate.DeleteBatch.LastError = ""
+		m.mutate.DeleteBatch.Status = deleteBatchRunning
 		m.spinnerActive = true
 		return tea.Batch(m.spinner.Tick, m.launchDeleteTarget(index))
 	default:
-		m.deleteBatch.FailedIndex = -1
-		m.deleteBatch.LastError = ""
-		m.deleteBatch.Status = deleteBatchRunning
+		m.mutate.DeleteBatch.FailedIndex = -1
+		m.mutate.DeleteBatch.LastError = ""
+		m.mutate.DeleteBatch.Status = deleteBatchRunning
 		m.spinnerActive = true
 		return tea.Batch(m.spinner.Tick, m.launchNextDeleteChunk())
 	}
 }
 
 func (m *model) finishDeleteBatch() tea.Cmd {
-	m.deleteBatch.Status = deleteBatchCompleted
-	m.deleteBatch.CompletedRefreshStarted = true
+	m.mutate.DeleteBatch.Status = deleteBatchCompleted
+	m.mutate.DeleteBatch.CompletedRefreshStarted = true
 	m.spinnerActive = false
-	total := len(m.deleteBatch.Targets)
-	failed := len(m.deleteBatch.Failures)
+	total := len(m.mutate.DeleteBatch.Targets)
+	failed := len(m.mutate.DeleteBatch.Failures)
 	if failed > 0 {
 		m.status = fmt.Sprintf("deleted %d/%d resource(s); %d failed", total-failed, total, failed)
 	} else {

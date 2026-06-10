@@ -88,7 +88,7 @@ func (m *model) prewarmTypeInfoCmd() tea.Cmd {
 	if m.aws == nil {
 		return nil
 	}
-	if _, ok := m.createSchemaCache[m.schemaKey(m.aws.typeName)]; ok {
+	if _, ok := m.mutate.Session.SchemaCache[m.schemaKey(m.aws.typeName)]; ok {
 		return nil
 	}
 	return loadCreateSchemaCmd(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey())

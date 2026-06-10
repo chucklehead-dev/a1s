@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -199,8 +200,8 @@ func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
 	if m.aws == nil || msg.TypeName != m.aws.typeName {
 		return nil
 	}
-	if m.createSess.active {
-		if msg.ScopeKey != m.createSess.scopeKey {
+	if m.mutate.CreateSess.Active {
+		if msg.ScopeKey != m.mutate.CreateSess.ScopeKey {
 			return nil
 		}
 	} else if msg.ScopeKey != m.browseScopeKey() {
@@ -209,14 +210,14 @@ func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
 	parsed, _ := props.ParseSchemaForCreate(msg.Schema)
 	if msg.Schema != "" || msg.Provisioning != "" {
 		scope := browseScopeFromCacheKey(msg.ScopeKey).WithFallback(m.browseScope())
-		m.createSchemaCache[schemaKeyForScope(scope, msg.TypeName)] = createSchemaEntry{raw: msg.Schema, parsed: parsed, provisioning: msg.Provisioning}
+		m.mutate.Session.SchemaCache[schemaKeyForScope(scope, msg.TypeName)] = mutate.SchemaEntry{Raw: msg.Schema, Parsed: parsed, Provisioning: msg.Provisioning}
 	}
-	if m.createSess.active && m.createSess.pending && m.createSess.typeName == msg.TypeName {
+	if m.mutate.CreateSess.Active && m.mutate.CreateSess.Pending && m.mutate.CreateSess.TypeName == msg.TypeName {
 		if m.blockNonProvisionable(msg.Provisioning, msg.TypeName) {
 			return nil
 		}
-		m.createSess.schema = msg.Schema
-		m.createSess.parsed = parsed
+		m.mutate.CreateSess.Schema = msg.Schema
+		m.mutate.CreateSess.Parsed = parsed
 		return m.startCreateEditor()
 	}
 	return nil
@@ -225,7 +226,7 @@ func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
 func (m *model) handleEditorClosedMsg(msg editorClosedMsg) tea.Cmd {
 	// Route the close to the flow that owns the temp path; unmatched paths are
 	// stale and ignored by the create handler.
-	if m.editSess.active && msg.Path == m.editSess.path {
+	if m.mutate.EditSess.Active && msg.Path == m.mutate.EditSess.Path {
 		return m.handleEditEditorClosed(msg)
 	}
 	return m.handleEditorClosed(msg)

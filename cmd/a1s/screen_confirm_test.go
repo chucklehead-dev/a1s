@@ -5,6 +5,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"os"
 	"reflect"
 	"strings"
@@ -90,16 +91,16 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	if m.overlay != overlayConfirm || m.confirm.kind != confirmDelete {
 		t.Fatalf("overlay = %v kind = %v, want delete confirmation", m.overlay, m.confirm.kind)
 	}
-	if got := m.deleteBatch.Status; got != deleteBatchConfirming {
+	if got := m.mutate.DeleteBatch.Status; got != deleteBatchConfirming {
 		t.Fatalf("delete batch status = %v, want confirming", got)
 	}
-	if got := m.deleteBatch.ChunkSize; got != 2 {
+	if got := m.mutate.DeleteBatch.ChunkSize; got != 2 {
 		t.Fatalf("delete chunk size = %d, want config default 2", got)
 	}
-	if !m.deleteBatch.IgnoreFurtherErrors {
+	if !m.mutate.DeleteBatch.IgnoreFurtherErrors {
 		t.Fatal("delete ignore-further-errors default was not copied from config")
 	}
-	gotIDs := []string{m.deleteBatch.Targets[0].Ref.Identifier, m.deleteBatch.Targets[1].Ref.Identifier}
+	gotIDs := []string{m.mutate.DeleteBatch.Targets[0].Ref.Identifier, m.mutate.DeleteBatch.Targets[1].Ref.Identifier}
 	wantIDs := []string{sampleIDs[0], sampleIDs[2]}
 	if !reflect.DeepEqual(gotIDs, wantIDs) {
 		t.Fatalf("batch target ids = %v, want marked row order %v", gotIDs, wantIDs)
@@ -127,13 +128,13 @@ func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("confirm should launch delete commands")
 	}
-	if got := m.deleteBatch.Status; got != deleteBatchRunning {
+	if got := m.mutate.DeleteBatch.Status; got != deleteBatchRunning {
 		t.Fatalf("delete batch status = %v, want running", got)
 	}
-	if got := len(m.deleteBatch.InFlight); got != 2 {
+	if got := len(m.mutate.DeleteBatch.InFlight); got != 2 {
 		t.Fatalf("in-flight deletes = %d, want configured chunk size 2", got)
 	}
-	if got := m.deleteBatch.Next; got != 2 {
+	if got := m.mutate.DeleteBatch.Next; got != 2 {
 		t.Fatalf("next delete index = %d, want 2", got)
 	}
 }
@@ -146,8 +147,8 @@ func TestDeleteCancel(t *testing.T) {
 		if m.overlay != overlayNone {
 			t.Errorf("overlay = %v, want overlayNone after cancel", m.overlay)
 		}
-		if len(m.deleteBatch.Targets) != 0 {
-			t.Errorf("delete batch survived cancel: %#v", m.deleteBatch)
+		if len(m.mutate.DeleteBatch.Targets) != 0 {
+			t.Errorf("delete batch survived cancel: %#v", m.mutate.DeleteBatch)
 		}
 		if strings.Contains(m.status, "deleting") {
 			t.Errorf("cancel set a deleting status: %q", m.status)
@@ -221,36 +222,36 @@ func TestCreateHotkeyLoadsSchemaWhenUncached(t *testing.T) {
 	if !handled {
 		t.Fatal("'+' not handled on the list")
 	}
-	if !m.createSess.active || !m.createSess.pending {
-		t.Errorf("createSess = %+v, want active+pending (awaiting schema)", m.createSess)
+	if !m.mutate.CreateSess.Active || !m.mutate.CreateSess.Pending {
+		t.Errorf("createSess = %+v, want active+pending (awaiting schema)", m.mutate.CreateSess)
 	}
 	if cmd == nil {
 		t.Error("expected a schema-load command")
 	}
-	if m.createSess.path != "" {
+	if m.mutate.CreateSess.Path != "" {
 		t.Error("no temp file should be written before the schema loads")
 	}
 }
 
 func TestCreateHotkeyOpensEditorWhenSchemaCached(t *testing.T) {
 	m := browsingWithRows(t)
-	m.createSchemaCache[m.schemaKey(m.aws.typeName)] = createSchemaEntry{raw: confirmTestSchema, parsed: confirmTestParsed()}
+	m.mutate.Session.SchemaCache[m.schemaKey(m.aws.typeName)] = mutate.SchemaEntry{Raw: confirmTestSchema, Parsed: confirmTestParsed()}
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Code: '+', Text: "+"})
 	if !handled {
 		t.Fatal("'+' not handled on the list")
 	}
-	if m.createSess.path == "" {
+	if m.mutate.CreateSess.Path == "" {
 		t.Fatal("expected a temp file written for the editor")
 	}
-	defer os.Remove(m.createSess.path)
-	if m.createSess.pending {
+	defer os.Remove(m.mutate.CreateSess.Path)
+	if m.mutate.CreateSess.Pending {
 		t.Error("createSess.pending should be false once the editor launches")
 	}
 	if cmd == nil {
 		t.Error("expected an editor (ExecProcess) command")
 	}
 	// The temp file holds the skeleton (required BucketName present).
-	b, _ := os.ReadFile(m.createSess.path)
+	b, _ := os.ReadFile(m.mutate.CreateSess.Path)
 	if !strings.Contains(string(b), "BucketName") {
 		t.Errorf("skeleton missing required property:\n%s", b)
 	}
@@ -265,7 +266,7 @@ func TestCreateFromGroupOpensTargetSelection(t *testing.T) {
 	if m.overlay != overlayCreateTarget {
 		t.Fatalf("overlay = %v, want overlayCreateTarget", m.overlay)
 	}
-	if m.createSess.active {
+	if m.mutate.CreateSess.Active {
 		t.Fatal("create session should not start before selecting a RegionScope")
 	}
 	if len(m.createTarget.list.Items()) != 2 {
@@ -276,10 +277,10 @@ func TestCreateFromGroupOpensTargetSelection(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v, want closed after target selection", m.overlay)
 	}
-	if !m.createSess.active || !m.createSess.pending {
-		t.Fatalf("createSess = %+v, want active pending", m.createSess)
+	if !m.mutate.CreateSess.Active || !m.mutate.CreateSess.Pending {
+		t.Fatalf("createSess = %+v, want active pending", m.mutate.CreateSess)
 	}
-	if got := m.createSess.scopeKey; got != west.CacheKey() {
+	if got := m.mutate.CreateSess.ScopeKey; got != west.CacheKey() {
 		t.Fatalf("createSess.scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if cmd == nil {
@@ -289,39 +290,39 @@ func TestCreateFromGroupOpensTargetSelection(t *testing.T) {
 
 func TestCreateSchemaLoadedStartsEditor(t *testing.T) {
 	m := browsingWithRows(t)
-	m.createSess = createSession{active: true, pending: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey()}
+	m.mutate.CreateSess = mutate.CreateSession{Active: true, Pending: true, TypeName: m.aws.typeName, ScopeKey: m.browseScopeKey()}
 	next, cmd := m.Update(createSchemaLoadedMsg{ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema})
 	m = next.(model)
-	if m.createSess.path == "" {
+	if m.mutate.CreateSess.Path == "" {
 		t.Fatal("editor temp file not written after schema load")
 	}
-	defer os.Remove(m.createSess.path)
-	if m.createSess.pending {
+	defer os.Remove(m.mutate.CreateSess.Path)
+	if m.mutate.CreateSess.Pending {
 		t.Error("pending should clear once the editor launches")
 	}
 	if cmd == nil {
 		t.Error("expected an editor command after schema load")
 	}
-	if _, ok := m.createSchemaCache[m.schemaKey(m.aws.typeName)]; !ok {
+	if _, ok := m.mutate.Session.SchemaCache[m.schemaKey(m.aws.typeName)]; !ok {
 		t.Error("schema not cached")
 	}
 }
 
 func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 	m, east, west := groupedEditModel(t)
-	m.createSess = createSession{
-		active:      true,
-		pending:     true,
-		typeName:    m.aws.typeName,
-		targetScope: west,
-		scopeKey:    west.CacheKey(),
+	m.mutate.CreateSess = mutate.CreateSession{
+		Active:      true,
+		Pending:     true,
+		TypeName:    m.aws.typeName,
+		TargetScope: west,
+		ScopeKey:    west.CacheKey(),
 	}
 	if cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
 		ScopeKey: east.CacheKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema,
 	}); cmd != nil {
 		t.Fatal("stale schema load from another origin should not launch the editor")
 	}
-	if m.createSess.path != "" {
+	if m.mutate.CreateSess.Path != "" {
 		t.Fatal("stale schema load wrote an editor file")
 	}
 
@@ -331,14 +332,14 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected editor command for selected origin schema")
 	}
-	if m.createSess.path == "" {
+	if m.mutate.CreateSess.Path == "" {
 		t.Fatal("editor temp file not written after selected origin schema load")
 	}
-	defer os.Remove(m.createSess.path)
-	if _, ok := m.createSchemaCache[schemaKeyForScope(west, m.aws.typeName)]; !ok {
+	defer os.Remove(m.mutate.CreateSess.Path)
+	if _, ok := m.mutate.Session.SchemaCache[schemaKeyForScope(west, m.aws.typeName)]; !ok {
 		t.Fatal("schema was not cached under the selected origin")
 	}
-	if _, ok := m.createSchemaCache[schemaKeyForScope(east, m.aws.typeName)]; ok {
+	if _, ok := m.mutate.Session.SchemaCache[schemaKeyForScope(east, m.aws.typeName)]; ok {
 		t.Fatal("schema from stale origin should not be cached")
 	}
 }
@@ -349,9 +350,9 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 	m.providers.mutator = func(*awsSession) resourceMutator { return mut }
 	path := newCreateSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
-	m.createSess.targetScope = west
-	m.createSess.scopeKey = west.CacheKey()
-	m.createSess.desired = `{"BucketName":"b"}`
+	m.mutate.CreateSess.TargetScope = west
+	m.mutate.CreateSess.ScopeKey = west.CacheKey()
+	m.mutate.CreateSess.Desired = `{"BucketName":"b"}`
 
 	cmd := m.submitCreate()
 	if cmd == nil {
@@ -370,8 +371,8 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 	if got := started.ScopeKey; got != west.CacheKey() {
 		t.Fatalf("mutation scopeKey = %q, want %q", got, west.CacheKey())
 	}
-	if mut.gotDesired != m.createSess.desired {
-		t.Fatalf("mutator desired = %q, want %q", mut.gotDesired, m.createSess.desired)
+	if mut.gotDesired != m.mutate.CreateSess.Desired {
+		t.Fatalf("mutator desired = %q, want %q", mut.gotDesired, m.mutate.CreateSess.Desired)
 	}
 }
 
@@ -382,14 +383,14 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 func newCreateSess(m *model, body string) string {
 	path, _ := editbuf.WriteTempFile("create", body)
 	scope := m.browseScope()
-	m.createSess = createSession{
-		active:      true,
-		typeName:    m.aws.typeName,
-		targetScope: scope,
-		scopeKey:    scope.CacheKey(),
-		path:        path,
-		schema:      confirmTestSchema,
-		parsed:      confirmTestParsed(),
+	m.mutate.CreateSess = mutate.CreateSession{
+		Active:      true,
+		TypeName:    m.aws.typeName,
+		TargetScope: scope,
+		ScopeKey:    scope.CacheKey(),
+		Path:        path,
+		Schema:      confirmTestSchema,
+		Parsed:      confirmTestParsed(),
 	}
 	return path
 }
@@ -402,8 +403,8 @@ func TestEditorClosedValidOpensConfirm(t *testing.T) {
 	if m.overlay != overlayConfirm || m.confirm.kind != confirmCreate {
 		t.Fatalf("overlay = %v kind = %v, want confirm/create", m.overlay, m.confirm.kind)
 	}
-	if m.createSess.desired == "" || !strings.Contains(m.createSess.desired, "my-bucket") {
-		t.Errorf("desired = %q, want the validated JSON", m.createSess.desired)
+	if m.mutate.CreateSess.Desired == "" || !strings.Contains(m.mutate.CreateSess.Desired, "my-bucket") {
+		t.Errorf("desired = %q, want the validated JSON", m.mutate.CreateSess.Desired)
 	}
 	if cmd != nil {
 		t.Error("valid close should open the confirm overlay, not reissue a command")
@@ -421,7 +422,7 @@ func TestEditorClosedInvalidReopens(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
-	if m.createSess.lastHash == "" {
+	if m.mutate.CreateSess.LastHash == "" {
 		t.Error("lastHash not recorded for the no-change guard")
 	}
 	b, _ := os.ReadFile(path)
@@ -438,17 +439,17 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	// Seed a session with a schema whose skeleton would fail validation (required
 	// BucketName left as an empty placeholder), then open the editor for real.
-	m.createSess = createSession{
-		active:   true,
-		typeName: m.aws.typeName,
-		scopeKey: m.browseScopeKey(),
-		schema:   confirmTestSchema,
-		parsed:   confirmTestParsed(),
+	m.mutate.CreateSess = mutate.CreateSession{
+		Active:   true,
+		TypeName: m.aws.typeName,
+		ScopeKey: m.browseScopeKey(),
+		Schema:   confirmTestSchema,
+		Parsed:   confirmTestParsed(),
 	}
 	if cmd := m.startCreateEditor(); cmd == nil {
 		t.Fatal("startCreateEditor should return an editor command")
 	}
-	path := m.createSess.path
+	path := m.mutate.CreateSess.Path
 	if path == "" {
 		t.Fatal("no temp file written")
 	}
@@ -457,7 +458,7 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 	if cmd != nil {
 		t.Error("an unedited skeleton must cancel on the FIRST close, not reopen")
 	}
-	if m.createSess.active {
+	if m.mutate.CreateSess.Active {
 		t.Error("createSess should be cleared")
 	}
 	if !strings.Contains(m.status, "cancel") {
@@ -475,7 +476,7 @@ func TestEditorClosedEmptyCancels(t *testing.T) {
 	if cmd != nil {
 		t.Error("empty document should cancel, not reopen")
 	}
-	if m.createSess.active {
+	if m.mutate.CreateSess.Active {
 		t.Error("createSess should be cleared on cancel")
 	}
 	if !strings.Contains(m.status, "cancel") {
@@ -490,12 +491,12 @@ func TestEditorClosedNoChangeCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	body := "BucketName: x\n"
 	path := newCreateSess(&m, body)
-	m.createSess.lastHash = editbuf.BodyHash(body) // simulate a prior errored reopen, unchanged
+	m.mutate.CreateSess.LastHash = editbuf.BodyHash(body) // simulate a prior errored reopen, unchanged
 	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("unchanged document after an error should cancel, not loop")
 	}
-	if m.createSess.active {
+	if m.mutate.CreateSess.Active {
 		t.Error("createSess should be cleared")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -511,7 +512,7 @@ func TestEditorClosedStaleDropped(t *testing.T) {
 	if cmd != nil {
 		t.Error("a stale editor close (wrong path) should be a no-op")
 	}
-	if !m.createSess.active || m.createSess.path != path {
+	if !m.mutate.CreateSess.Active || m.mutate.CreateSess.Path != path {
 		t.Error("a stale close mutated the active session")
 	}
 }
@@ -520,7 +521,7 @@ func TestEditorClosedStaleDropped(t *testing.T) {
 
 func TestCreateConfirmSubmits(t *testing.T) {
 	m := browsingWithRows(t)
-	m.createSess = createSession{active: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey(), desired: `{"BucketName":"b"}`}
+	m.mutate.CreateSess = mutate.CreateSession{Active: true, TypeName: m.aws.typeName, ScopeKey: m.browseScopeKey(), Desired: `{"BucketName":"b"}`}
 	m.overlay = overlayConfirm
 	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
 	cmd := m.confirm.update(&m, hotkey('y'))
@@ -539,7 +540,7 @@ func TestCreateConfirmEditAgain(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
-	m.createSess.desired = `{"BucketName":"b"}`
+	m.mutate.CreateSess.Desired = `{"BucketName":"b"}`
 	m.overlay = overlayConfirm
 	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
 	cmd := m.confirm.update(&m, hotkey('e'))
@@ -549,7 +550,7 @@ func TestCreateConfirmEditAgain(t *testing.T) {
 	if cmd == nil {
 		t.Error("edit-again should reopen the editor")
 	}
-	if m.createSess.path != path {
+	if m.mutate.CreateSess.Path != path {
 		t.Error("edit-again should reuse the same temp file")
 	}
 }
@@ -563,7 +564,7 @@ func TestCreateConfirmCancelRemovesTempFile(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after cancel", m.overlay)
 	}
-	if m.createSess.active {
+	if m.mutate.CreateSess.Active {
 		t.Error("createSess should be cleared on cancel")
 	}
 	if cmd != nil {
@@ -620,7 +621,7 @@ func TestMutationStartedKeepsSessionForRecovery(t *testing.T) {
 	})
 	m = next.(model)
 	// The session + temp file must survive the async wait so a failure can reopen.
-	if !m.createSess.active {
+	if !m.mutate.CreateSess.Active {
 		t.Error("a started create must keep its session alive for async-failure recovery")
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -639,7 +640,7 @@ func TestMutationDoneSuccessClearsCreateSession(t *testing.T) {
 		Identifier: "id", SourcePath: path,
 	})
 	m = next.(model)
-	if m.createSess.active {
+	if m.mutate.CreateSess.Active {
 		t.Error("a successful create should clear the session")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -650,15 +651,15 @@ func TestMutationDoneSuccessClearsCreateSession(t *testing.T) {
 func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 	m, east, west := groupedEditModel(t)
 	path := newCreateSess(&m, "BucketName: b\n")
-	m.createSess.targetScope = west
-	m.createSess.scopeKey = west.CacheKey()
+	m.mutate.CreateSess.TargetScope = west
+	m.mutate.CreateSess.ScopeKey = west.CacheKey()
 
 	next, cmd := m.Update(mutationDoneMsg{
 		Op: mutationCreate, Gen: m.gen, ScopeKey: east.CacheKey(), TypeName: m.aws.typeName,
 		Identifier: "wrong", SourcePath: path,
 	})
 	m = next.(model)
-	if cmd != nil || !m.createSess.active {
+	if cmd != nil || !m.mutate.CreateSess.Active {
 		t.Fatal("stale create completion from another origin should be dropped")
 	}
 
@@ -667,7 +668,7 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 		Identifier: "created", SourcePath: path,
 	})
 	m = next.(model)
-	if m.createSess.active {
+	if m.mutate.CreateSess.Active {
 		t.Fatal("successful create from selected origin should clear the session")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -697,7 +698,7 @@ func TestMutationDoneAsyncCreateFailureReopens(t *testing.T) {
 	if cmd == nil {
 		t.Error("an async create failure should reopen the editor")
 	}
-	if !m.createSess.active {
+	if !m.mutate.CreateSess.Active {
 		t.Error("the create session must stay active for the reopen")
 	}
 	b, _ := os.ReadFile(path)
@@ -800,8 +801,8 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 func TestCreateRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
 	m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
-	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.createSess.active {
-		t.Errorf("rebound create key 'X' did not start the flow (handled=%v active=%v)", handled, m.createSess.active)
+	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.mutate.CreateSess.Active {
+		t.Errorf("rebound create key 'X' did not start the flow (handled=%v active=%v)", handled, m.mutate.CreateSess.Active)
 	}
 
 	m2 := browsingWithRows(t)

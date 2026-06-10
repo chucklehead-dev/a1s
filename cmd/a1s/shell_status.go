@@ -75,8 +75,8 @@ func (m model) loadingStatusText() string {
 		}
 		return fmt.Sprintf("fetching details: %d active", total)
 	}
-	if len(m.deleteBatch.InFlight) > 0 {
-		return fmt.Sprintf("deleting %d resource(s)", len(m.deleteBatch.InFlight))
+	if len(m.mutate.DeleteBatch.InFlight) > 0 {
+		return fmt.Sprintf("deleting %d resource(s)", len(m.mutate.DeleteBatch.InFlight))
 	}
 	if m.saveExport.job.active {
 		return "exporting"

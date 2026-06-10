@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"os"
 	"strings"
 
@@ -115,21 +116,21 @@ func (m *model) openCreateForScope(scope browseScope) tea.Cmd {
 	}
 	// Drop any prior session (and its temp file) before starting a new one.
 	m.clearCreateSession()
-	m.createSess = createSession{
-		active:      true,
-		typeName:    m.aws.typeName,
-		targetScope: scope,
-		scopeKey:    scope.CacheKey(),
+	m.mutate.CreateSess = mutate.CreateSession{
+		Active:      true,
+		TypeName:    m.aws.typeName,
+		TargetScope: scope,
+		ScopeKey:    scope.CacheKey(),
 	}
-	if entry, ok := m.createSchemaCache[schemaKeyForScope(scope, m.aws.typeName)]; ok {
-		if m.blockNonProvisionable(entry.provisioning, m.aws.typeName) {
+	if entry, ok := m.mutate.Session.SchemaCache[schemaKeyForScope(scope, m.aws.typeName)]; ok {
+		if m.blockNonProvisionable(entry.Provisioning, m.aws.typeName) {
 			return nil
 		}
-		m.createSess.schema = entry.raw
-		m.createSess.parsed = entry.parsed
+		m.mutate.CreateSess.Schema = entry.Raw
+		m.mutate.CreateSess.Parsed = entry.Parsed
 		return m.startCreateEditor()
 	}
-	m.createSess.pending = true
+	m.mutate.CreateSess.Pending = true
 	m.status = "loading schema…"
 	m.spinnerActive = true
 	return tea.Batch(m.spinner.Tick, loadCreateSchemaCmd(describer, m.typeStore, m.aws.typeName, scope.CacheKey()))
@@ -140,11 +141,11 @@ func (m *model) openCreateForScope(scope browseScope) tea.Cmd {
 // editor WITHOUT any edit cancels immediately (rather than validating the
 // placeholder skeleton, failing, and reopening with errors).
 func (m *model) startCreateEditor() tea.Cmd {
-	skeleton := props.BuildCreateSkeleton(m.createSess.parsed)
+	skeleton := props.BuildCreateSkeleton(m.mutate.CreateSess.Parsed)
 	return m.startEditorDocument("create", skeleton, m.cancelCreate, func(path, hash string) {
-		m.createSess.path = path
-		m.createSess.lastHash = hash
-		m.createSess.pending = false
+		m.mutate.CreateSess.Path = path
+		m.mutate.CreateSess.LastHash = hash
+		m.mutate.CreateSess.Pending = false
 	})
 }
 
@@ -154,21 +155,21 @@ func (m *model) startCreateEditor() tea.Cmd {
 // document, or an unchanged document after an errored reopen cancels the create.
 func (m *model) handleEditorClosed(msg editorClosedMsg) tea.Cmd {
 	return m.handleEditorWorkflowClosed(msg, editorCloseWorkflow{
-		active:          m.createSess.active,
-		path:            m.createSess.path,
-		lastHash:        m.createSess.lastHash,
+		active:          m.mutate.CreateSess.Active,
+		path:            m.mutate.CreateSess.Path,
+		lastHash:        m.mutate.CreateSess.LastHash,
 		emptyStatus:     "create cancelled",
 		unchangedStatus: "create cancelled (no changes)",
 		cancel:          m.cancelCreate,
 		validate: func(body string) tea.Cmd {
-			desired, verr := props.ValidateCreate(body, m.createSess.schema, m.createSess.parsed)
+			desired, verr := props.ValidateCreate(body, m.mutate.CreateSess.Schema, m.mutate.CreateSess.Parsed)
 			if verr != nil {
 				return m.reopenCreateWithError(verr.Error())
 			}
-			m.createSess.desired = desired
+			m.mutate.CreateSess.Desired = desired
 			m.overlay = overlayConfirm
 			// Summarise the populated properties for the confirmation.
-			m.confirm.openCreate(m.createSess.typeName, props.PropertiesToYAML(desired))
+			m.confirm.openCreate(m.mutate.CreateSess.TypeName, props.PropertiesToYAML(desired))
 			m.propagateSize()
 			return nil
 		},
@@ -178,20 +179,20 @@ func (m *model) handleEditorClosed(msg editorClosedMsg) tea.Cmd {
 // reopenCreateWithError annotates errMsg into the create temp file and reopens
 // $EDITOR, recording the body hash so an unchanged reopen cancels.
 func (m *model) reopenCreateWithError(errMsg string) tea.Cmd {
-	return m.reopenEditorWithError(m.createSess.path, errMsg, m.cancelCreate, func(hash string) {
-		m.createSess.lastHash = hash
+	return m.reopenEditorWithError(m.mutate.CreateSess.Path, errMsg, m.cancelCreate, func(hash string) {
+		m.mutate.CreateSess.LastHash = hash
 	})
 }
 
 // editAgain reopens the create temp file in $EDITOR from the submit confirmation.
 func (m *model) editAgain() tea.Cmd {
-	if m.createSess.path == "" {
+	if m.mutate.CreateSess.Path == "" {
 		return nil
 	}
 	m.overlay = overlayNone
 	m.status = ""
 	m.propagateSize()
-	return editResourceCmd(m.createSess.path)
+	return editResourceCmd(m.mutate.CreateSess.Path)
 }
 
 // cancelCreate aborts the create flow: remove the temp file, clear the session,
@@ -207,8 +208,8 @@ func (m *model) cancelCreate(status string) {
 // clearCreateSession removes the create temp file (if any) and resets the
 // session to its zero value.
 func (m *model) clearCreateSession() {
-	removeIfTemp(m.createSess.path)
-	m.createSess = createSession{}
+	removeIfTemp(m.mutate.CreateSess.Path)
+	m.mutate.CreateSess = mutate.CreateSession{}
 }
 
 // CFN ProvisioningType values that gate the write flows: a NON_PROVISIONABLE type
@@ -256,13 +257,13 @@ func (m *model) openEdit() tea.Cmd {
 		return nil
 	}
 	m.clearEditSession() // drop any prior session (and its temp file) first
-	m.editSess = editSession{
-		active:     true,
-		pending:    true,
-		typeName:   m.aws.typeName,
-		ref:        ref,
-		scopeKey:   ref.Scope.CacheKey(),
-		identifier: ref.Identifier,
+	m.mutate.EditSess = mutate.EditSession{
+		Active:     true,
+		Pending:    true,
+		TypeName:   m.aws.typeName,
+		Ref:        ref,
+		ScopeKey:   ref.Scope.CacheKey(),
+		Identifier: ref.Identifier,
 	}
 	m.status = "loading " + ref.Identifier + "…"
 	m.spinnerActive = true
@@ -275,35 +276,35 @@ func (m *model) openEdit() tea.Cmd {
 // scope/type/identifier, or no longer the pending edit). A load error or an empty
 // current state cancels the edit.
 func (m *model) handleEditReady(msg editReadyMsg) tea.Cmd {
-	if !m.editSess.active || !m.editSess.pending || m.aws == nil ||
-		msg.ScopeKey != m.editSess.scopeKey || msg.TypeName != m.editSess.typeName ||
-		msg.Identifier != m.editSess.identifier {
+	if !m.mutate.EditSess.Active || !m.mutate.EditSess.Pending || m.aws == nil ||
+		msg.ScopeKey != m.mutate.EditSess.ScopeKey || msg.TypeName != m.mutate.EditSess.TypeName ||
+		msg.Identifier != m.mutate.EditSess.Identifier {
 		return nil
 	}
 	if msg.Err != nil {
-		ref := m.editSess.resourceRef(m.browseScope())
+		ref := m.mutate.EditSess.ResourceRef(m.browseScope())
 		m.cancelEdit("")
 		m.showErrorModal("Could not load resource for editing", msg.Err,
 			m.resourceErrorFields("GetResource", msg.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: msg.Identifier})...)
 		return nil
 	}
 	if strings.TrimSpace(msg.Current) == "" {
-		ref := m.editSess.resourceRef(m.browseScope())
+		ref := m.mutate.EditSess.ResourceRef(m.browseScope())
 		m.cancelEdit("")
 		m.showErrorModal("Could not load resource for editing", errors.New("resource has no current state to edit"),
 			m.resourceErrorFields("GetResource", msg.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: msg.Identifier})...)
 		return nil
 	}
 	parsed, _ := props.ParseSchemaForCreate(msg.Schema)
-	m.editSess.schema = msg.Schema
-	m.editSess.parsed = parsed
-	m.editSess.provisioning = msg.Provisioning
-	m.editSess.current = msg.Current
+	m.mutate.EditSess.Schema = msg.Schema
+	m.mutate.EditSess.Parsed = parsed
+	m.mutate.EditSess.Provisioning = msg.Provisioning
+	m.mutate.EditSess.Current = msg.Current
 	// Cache the description for reuse by create/columns/edit (mirrors the
 	// createSchemaLoadedMsg handler; only on a real result, no negative caching).
 	if msg.Schema != "" || msg.Provisioning != "" {
-		ref := m.editSess.resourceRef(m.browseScope())
-		m.createSchemaCache[schemaKeyForScope(ref.Scope, msg.TypeName)] = createSchemaEntry{raw: msg.Schema, parsed: parsed, provisioning: msg.Provisioning}
+		ref := m.mutate.EditSess.ResourceRef(m.browseScope())
+		m.mutate.Session.SchemaCache[schemaKeyForScope(ref.Scope, msg.TypeName)] = mutate.SchemaEntry{Raw: msg.Schema, Parsed: parsed, Provisioning: msg.Provisioning}
 	}
 	return m.startEditEditor()
 }
@@ -313,13 +314,13 @@ func (m *model) handleEditReady(msg editReadyMsg) tea.Cmd {
 // closing the editor WITHOUT any edit cancels immediately (rather than validating
 // to a no-op via the service).
 func (m *model) startEditEditor() tea.Cmd {
-	header := "# edit " + m.editSess.typeName + " — " + m.editSess.identifier + "\n" +
+	header := "# edit " + m.mutate.EditSess.TypeName + " — " + m.mutate.EditSess.Identifier + "\n" +
 		"# save & close to review the diff; clear the file (or make no change) to cancel\n"
-	body := header + props.BuildEditDocument(m.editSess.current, m.editSess.parsed)
+	body := header + props.BuildEditDocument(m.mutate.EditSess.Current, m.mutate.EditSess.Parsed)
 	return m.startEditorDocument("edit", body, m.cancelEdit, func(path, hash string) {
-		m.editSess.path = path
-		m.editSess.lastHash = hash
-		m.editSess.pending = false
+		m.mutate.EditSess.Path = path
+		m.mutate.EditSess.LastHash = hash
+		m.mutate.EditSess.Pending = false
 	})
 }
 
@@ -330,14 +331,14 @@ func (m *model) startEditEditor() tea.Cmd {
 // handleEditorClosed (create).
 func (m *model) handleEditEditorClosed(msg editorClosedMsg) tea.Cmd {
 	return m.handleEditorWorkflowClosed(msg, editorCloseWorkflow{
-		active:          m.editSess.active,
-		path:            m.editSess.path,
-		lastHash:        m.editSess.lastHash,
+		active:          m.mutate.EditSess.Active,
+		path:            m.mutate.EditSess.Path,
+		lastHash:        m.mutate.EditSess.LastHash,
 		emptyStatus:     "edit cancelled",
 		unchangedStatus: "edit cancelled (no changes)",
 		cancel:          m.cancelEdit,
 		validate: func(body string) tea.Cmd {
-			desired, patch, verr := props.ValidateUpdate(body, m.editSess.current, m.editSess.schema, m.editSess.parsed)
+			desired, patch, verr := props.ValidateUpdate(body, m.mutate.EditSess.Current, m.mutate.EditSess.Schema, m.mutate.EditSess.Parsed)
 			if verr != nil {
 				if errors.Is(verr, props.ErrNoChanges) {
 					m.cancelEdit("edit cancelled (no changes)")
@@ -345,12 +346,12 @@ func (m *model) handleEditEditorClosed(msg editorClosedMsg) tea.Cmd {
 				}
 				return m.reopenEditWithError(verr.Error())
 			}
-			m.editSess.desired = desired
-			m.editSess.patch = patch
+			m.mutate.EditSess.Desired = desired
+			m.mutate.EditSess.Patch = patch
 			m.overlay = overlayConfirm
-			m.confirm.openUpdate(m.editSess.typeName, m.editSess.identifier,
-				props.PropertiesToYAML(m.editSess.current), props.PropertiesToYAML(desired),
-				patch, m.editSess.provisioning == provisioningImmutable)
+			m.confirm.openUpdate(m.mutate.EditSess.TypeName, m.mutate.EditSess.Identifier,
+				props.PropertiesToYAML(m.mutate.EditSess.Current), props.PropertiesToYAML(desired),
+				patch, m.mutate.EditSess.Provisioning == provisioningImmutable)
 			m.propagateSize()
 			return nil
 		},
@@ -360,20 +361,20 @@ func (m *model) handleEditEditorClosed(msg editorClosedMsg) tea.Cmd {
 // reopenEditWithError annotates errMsg into the edit temp file and reopens
 // $EDITOR, recording the body hash so an unchanged reopen cancels.
 func (m *model) reopenEditWithError(errMsg string) tea.Cmd {
-	return m.reopenEditorWithError(m.editSess.path, errMsg, m.cancelEdit, func(hash string) {
-		m.editSess.lastHash = hash
+	return m.reopenEditorWithError(m.mutate.EditSess.Path, errMsg, m.cancelEdit, func(hash string) {
+		m.mutate.EditSess.LastHash = hash
 	})
 }
 
 // editAgainUpdate reopens the edit temp file in $EDITOR from the update confirm.
 func (m *model) editAgainUpdate() tea.Cmd {
-	if m.editSess.path == "" {
+	if m.mutate.EditSess.Path == "" {
 		return nil
 	}
 	m.overlay = overlayNone
 	m.status = ""
 	m.propagateSize()
-	return editResourceCmd(m.editSess.path)
+	return editResourceCmd(m.mutate.EditSess.Path)
 }
 
 // cancelEdit aborts the edit flow: remove the temp file, clear the session, close
@@ -388,6 +389,6 @@ func (m *model) cancelEdit(status string) {
 
 // clearEditSession removes the edit temp file (if any) and resets the session.
 func (m *model) clearEditSession() {
-	removeIfTemp(m.editSess.path)
-	m.editSess = editSession{}
+	removeIfTemp(m.mutate.EditSess.Path)
+	m.mutate.EditSess = mutate.EditSession{}
 }

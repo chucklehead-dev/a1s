@@ -52,8 +52,8 @@ func (s *deleteErrorScreen) update(m *model, msg tea.Msg) tea.Cmd {
 
 func (s *deleteErrorScreen) view(m *model) string {
 	target := deleteTarget{}
-	if idx := m.deleteBatch.FailedIndex; idx >= 0 && idx < len(m.deleteBatch.Targets) {
-		target = m.deleteBatch.Targets[idx]
+	if idx := m.mutate.DeleteBatch.FailedIndex; idx >= 0 && idx < len(m.mutate.DeleteBatch.Targets) {
+		target = m.mutate.DeleteBatch.Targets[idx]
 	}
 	check := "[ ]"
 	if s.ignoreFurtherErrors {
@@ -67,7 +67,7 @@ func (s *deleteErrorScreen) view(m *model) string {
 		dimStyle.Render("id:      ") + target.Ref.Identifier,
 		"",
 		dimStyle.Render("reason:"),
-		m.deleteBatch.LastError,
+		m.mutate.DeleteBatch.LastError,
 		"",
 		fmt.Sprintf("%s ignore further errors in this batch", check),
 		"",
