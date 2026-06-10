@@ -1,6 +1,7 @@
 package main
 
 import (
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"log"
 	"time"
 
@@ -241,7 +242,7 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		fetchCfg:          rt.FetchConfig,
 		fetch:             rt.Fetcher,
 		help:              help.New(),
-		keys:              defaultKeyMap().withOverrides(cfg.Keybindings),
+		keys:              appkeys.Default().WithOverrides(cfg.Keybindings),
 		spinner:           sp,
 		styles:            stylesFromPalette(active),
 	}

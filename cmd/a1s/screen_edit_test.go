@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"strings"
 	"testing"
@@ -636,13 +637,13 @@ func TestUpdateMutationStartedNoTokenFromDetailRefreshesInPlace(t *testing.T) {
 // ride TestRebindReachesDispatchAllActions's overlay assertion.)
 func TestEditRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
-	m.keys = defaultKeyMap().withOverrides(map[string][]string{"edit": {"X"}})
+	m.keys = appkeys.Default().WithOverrides(map[string][]string{"edit": {"X"}})
 	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.editSess.active {
 		t.Errorf("rebound edit key 'X' did not start the flow (handled=%v active=%v)", handled, m.editSess.active)
 	}
 
 	m2 := browsingWithRows(t)
-	m2.keys = defaultKeyMap().withOverrides(map[string][]string{"edit": {"X"}})
+	m2.keys = appkeys.Default().WithOverrides(map[string][]string{"edit": {"X"}})
 	if _, handled := m2.handleGlobalKeys(hotkey('e')); handled {
 		t.Error("default 'e' still triggered edit after rebind (dispatch uses a literal, not key.Matches)")
 	}

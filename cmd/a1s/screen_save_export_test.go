@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,7 +159,7 @@ func TestPrefetchHotkeyCanBeRebound(t *testing.T) {
 	next := "more"
 	setup := func() model {
 		m := browsing(t)
-		m.keys = defaultKeyMap().withOverrides(map[string][]string{"prefetch": {"x"}})
+		m.keys = appkeys.Default().WithOverrides(map[string][]string{"prefetch": {"x"}})
 		m = step(m, resourcesPageMsg{
 			stamp:     m.currentStamp(),
 			ids:       []string{"bucket-a"},

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
@@ -307,7 +308,7 @@ func (s *resourceListScreen) helpBindings(m *model) []key.Binding {
 		m.keys.Filter, m.keys.Refresh, m.keys.Columns, m.keys.Actions,
 		m.keys.Prefetch, m.keys.Save,
 		m.keys.Create, m.keys.Edit, m.keys.Delete,
-		resourceYAMLHelpBinding,
+		appkeys.ResourceYAML,
 	}
 	if m.groupListingErrorCount() > 0 {
 		bindings = append(bindings, m.keys.Errors)
@@ -328,14 +329,14 @@ func (s *resourceListScreen) helpLayout(m *model) helpLayout {
 		m.keys.Delete,
 	)
 	if m.groupListingErrorCount() == 0 {
-		header = append(header, resourceYAMLHelpBinding)
+		header = append(header, appkeys.ResourceYAML)
 	}
 	return helpLayout{
 		Header: header,
 		Footer: []key.Binding{
-			resourceScrollHelpBinding, m.keys.Select, m.keys.Back, m.keys.Filter,
-			listFilterHelpBinding,
-			rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding,
+			appkeys.ResourceScroll, m.keys.Select, m.keys.Back, m.keys.Filter,
+			appkeys.ListFilter,
+			appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks,
 		},
 	}
 }

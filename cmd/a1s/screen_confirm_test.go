@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"reflect"
 	"strings"
@@ -796,13 +797,13 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 // can't ride TestRebindReachesDispatchAllActions's overlay assertion.)
 func TestCreateRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
-	m.keys = defaultKeyMap().withOverrides(map[string][]string{"create": {"X"}})
+	m.keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
 	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.createSess.active {
 		t.Errorf("rebound create key 'X' did not start the flow (handled=%v active=%v)", handled, m.createSess.active)
 	}
 
 	m2 := browsingWithRows(t)
-	m2.keys = defaultKeyMap().withOverrides(map[string][]string{"create": {"X"}})
+	m2.keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
 	if _, handled := m2.handleGlobalKeys(hotkey('+')); handled {
 		t.Error("default '+' still triggered create after rebind (dispatch uses a literal, not key.Matches)")
 	}

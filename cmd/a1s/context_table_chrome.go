@@ -4,6 +4,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 )
 
 func (s *contextTableScreen) emptyMessage() string {
@@ -63,9 +64,9 @@ func (s *contextTableScreen) tableModeHelpBindings(m *model) []key.Binding {
 			key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sso-role")),
 			m.keys.Delete,
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
-			rowMarkHelpBinding,
-			rowMarkRangeHelpBinding,
-			rowClearMarksHelpBinding,
+			appkeys.RowMark,
+			appkeys.RowMarkRange,
+			appkeys.RowClearMarks,
 		)
 	case contextTableSSO:
 		out = append(out,
@@ -79,9 +80,9 @@ func (s *contextTableScreen) tableModeHelpBindings(m *model) []key.Binding {
 			key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "group")),
 			m.keys.Delete,
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
-			rowMarkHelpBinding,
-			rowMarkRangeHelpBinding,
-			rowClearMarksHelpBinding,
+			appkeys.RowMark,
+			appkeys.RowMarkRange,
+			appkeys.RowClearMarks,
 		)
 	case contextTableAliases:
 		// Read-only table.
@@ -151,7 +152,7 @@ func contextTableFooter(m *model, selectKey, commandKey, marks bool) []key.Bindi
 		out = append(out, m.keys.Filter)
 	}
 	if marks {
-		out = append(out, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding)
+		out = append(out, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks)
 	}
 	return out
 }

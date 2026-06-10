@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -191,7 +192,7 @@ func (s *resourceTypeScreen) createResourceTypeAlias(m *model, alias, typeName s
 // and cancel. Browser hotkeys are gated to no-ops here, so they're omitted.
 // help is unioned in by helpKeyMap (rendered in shellFooter).
 func (s *resourceTypeScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Up, m.keys.Down, promptCompleteHelpBinding, m.keys.Select, m.keys.Back}
+	return []key.Binding{m.keys.Up, m.keys.Down, appkeys.PromptComplete, m.keys.Select, m.keys.Back}
 }
 
 func (s *resourceTypeScreen) view(m *model) string {

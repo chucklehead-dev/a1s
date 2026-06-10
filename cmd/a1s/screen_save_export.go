@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"strconv"
 	"strings"
@@ -281,7 +282,7 @@ func (s *saveExportScreen) helpBindings(m *model) []key.Binding {
 	if s.job.active {
 		return nil
 	}
-	return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+	return []key.Binding{m.keys.Select, appkeys.FieldSwitch, m.keys.Back}
 }
 
 func pluralize(n int, singular string) string {

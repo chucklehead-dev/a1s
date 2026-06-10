@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -150,7 +151,7 @@ func (m model) helpKeyMap() help.KeyMap {
 	if layout.Footer == nil {
 		return m.keys
 	}
-	return bindingHelp(append(append([]key.Binding{}, layout.Footer...), m.keys.Help))
+	return appkeys.BindingHelp(append(append([]key.Binding{}, layout.Footer...), m.keys.Help))
 }
 
 func (m model) activeHelpLayout() helpLayout {

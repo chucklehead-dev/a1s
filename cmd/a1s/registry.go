@@ -24,11 +24,6 @@ type screenController interface {
 	helpBindings(m *model) []key.Binding
 }
 
-type helpLayout struct {
-	Header []key.Binding
-	Footer []key.Binding
-}
-
 type helpLayoutController interface {
 	helpLayout(m *model) helpLayout
 }

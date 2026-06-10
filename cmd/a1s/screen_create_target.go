@@ -1,6 +1,7 @@
 package main
 
 import (
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -102,5 +103,5 @@ func (s *createTargetScreen) view(m *model) string {
 }
 
 func (s *createTargetScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, m.keys.Back, listFilterHelpBinding}
+	return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, m.keys.Back, appkeys.ListFilter}
 }

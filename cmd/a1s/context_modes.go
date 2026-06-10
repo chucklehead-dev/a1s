@@ -3,6 +3,7 @@ package main
 import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 )
 
 // contextModeEntry registers one modal sub-mode of the context table —
@@ -54,7 +55,7 @@ func init() {
 			update:     (*contextTableScreen).updateSDKPrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.sdkPromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+				return []key.Binding{m.keys.Select, appkeys.FieldSwitch, m.keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.sdk.AnyFocused() },
 		},
@@ -62,7 +63,7 @@ func init() {
 			update:     (*contextTableScreen).updateAssumeRolePrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.assumeRolePromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+				return []key.Binding{m.keys.Select, appkeys.FieldSwitch, m.keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.assumeRole.AnyFocused() },
 		},
@@ -70,7 +71,7 @@ func init() {
 			update:     (*contextTableScreen).updateSSOPrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.ssoPromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+				return []key.Binding{m.keys.Select, appkeys.FieldSwitch, m.keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.sso.AnyFocused() },
 		},
@@ -82,7 +83,7 @@ func init() {
 				s.ssoRoleFlow.tbl.SetColumns(s.a1sAccountRoleColumns())
 			},
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
+				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.keys.Back}
 			},
 			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
 				return helpLayout{
@@ -136,7 +137,7 @@ func init() {
 				s.regionFlow.credentialTbl.SetColumns(s.resCredentialColumns())
 			},
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
+				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.keys.Back}
 			},
 			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
 				return helpLayout{Footer: contextTableFooter(m, true, false, true)}
@@ -150,7 +151,7 @@ func init() {
 				s.regionFlow.regionTbl.SetColumns(s.resRegionColumns())
 			},
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
+				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.keys.Back}
 			},
 			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
 				return helpLayout{Footer: contextTableFooter(m, true, false, true)}
