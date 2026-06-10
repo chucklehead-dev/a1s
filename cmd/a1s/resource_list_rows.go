@@ -1,54 +1,18 @@
 package main
 
 import (
-	"slices"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 
 	"charm.land/bubbles/v2/table"
 
 	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
-const (
-	resourceColumnAccountID = "AccountID"
-	resourceColumnRegion    = "Region"
-)
-
-var resourceMetadataColumns = []string{resourceColumnAccountID, resourceColumnRegion}
-
-func isResourceMetadataColumn(column string) bool {
-	switch column {
-	case resourceColumnAccountID, resourceColumnRegion:
-		return true
-	default:
-		return false
-	}
-}
-
-func withResourceMetadataColumns(cols []string) []string {
-	out := slices.Clone(resourceMetadataColumns)
-	for _, col := range cols {
-		if !slices.Contains(out, col) {
-			out = append(out, col)
-		}
-	}
-	return out
-}
-
-func resourcePropertyColumns(cols []string) []string {
-	out := make([]string, 0, len(cols))
-	for _, col := range cols {
-		if !isResourceMetadataColumn(col) {
-			out = append(out, col)
-		}
-	}
-	return out
-}
-
 func resourceMetadataValue(origin groupOrigin, column string) (string, bool) {
 	switch column {
-	case resourceColumnAccountID:
+	case browse.ColumnAccountID:
 		return origin.AccountID, true
-	case resourceColumnRegion:
+	case browse.ColumnRegion:
 		return origin.Region, true
 	default:
 		return "", false
@@ -112,7 +76,7 @@ func buildResourceRowWithOrigin(id, listRaw string, cols []string, lookup resour
 			raw = detail
 		}
 	}
-	vals := props.ParsePropsKeys(&raw, resourcePropertyColumns(cols))
+	vals := props.ParsePropsKeys(&raw, browse.PropertyColumns(cols))
 	row := make(table.Row, 0, len(cols)+1)
 	row = append(row, id)
 	for _, k := range cols {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"strings"
 	"time"
 
@@ -210,12 +211,8 @@ func (m *model) groupMemberByScope(scope browseScope) *resourceContextRuntime {
 	return nil
 }
 
-type groupOrigin struct {
-	Context   string
-	Identity  string
-	AccountID string
-	Region    string
-}
+// groupOrigin aliases the browse cluster's row-provenance label type.
+type groupOrigin = browse.Origin
 
 func (m *model) groupOriginForScope(scope browseScope) groupOrigin {
 	out := groupOrigin{Context: string(scope.RegionID)}

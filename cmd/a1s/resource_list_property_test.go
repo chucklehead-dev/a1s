@@ -57,7 +57,7 @@ func newResourceListMachine(t *testing.T) *resourceListMachine {
 	mm.resourceList.cols = slices.Clone(resourceListColumns[:2])
 	mm.resourceList.reset()
 	mm.resourceList.loading = false
-	mm.schemaCache[mm.schemaKey(mm.aws.typeName)] = slices.Clone(resourceListColumns)
+	mm.browse.Session.SchemaCols[mm.schemaKey(mm.aws.typeName)] = slices.Clone(resourceListColumns)
 	mm.propagateSize()
 	return &resourceListMachine{m: mm, columns: slices.Clone(resourceListColumns)}
 }

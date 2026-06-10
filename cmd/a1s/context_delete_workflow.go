@@ -107,7 +107,7 @@ func (s *contextTableScreen) finishContextDelete(m *model, kind contextTableKind
 		return m.resourceType.showCommands(m)
 	}
 	if modifiedActiveGroup && m.activeGroupScopeID != "" && m.aws != nil && strings.TrimSpace(m.aws.typeName) != "" {
-		delete(m.listCache, m.listKey(m.aws.typeName))
+		delete(m.browse.Session.ListCache, m.listKey(m.aws.typeName))
 		cmd, _ := m.activateTarget(config.ScopeRef{Kind: config.ScopeKindGroup, ID: string(m.activeGroupScopeID)}, m.aws.typeName, false)
 		return cmd
 	}

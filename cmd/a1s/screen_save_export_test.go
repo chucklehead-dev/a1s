@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"path/filepath"
@@ -326,7 +327,7 @@ func TestSaveExportWritesShownColumnsJSONL(t *testing.T) {
 
 func TestSaveExportWritesGroupedMetadataShownColumnsJSONL(t *testing.T) {
 	m := groupedExportModel(t)
-	m.resourceList.cols = withResourceMetadataColumns([]string{"BucketName"})
+	m.resourceList.cols = browse.WithMetadataColumns([]string{"BucketName"})
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
 	count, err := m.exportShownColumnsJSONL(path)

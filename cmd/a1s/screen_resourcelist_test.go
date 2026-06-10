@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"reflect"
 	"strings"
 	"testing"
@@ -197,7 +198,7 @@ func TestBuildResourceRowWithOriginMissingPropertiesKeepRowShape(t *testing.T) {
 func TestResourceListMetadataColumnsFromSingleRegionScope(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
-	m.resourceList.cols = []string{resourceColumnAccountID, resourceColumnRegion, "Arn"}
+	m.resourceList.cols = []string{browse.ColumnAccountID, browse.ColumnRegion, "Arn"}
 	m.resourceList.reset()
 
 	m = step(m, pageMsg(m,
@@ -215,7 +216,7 @@ func TestBuildResourceRowWithOriginMetadataColumns(t *testing.T) {
 	row := buildResourceRowWithOrigin(
 		"bucket-a",
 		`{"Arn":"arn:a"}`,
-		[]string{resourceColumnAccountID, resourceColumnRegion, "Arn"},
+		[]string{browse.ColumnAccountID, browse.ColumnRegion, "Arn"},
 		nil,
 		groupOrigin{AccountID: "222222222222", Region: "us-west-2"},
 	)

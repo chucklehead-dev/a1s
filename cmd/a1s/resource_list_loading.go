@@ -1,16 +1,16 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/fetch"
-	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
-// restore re-seeds the screen from a session listCacheEntry on a (scope, type)
+// restore re-seeds the screen from a session browse.ListCacheEntry on a (scope, type)
 // cache hit, instead of paging ListResources from scratch. It copies in the raw
 // ids/listProps/nextToken (slices are cloned defensively so later appends here
 // don't mutate the cached entry, and vice-versa) and re-derives every row from
@@ -20,9 +20,9 @@ import (
 // status is re-applied to match what the page handler would have set. Returns
 // ensureDetails so the detail window around the (reset) cursor is re-primed;
 // missing details are re-fetched lazily, the list rows themselves are whole.
-func (s *resourceListScreen) restore(m *model, entry *listCacheEntry) tea.Cmd {
-	s.ids = slices.Clone(entry.ids)
-	s.scopes = slices.Clone(entry.scopes)
+func (s *resourceListScreen) restore(m *model, entry *browse.ListCacheEntry) tea.Cmd {
+	s.ids = slices.Clone(entry.IDs)
+	s.scopes = slices.Clone(entry.Scopes)
 	if len(s.scopes) != len(s.ids) {
 		scope := m.browseScope()
 		s.scopes = make([]browseScope, len(s.ids))
@@ -30,8 +30,8 @@ func (s *resourceListScreen) restore(m *model, entry *listCacheEntry) tea.Cmd {
 			s.scopes[i] = scope
 		}
 	}
-	s.listProps = slices.Clone(entry.listProps)
-	s.nextToken = entry.nextToken
+	s.listProps = slices.Clone(entry.ListProps)
+	s.nextToken = entry.NextToken
 	s.loading = false
 	s.fillAll = false
 	s.columnOffset = 0
@@ -65,14 +65,14 @@ func (s *resourceListScreen) restore(m *model, entry *listCacheEntry) tea.Cmd {
 // so the cached entry always matches what is displayed. Clones the slices so a
 // later append on the screen doesn't retroactively mutate the cached entry.
 func (s *resourceListScreen) cache(m *model) {
-	if m.listCache == nil {
+	if m.browse.Session.ListCache == nil {
 		return
 	}
-	m.listCache[m.listKey(m.aws.typeName)] = &listCacheEntry{
-		ids:       slices.Clone(s.ids),
-		scopes:    slices.Clone(s.scopes),
-		listProps: slices.Clone(s.listProps),
-		nextToken: s.nextToken,
+	m.browse.Session.ListCache[m.listKey(m.aws.typeName)] = &browse.ListCacheEntry{
+		IDs:       slices.Clone(s.ids),
+		Scopes:    slices.Clone(s.scopes),
+		ListProps: slices.Clone(s.listProps),
+		NextToken: s.nextToken,
 	}
 }
 
@@ -209,29 +209,6 @@ func (s *resourceListScreen) representativeRow() (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// prefetchNeeded reports whether a type — represented by a ListResources row raw
-// and the selected columns cols — needs a GetResource detail prefetch to populate
-// the list: true when ListResources returns only the identifier (a single
-// top-level key), OR when a selected column isn't resolvable from the row (its
-// value must come from GetResource). When neither holds, the columns are already
-// in the page, so no background prefetch is needed.
-func prefetchNeeded(raw string, cols []string) bool {
-	propertyCols := resourcePropertyColumns(cols)
-	if len(cols) > 0 && len(propertyCols) == 0 {
-		return false
-	}
-	if len(props.TopLevelKeys(raw)) <= 1 {
-		return true
-	}
-	found := props.ParsePropsKeys(&raw, propertyCols)
-	for _, c := range propertyCols {
-		if _, ok := found[c]; !ok {
-			return true
-		}
-	}
-	return false
 }
 
 // prefetchAhead is the number of rows we try to keep loaded beyond the cursor,

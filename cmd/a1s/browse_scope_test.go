@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"reflect"
 	"strings"
 	"sync"
@@ -191,7 +192,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 		},
 	}
 	m.groupBrowse.pageLoads = 2
-	m.resourceList.cols = withResourceMetadataColumns([]string{"Name"})
+	m.resourceList.cols = browse.WithMetadataColumns([]string{"Name"})
 	m.resourceList.showGroupOrigins = true
 	group := m.browseScope()
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))

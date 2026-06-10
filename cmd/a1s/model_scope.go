@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"log"
 	"slices"
 	"time"
@@ -26,15 +27,15 @@ func (m *model) openColumnPicker() tea.Cmd {
 	m.status = ""
 	current := m.resourceList.cols
 	if m.activeGroupScopeID != "" {
-		current = withResourceMetadataColumns(current)
+		current = browse.WithMetadataColumns(current)
 	}
 	key := m.schemaKey(m.aws.typeName)
-	avail, cached := m.schemaCache[key]
+	avail, cached := m.browse.Session.SchemaCols[key]
 	if !cached {
 		// Show observed keys immediately (may be empty); fetch the schema to refine.
 		avail = m.observedColumns()
 	}
-	avail = withResourceMetadataColumns(avail)
+	avail = browse.WithMetadataColumns(avail)
 	cmd := m.columnPicker.open(avail, current)
 	m.propagateSize()
 	if cached {
@@ -99,7 +100,7 @@ func (m *model) reloadResourceList() tea.Cmd {
 	// Abandon an in-flight CREATE's editor session, but deliberately not an
 	// in-flight edit session; scope/type changes clear both in startResourceList.
 	m.clearCreateSession()
-	delete(m.listCache, m.listKey(m.aws.typeName))
+	delete(m.browse.Session.ListCache, m.listKey(m.aws.typeName))
 	m.gen++
 	m.resetFetch()
 	m.resourceList.scopeFallback = m.browseScope()
@@ -120,8 +121,8 @@ func (m *model) applyColumns(cols []string) tea.Cmd {
 	liveCols := slices.Clone(cols)
 	savedCols := slices.Clone(cols)
 	if m.activeGroupScopeID != "" {
-		liveCols = withResourceMetadataColumns(cols)
-		savedCols = resourcePropertyColumns(cols)
+		liveCols = browse.WithMetadataColumns(cols)
+		savedCols = browse.PropertyColumns(cols)
 	}
 	m.resourceList.cols = liveCols
 	m.resourceList.columnOffset = 0
@@ -142,35 +143,32 @@ func (m *model) schemaKey(typeName string) string {
 }
 
 func schemaKeyForScope(scope browseScope, typeName string) string {
-	return scope.CacheKey() + "/" + typeName
+	return browse.SchemaKeyFor(scope, typeName)
 }
 
 // listKey identifies a (scope, type) pair for the session list-row cache. It
 // includes the scope so a context switch never hits foreign cached rows.
 func (m *model) listKey(typeName string) string {
-	return m.browseScopeKey() + "/" + typeName
+	return browse.ListKeyFor(m.browseScope(), typeName)
 }
 
 // shouldPrefetchDetails reports whether the browser should run its background
 // GetResource detail prefetch for typeName.
 func (m *model) shouldPrefetchDetails(typeName string) bool {
-	if m.prefetchState == nil {
-		return true
-	}
-	return m.prefetchState.Needs(typeName)
+	return m.browse.Session.ShouldPrefetchDetails(typeName)
 }
 
 // classifyPrefetch derives whether the current type needs detail prefetch from a
 // representative ListResources row plus the selected columns.
 func (m *model) classifyPrefetch() {
-	if m.prefetchState == nil || m.aws == nil {
+	if m.browse.Session.Prefetch == nil || m.aws == nil {
 		return
 	}
 	raw, ok := m.resourceList.representativeRow()
 	if !ok {
 		return
 	}
-	_ = m.prefetchState.Set(m.aws.typeName, prefetchNeeded(raw, m.resourceList.cols))
+	_ = m.browse.Session.Prefetch.Set(m.aws.typeName, browse.PrefetchNeeded(raw, m.resourceList.cols))
 }
 
 // observedColumns is the union of top-level property names seen across the
@@ -233,7 +231,7 @@ func (m *model) startResourceList() tea.Cmd {
 	m.resourceList.tbl.ClearMarks()
 	prewarm := m.prewarmTypeInfoCmd()
 
-	if entry, ok := m.listCache[m.listKey(m.aws.typeName)]; ok {
+	if entry, ok := m.browse.Session.ListCache[m.listKey(m.aws.typeName)]; ok {
 		cmd := m.resourceList.restore(m, entry)
 		m.propagateSize()
 		m.spinnerActive = !m.fetch.Idle()
@@ -290,7 +288,7 @@ func (m *model) columnsForActiveScope(typeName string) []string {
 	if m.activeGroupScopeID == "" {
 		return cols
 	}
-	return withResourceMetadataColumns(cols)
+	return browse.WithMetadataColumns(cols)
 }
 
 func (m *model) persistConfig() {

@@ -14,7 +14,6 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/fetch"
-	"github.com/chucklehead-dev/a1s/internal/prefetchstate"
 	"github.com/chucklehead-dev/a1s/internal/props"
 	appruntime "github.com/chucklehead-dev/a1s/internal/runtime"
 	"github.com/chucklehead-dev/a1s/internal/scopecache"
@@ -82,12 +81,10 @@ type model struct {
 	cfg                 config.Config
 	creds               config.Creds
 	typeCache           map[string][]list.Item
-	schemaCache         map[string][]string          // scopeKey/typeName -> available column names
-	listCache           map[string]*listCacheEntry   // scopeKey/typeName -> paged ListResources rows
 	createSchemaCache   map[string]createSchemaEntry // scopeKey/typeName -> raw+parsed schema for create/edit
+	browse              browse.Component             // the browse cluster (internal/app/browse): session caches + deps
 	typeStore           *typecache.Cache             // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache            // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
-	prefetchState       *prefetchstate.Store         // persistent (user cache dir) set of types needing detail prefetch; nil = disabled (tests) ⇒ prefetch all
 	fetchCfg            fetch.Config
 	fetch               *fetch.Fetcher
 	gen                 int       // current browse generation, for stale-result rejection
@@ -200,20 +197,6 @@ func (s editSession) resourceRef(fallback browseScope) resourceRef {
 	return ref.WithScopeFallback(fallback)
 }
 
-// listCacheEntry is the session cache of one (scope, type) pair's paginated
-// ListResources results, so switching resource type via the ':' palette and back
-// doesn't re-page from scratch. It stores ONLY raw list data — the identifiers,
-// the parallel per-row raw ListResources Properties JSON, and the pagination
-// cursor. It deliberately does NOT store rendered table rows: rows are re-derived
-// from the live fetch cache on restore (see resourceListScreen.restore), so a
-// detail that was refreshed/refetched while away is reflected, not frozen.
-type listCacheEntry struct {
-	ids       []string
-	scopes    []browseScope
-	listProps []string // parallel to ids; raw ListResources Properties JSON per row
-	nextToken *string  // nil once pagination is complete
-}
-
 func newModel(st *config.Store, cfg config.Config, creds config.Creds) model {
 	return newModelWithRuntime(appruntime.New(st, cfg, creds, appruntime.CacheOptions{
 		FetchPanicHook: logFetchPanic,
@@ -235,12 +218,9 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		cfg:               cfg,
 		creds:             rt.Creds,
 		typeCache:         make(map[string][]list.Item),
-		schemaCache:       make(map[string][]string),
-		listCache:         make(map[string]*listCacheEntry),
 		createSchemaCache: make(map[string]createSchemaEntry),
 		typeStore:         rt.TypeStore,
 		scopeStore:        rt.ScopeStore,
-		prefetchState:     rt.PrefetchState,
 		fetchCfg:          rt.FetchConfig,
 		fetch:             rt.Fetcher,
 		help:              help.New(),
@@ -256,6 +236,13 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		m.fetch = fetch.New(m.fetchCfg)
 		m.fetch.SetOnPanic(logFetchPanic)
 	}
+	m.browse = browse.New(browse.Options{
+		Fetch:    m.fetch,
+		FetchCfg: m.fetchCfg,
+		Prefetch: rt.PrefetchState,
+		Keys:     m.keys,
+		Styles:   m.styles,
+	})
 	m.contextIndex, m.contextIssues = cfg.ScopeIndex(builtinCommandAliases())
 	if len(m.contextIssues) == 0 {
 		m.contextRuntime = newContextRuntime(m.contextIndex, newContextCredentialResolver(m.contextIndex, m.creds))

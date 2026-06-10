@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strconv"
 
@@ -135,8 +136,8 @@ func (s *columnPickerScreen) update(m *model, msg tea.Msg) tea.Cmd {
 				m.status = "schema unavailable; columns from observed data"
 			}
 		}
-		m.schemaCache[m.schemaKey(sm.TypeName)] = avail
-		return s.setAvailable(withResourceMetadataColumns(avail))
+		m.browse.Session.SchemaCols[m.schemaKey(sm.TypeName)] = avail
+		return s.setAvailable(browse.WithMetadataColumns(avail))
 	}
 
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
@@ -220,9 +221,9 @@ func columnChoiceNote(choice columnChoice) string {
 	switch {
 	case choice.required:
 		return "required resource identifier"
-	case isResourceMetadataColumn(choice.name) && choice.selected:
+	case browse.IsMetadataColumn(choice.name) && choice.selected:
 		return "group default; optional when browsing a single RegionScope"
-	case isResourceMetadataColumn(choice.name):
+	case browse.IsMetadataColumn(choice.name):
 		return "origin metadata column"
 	case choice.selected:
 		return "selected display column"

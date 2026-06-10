@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"reflect"
 	"testing"
 
@@ -123,11 +124,11 @@ func TestApplyColumnsForGroupForcesMetadataButPersistsProperties(t *testing.T) {
 	m.browseRegionScopeID = ""
 	m.activeRegionScope = nil
 	m.activeGroupScopeID = "both"
-	m.resourceList.cols = withResourceMetadataColumns([]string{"Arn"})
+	m.resourceList.cols = browse.WithMetadataColumns([]string{"Arn"})
 
 	_ = m.applyColumns([]string{"Arn"})
 
-	if got := m.resourceList.cols; !reflect.DeepEqual(got, []string{resourceColumnAccountID, resourceColumnRegion, "Arn"}) {
+	if got := m.resourceList.cols; !reflect.DeepEqual(got, []string{browse.ColumnAccountID, browse.ColumnRegion, "Arn"}) {
 		t.Fatalf("live columns = %v, want [AccountID Region Arn]", got)
 	}
 	if got := m.cfg.Columns[m.aws.typeName]; !reflect.DeepEqual(got, []string{"Arn"}) {
@@ -206,7 +207,7 @@ func TestColumnPicker_OpensViaHotkey(t *testing.T) {
 	if m.overlay != overlayColumns {
 		t.Errorf("'c' did not open the column picker, overlay = %v", m.overlay)
 	}
-	if got := availNames(m); !reflect.DeepEqual(got, []string{resourceColumnAccountID, resourceColumnRegion}) {
+	if got := availNames(m); !reflect.DeepEqual(got, []string{browse.ColumnAccountID, browse.ColumnRegion}) {
 		t.Errorf("Available = %v, want origin metadata columns", got)
 	}
 }
@@ -276,7 +277,7 @@ func TestColumnPicker_AppliesMatchingSchema(t *testing.T) {
 		Columns:  []string{"Arn", "State", "InstanceType"},
 	})
 
-	if got := availNames(m); !reflect.DeepEqual(got, []string{resourceColumnAccountID, resourceColumnRegion, "State", "InstanceType"}) {
+	if got := availNames(m); !reflect.DeepEqual(got, []string{browse.ColumnAccountID, browse.ColumnRegion, "State", "InstanceType"}) {
 		t.Errorf("matching schema: Available = %v, want [AccountID Region State InstanceType]", got)
 	}
 }
