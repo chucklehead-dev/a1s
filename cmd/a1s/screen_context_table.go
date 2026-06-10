@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -74,7 +75,7 @@ type contextTableScreen struct {
 
 func newContextTableScreen() contextTableScreen {
 	return contextTableScreen{
-		tbl:         table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
+		tbl:         table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles())),
 		ssoRoleFlow: newContextSSORoleFlow(),
 		regionFlow:  newContextRegionScopeFlow(),
 		forms:       newContextTableForms(),
@@ -82,7 +83,7 @@ func newContextTableScreen() contextTableScreen {
 }
 
 func newAppTableView[K comparable]() tableview.Model[K] {
-	return tableview.New[K](table.New(table.WithFocused(true), table.WithStyles(appTableStyles())))
+	return tableview.New[K](table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles())))
 }
 
 // contextTableReturn remembers the screen to restore when the context table

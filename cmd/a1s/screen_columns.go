@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strconv"
 
 	"charm.land/bubbles/v2/key"
@@ -38,7 +39,7 @@ type columnChoice struct {
 }
 
 func newColumnPickerScreen() columnPickerScreen {
-	styles := appTableStyles()
+	styles := theme.TableStyles()
 	styles.Header = styles.Header.Padding(0)
 	styles.Cell = styles.Cell.Padding(0)
 	return columnPickerScreen{

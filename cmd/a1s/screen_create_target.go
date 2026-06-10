@@ -2,6 +2,7 @@ package main
 
 import (
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -49,7 +50,7 @@ func newCreateTargetScreen() createTargetScreen {
 		Title:           "Create in RegionScope",
 		ShowDescription: true,
 		Filterable:      true,
-		Styles:          compactListStyles(),
+		Styles:          theme.CompactListStyles(),
 	})}
 }
 

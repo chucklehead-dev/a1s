@@ -273,7 +273,7 @@ func exportProgressBar(done, total, width int) string {
 		progress.WithWidth(width),
 		progress.WithoutPercentage(),
 		progress.WithFillCharacters(progress.DefaultFullCharFullBlock, progress.DefaultEmptyCharBlock),
-		progress.WithColors(lipgloss.Color(active.titleScope)),
+		progress.WithColors(lipgloss.Color(active.TitleScope)),
 	)
 	return bar.ViewAs(pct)
 }

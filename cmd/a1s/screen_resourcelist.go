@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
@@ -46,7 +47,7 @@ type resourceListScreen struct {
 }
 
 func newResourceListScreen() resourceListScreen {
-	t := table.New(table.WithFocused(true), table.WithStyles(appTableStyles()))
+	t := table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles()))
 	return resourceListScreen{tbl: tableview.New[resourceRef](t), idIndex: make(map[string]int), refIndex: make(map[resourceRef]int)}
 }
 

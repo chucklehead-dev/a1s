@@ -2,6 +2,7 @@ package main
 
 import (
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
 
@@ -244,7 +245,7 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		help:              help.New(),
 		keys:              appkeys.Default().WithOverrides(cfg.Keybindings),
 		spinner:           sp,
-		styles:            stylesFromPalette(active),
+		styles:            theme.FromPalette(active),
 	}
 	m.help.Styles.ShortKey = hotkeyLabelStyle
 	m.help.Styles.FullKey = hotkeyLabelStyle

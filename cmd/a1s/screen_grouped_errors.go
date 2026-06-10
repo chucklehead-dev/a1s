@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ type groupedErrorsScreen struct {
 }
 
 func newGroupedErrorsScreen() groupedErrorsScreen {
-	return groupedErrorsScreen{tbl: table.New(table.WithFocused(true), table.WithStyles(appTableStyles()))}
+	return groupedErrorsScreen{tbl: table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles()))}
 }
 
 func (s *groupedErrorsScreen) open(m *model) tea.Cmd {
