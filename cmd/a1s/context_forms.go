@@ -133,20 +133,10 @@ func (f *contextTableForms) reset() {
 }
 
 func (s *contextTableScreen) textEntryFocused() bool {
-	switch s.mode {
-	case contextTableModeGroupPrompt:
-		return s.forms.group.AnyFocused()
-	case contextTableModeSDKPrompt:
-		return s.forms.sdk.AnyFocused()
-	case contextTableModeAssumeRolePrompt:
-		return s.forms.assumeRole.AnyFocused()
-	case contextTableModeSSOPrompt:
-		return s.forms.sso.AnyFocused()
-	case contextTableModeRenamePrompt, contextTableModeA1SSOAliasPrompt:
-		return s.forms.rename.AnyFocused()
-	default:
-		return false
+	if e, ok := contextModeRegistry[s.mode]; ok && e.textEntry != nil {
+		return e.textEntry(s)
 	}
+	return false
 }
 
 func (s *contextTableScreen) updateRegionScopePrompt(m *model, msg tea.Msg) tea.Cmd {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -20,63 +21,148 @@ type contextModeEntry struct {
 	// setSize applies mode-specific sizing after the shared table/forms
 	// sizing. nil modes size the shared table's columns (the default arm).
 	setSize func(s *contextTableScreen, w, h int)
+	// helpBindings is the mode's live key help (required for every entry).
+	helpBindings func(s *contextTableScreen, m *model) []key.Binding
+	// helpLayout optionally splits help into header actions and footer
+	// navigation; nil modes derive the layout from helpBindings.
+	helpLayout func(s *contextTableScreen, m *model) helpLayout
+	// textEntry reports whether the mode has a focused text input (global
+	// single-char keys are suppressed while typing); nil means never.
+	textEntry func(s *contextTableScreen) bool
+	// loadingStatus is the mode's right-aligned activity text; nil means none.
+	loadingStatus func(s *contextTableScreen) string
 }
 
-var contextModeRegistry = map[contextTableMode]contextModeEntry{
-	contextTableModeGroupPrompt: {
-		update:     (*contextTableScreen).updateGroupPrompt,
-		promptView: (*contextTableScreen).groupPromptView,
-	},
-	contextTableModeSDKPrompt: {
-		update:     (*contextTableScreen).updateSDKPrompt,
-		promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.sdkPromptSpec()) },
-	},
-	contextTableModeAssumeRolePrompt: {
-		update:     (*contextTableScreen).updateAssumeRolePrompt,
-		promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.assumeRolePromptSpec()) },
-	},
-	contextTableModeSSOPrompt: {
-		update:     (*contextTableScreen).updateSSOPrompt,
-		promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.ssoPromptSpec()) },
-	},
-	contextTableModeA1SSSOAccountRoles: {
-		update:     (*contextTableScreen).updateA1SSSOAccountRoles,
-		promptView: (*contextTableScreen).ssoAccountRolesPromptView,
-		setSize: func(s *contextTableScreen, w, h int) {
-			s.ssoRoleFlow.tbl.SetSize(w, h)
-			s.ssoRoleFlow.tbl.SetColumns(s.a1sAccountRoleColumns())
+// Populated in init() rather than a var literal because mode handlers
+// transitively reach functions that read this map (textEntryFocused,
+// helpBindings) — the same static initialization cycle screenRegistry and
+// builtinCommands document; an assignment statement is exempt from the
+// compiler's cycle analysis.
+var contextModeRegistry map[contextTableMode]contextModeEntry
+
+func init() {
+	contextModeRegistry = map[contextTableMode]contextModeEntry{
+		contextTableModeGroupPrompt: {
+			update:     (*contextTableScreen).updateGroupPrompt,
+			promptView: (*contextTableScreen).groupPromptView,
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Select, m.keys.Back}
+			},
+			textEntry: func(s *contextTableScreen) bool { return s.forms.group.AnyFocused() },
 		},
-	},
-	contextTableModeA1SSOAliasPrompt: {
-		update:     (*contextTableScreen).updateA1SSOAliasPrompt,
-		promptView: (*contextTableScreen).ssoAliasPromptView,
-	},
-	contextTableModeSSORegistrationModal: {
-		update:     (*contextTableScreen).updateSSORegistrationModal,
-		promptView: (*contextTableScreen).ssoRegistrationModalView,
-	},
-	contextTableModeRenamePrompt: {
-		update:     (*contextTableScreen).updateRenamePrompt,
-		promptView: func(s *contextTableScreen, _ *model) string { return s.renamePromptView() },
-	},
-	contextTableModeResourceCredentialSelect: {
-		update:     (*contextTableScreen).updateRegionScopePrompt,
-		promptView: (*contextTableScreen).resourceContextFlowView,
-		setSize: func(s *contextTableScreen, w, h int) {
-			s.regionFlow.credentialTbl.SetSize(w, h)
-			s.regionFlow.credentialTbl.SetColumns(s.resCredentialColumns())
+		contextTableModeSDKPrompt: {
+			update:     (*contextTableScreen).updateSDKPrompt,
+			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.sdkPromptSpec()) },
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+			},
+			textEntry: func(s *contextTableScreen) bool { return s.forms.sdk.AnyFocused() },
 		},
-	},
-	contextTableModeResourceRegionPicker: {
-		update:     (*contextTableScreen).updateRegionScopePrompt,
-		promptView: (*contextTableScreen).resourceContextFlowView,
-		setSize: func(s *contextTableScreen, w, h int) {
-			s.regionFlow.regionTbl.SetSize(w, h)
-			s.regionFlow.regionTbl.SetColumns(s.resRegionColumns())
+		contextTableModeAssumeRolePrompt: {
+			update:     (*contextTableScreen).updateAssumeRolePrompt,
+			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.assumeRolePromptSpec()) },
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+			},
+			textEntry: func(s *contextTableScreen) bool { return s.forms.assumeRole.AnyFocused() },
 		},
-	},
-	contextTableModeDeletePrompt: {
-		update:     (*contextTableScreen).updateDeletePrompt,
-		promptView: func(s *contextTableScreen, _ *model) string { return s.deletePromptView() },
-	},
+		contextTableModeSSOPrompt: {
+			update:     (*contextTableScreen).updateSSOPrompt,
+			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.ssoPromptSpec()) },
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+			},
+			textEntry: func(s *contextTableScreen) bool { return s.forms.sso.AnyFocused() },
+		},
+		contextTableModeA1SSSOAccountRoles: {
+			update:     (*contextTableScreen).updateA1SSSOAccountRoles,
+			promptView: (*contextTableScreen).ssoAccountRolesPromptView,
+			setSize: func(s *contextTableScreen, w, h int) {
+				s.ssoRoleFlow.tbl.SetSize(w, h)
+				s.ssoRoleFlow.tbl.SetColumns(s.a1sAccountRoleColumns())
+			},
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
+			},
+			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
+				return helpLayout{
+					Header: []key.Binding{key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename"))},
+					Footer: contextTableFooter(m, true, false, true),
+				}
+			},
+			loadingStatus: (*contextTableScreen).ssoRolesLoadingStatus,
+		},
+		contextTableModeA1SSOAliasPrompt: {
+			update:     (*contextTableScreen).updateA1SSOAliasPrompt,
+			promptView: (*contextTableScreen).ssoAliasPromptView,
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Select, m.keys.Back}
+			},
+			textEntry: func(s *contextTableScreen) bool { return s.forms.rename.AnyFocused() },
+		},
+		contextTableModeSSORegistrationModal: {
+			update:     (*contextTableScreen).updateSSORegistrationModal,
+			promptView: (*contextTableScreen).ssoRegistrationModalView,
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{
+					key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
+					key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
+					m.keys.Back,
+				}
+			},
+			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
+				return helpLayout{
+					Header: []key.Binding{
+						key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
+						key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
+					},
+					Footer: []key.Binding{m.keys.Back},
+				}
+			},
+		},
+		contextTableModeRenamePrompt: {
+			update:     (*contextTableScreen).updateRenamePrompt,
+			promptView: func(s *contextTableScreen, _ *model) string { return s.renamePromptView() },
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Select, m.keys.Back}
+			},
+			textEntry: func(s *contextTableScreen) bool { return s.forms.rename.AnyFocused() },
+		},
+		contextTableModeResourceCredentialSelect: {
+			update:     (*contextTableScreen).updateRegionScopePrompt,
+			promptView: (*contextTableScreen).resourceContextFlowView,
+			setSize: func(s *contextTableScreen, w, h int) {
+				s.regionFlow.credentialTbl.SetSize(w, h)
+				s.regionFlow.credentialTbl.SetColumns(s.resCredentialColumns())
+			},
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
+			},
+			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
+				return helpLayout{Footer: contextTableFooter(m, true, false, true)}
+			},
+		},
+		contextTableModeResourceRegionPicker: {
+			update:     (*contextTableScreen).updateRegionScopePrompt,
+			promptView: (*contextTableScreen).resourceContextFlowView,
+			setSize: func(s *contextTableScreen, w, h int) {
+				s.regionFlow.regionTbl.SetSize(w, h)
+				s.regionFlow.regionTbl.SetColumns(s.resRegionColumns())
+			},
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
+			},
+			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
+				return helpLayout{Footer: contextTableFooter(m, true, false, true)}
+			},
+			loadingStatus: (*contextTableScreen).regionPickerLoadingStatus,
+		},
+		contextTableModeDeletePrompt: {
+			update:     (*contextTableScreen).updateDeletePrompt,
+			promptView: func(s *contextTableScreen, _ *model) string { return s.deletePromptView() },
+			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
+				return []key.Binding{m.keys.Select, m.keys.Back}
+			},
+		},
+	}
 }

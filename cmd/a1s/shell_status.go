@@ -86,36 +86,40 @@ func (m model) loadingStatusText() string {
 }
 
 func (s contextTableScreen) loadingStatusText() string {
-	switch s.mode {
-	case contextTableModeA1SSSOAccountRoles:
-		if !s.ssoRoleFlow.load.Active() {
-			return ""
-		}
-		status := s.ssoRoleFlow.load.Summary("SSO roles")
-		accountsKnown := s.ssoRoleFlow.accountsKnown
-		accountsDone := s.ssoRoleFlow.accountsDone
-		if accountsDone > accountsKnown {
-			accountsDone = accountsKnown
-		}
-		if accountsKnown > 0 {
-			status += fmt.Sprintf(", accounts %d/%d", accountsDone, accountsKnown)
-		}
-		if len(s.ssoRoleFlow.rows) > 0 {
-			status += fmt.Sprintf(", %d rows", len(s.ssoRoleFlow.rows))
-		}
-		return status
-	case contextTableModeResourceRegionPicker:
-		if !s.regionFlow.load.Active() {
-			return ""
-		}
-		status := s.regionFlow.load.Summary("regions")
-		if len(s.regionFlow.regions) > 0 {
-			status += fmt.Sprintf(", %d regions", len(s.regionFlow.regions))
-		}
-		return status
-	default:
+	if e, ok := contextModeRegistry[s.mode]; ok && e.loadingStatus != nil {
+		return e.loadingStatus(&s)
+	}
+	return ""
+}
+
+func (s *contextTableScreen) ssoRolesLoadingStatus() string {
+	if !s.ssoRoleFlow.load.Active() {
 		return ""
 	}
+	status := s.ssoRoleFlow.load.Summary("SSO roles")
+	accountsKnown := s.ssoRoleFlow.accountsKnown
+	accountsDone := s.ssoRoleFlow.accountsDone
+	if accountsDone > accountsKnown {
+		accountsDone = accountsKnown
+	}
+	if accountsKnown > 0 {
+		status += fmt.Sprintf(", accounts %d/%d", accountsDone, accountsKnown)
+	}
+	if len(s.ssoRoleFlow.rows) > 0 {
+		status += fmt.Sprintf(", %d rows", len(s.ssoRoleFlow.rows))
+	}
+	return status
+}
+
+func (s *contextTableScreen) regionPickerLoadingStatus() string {
+	if !s.regionFlow.load.Active() {
+		return ""
+	}
+	status := s.regionFlow.load.Summary("regions")
+	if len(s.regionFlow.regions) > 0 {
+		status += fmt.Sprintf(", %d regions", len(s.regionFlow.regions))
+	}
+	return status
 }
 
 // shellToast collapses m.status to a single line: AWS SDK error strings (set by

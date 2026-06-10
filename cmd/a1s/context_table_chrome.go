@@ -41,34 +41,15 @@ func (s *contextTableScreen) displayTitle() string {
 }
 
 func (s *contextTableScreen) helpBindings(m *model) []key.Binding {
-	switch s.mode {
-	case contextTableModeAssumeRolePrompt:
-		return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
-	case contextTableModeResourceCredentialSelect:
-		return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
-	case contextTableModeResourceRegionPicker:
-		return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
-	case contextTableModeDeletePrompt:
-		return []key.Binding{m.keys.Select, m.keys.Back}
-	case contextTableModeA1SSSOAccountRoles:
-		return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
-	case contextTableModeA1SSOAliasPrompt:
-		return []key.Binding{m.keys.Select, m.keys.Back}
-	case contextTableModeSSORegistrationModal:
-		return []key.Binding{
-			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
-			key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
-			m.keys.Back,
-		}
-	case contextTableModeRenamePrompt:
-		return []key.Binding{m.keys.Select, m.keys.Back}
-	case contextTableModeSSOPrompt:
-		return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
-	case contextTableModeSDKPrompt:
-		return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
-	case contextTableModeGroupPrompt:
-		return []key.Binding{m.keys.Select, m.keys.Back}
+	if e, ok := contextModeRegistry[s.mode]; ok {
+		return e.helpBindings(s, m)
 	}
+	return s.tableModeHelpBindings(m)
+}
+
+// tableModeHelpBindings is the base table's help: per-kind creation verbs plus
+// movement and marks.
+func (s *contextTableScreen) tableModeHelpBindings(m *model) []key.Binding {
 	out := []key.Binding{m.keys.Up, m.keys.Down}
 	if s.kind == contextTableResources {
 		out = append(out, m.keys.Select)
@@ -109,30 +90,15 @@ func (s *contextTableScreen) helpBindings(m *model) []key.Binding {
 }
 
 func (s *contextTableScreen) helpLayout(m *model) helpLayout {
-	switch s.mode {
-	case contextTableModeResourceCredentialSelect:
-		return helpLayout{Footer: contextTableFooter(m, true, false, true)}
-	case contextTableModeResourceRegionPicker:
-		return helpLayout{Footer: contextTableFooter(m, true, false, true)}
-	case contextTableModeA1SSSOAccountRoles:
-		return helpLayout{
-			Header: []key.Binding{key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename"))},
-			Footer: contextTableFooter(m, true, false, true),
-		}
-	case contextTableModeSSORegistrationModal:
-		return helpLayout{
-			Header: []key.Binding{
-				key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
-				key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
-			},
-			Footer: []key.Binding{m.keys.Back},
-		}
-	case contextTableModeTable:
+	e, ok := contextModeRegistry[s.mode]
+	if !ok {
 		return s.tableHelpLayout(m)
-	default:
-		b := s.helpBindings(m)
-		return helpLayout{Header: headerHelpBindings(b), Footer: b}
 	}
+	if e.helpLayout != nil {
+		return e.helpLayout(s, m)
+	}
+	b := s.helpBindings(m)
+	return helpLayout{Header: headerHelpBindings(b), Footer: b}
 }
 
 func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
