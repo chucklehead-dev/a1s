@@ -99,7 +99,7 @@ func (m *model) prewarmTypeInfoCmd() tea.Cmd {
 func (m *model) reloadResourceList() tea.Cmd {
 	// Abandon an in-flight CREATE's editor session, but deliberately not an
 	// in-flight edit session; scope/type changes clear both in startResourceList.
-	m.clearCreateSession()
+	m.mutate.ClearCreateSession()
 	delete(m.browse.Session.ListCache, m.listKey(m.aws.typeName))
 	m.gen++
 	m.resetFetch()
@@ -216,8 +216,8 @@ func (m *model) resetFetch() {
 
 // startResourceList resets and enters the resource table for the current scope.
 func (m *model) startResourceList() tea.Cmd {
-	m.clearCreateSession()
-	m.clearEditSession()
+	m.mutate.ClearCreateSession()
+	m.mutate.ClearEditSession()
 	m.overlay = overlayNone
 	m.state = screenResourceList
 	m.status = ""

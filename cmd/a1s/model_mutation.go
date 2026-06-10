@@ -23,7 +23,7 @@ func (m *model) handleMutationStarted(msg mutationStartedMsg) tea.Cmd {
 		if msg.Op == mutationUpdate {
 			ref := resourceRef{Scope: browseScopeFromCacheKey(msg.ScopeKey), Identifier: msg.Identifier}
 			if m.mutate.EditSess.Path == msg.SourcePath {
-				m.clearEditSession()
+				m.mutate.ClearEditSession()
 			} else {
 				removeIfTemp(msg.SourcePath)
 			}
@@ -65,10 +65,10 @@ func (m *model) handleMutationStartErr(msg mutationStartErrMsg) tea.Cmd {
 	// document. (Deletes never reach here: they run through the delete-batch
 	// machinery and fail via deleteBatchDoneMsg.)
 	if msg.Op == mutationCreate && m.mutate.CreateSess.Active && m.mutate.CreateSess.Path == msg.SourcePath && msg.SourcePath != "" {
-		return m.reopenCreateWithError("submit rejected: " + awserror.Format(msg.Err))
+		return m.mutate.ReopenCreateWithError(m, "submit rejected: "+awserror.Format(msg.Err))
 	}
 	if msg.Op == mutationUpdate && m.mutate.EditSess.Active && m.mutate.EditSess.Path == msg.SourcePath && msg.SourcePath != "" {
-		return m.reopenEditWithError("submit rejected: " + awserror.Format(msg.Err))
+		return m.mutate.ReopenEditWithError(m, "submit rejected: "+awserror.Format(msg.Err))
 	}
 	removeIfTemp(msg.SourcePath)
 	m.showErrorModal(mutationErrorTitle(msg.Op, ""), msg.Err, m.resourceErrorFields(mutationErrorOperation(msg.Op), msg.TypeName, browseScopeFromCacheKey(msg.ScopeKey))...)
@@ -85,10 +85,10 @@ func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
 		// Async failure. For a create/update whose session is still current, reopen
 		// the editor with the error annotated so the user can fix and resubmit.
 		if msg.Op == mutationCreate && m.mutate.CreateSess.Active && m.mutate.CreateSess.Path == msg.SourcePath && msg.SourcePath != "" {
-			return m.reopenCreateWithError(awserror.Format(msg.Err))
+			return m.mutate.ReopenCreateWithError(m, awserror.Format(msg.Err))
 		}
 		if msg.Op == mutationUpdate && m.mutate.EditSess.Active && m.mutate.EditSess.Path == msg.SourcePath && msg.SourcePath != "" {
-			return m.reopenEditWithError(awserror.Format(msg.Err))
+			return m.mutate.ReopenEditWithError(m, awserror.Format(msg.Err))
 		}
 		removeIfTemp(msg.SourcePath)
 		m.showErrorModal(mutationErrorTitle(msg.Op, msg.Identifier), msg.Err, m.resourceErrorFields(mutationErrorOperation(msg.Op), msg.TypeName, browseScopeFromCacheKey(msg.ScopeKey), errorModalField{Label: "identifier", Value: msg.Identifier})...)
@@ -98,13 +98,13 @@ func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
 	switch msg.Op {
 	case mutationCreate:
 		if m.mutate.CreateSess.Path == msg.SourcePath {
-			m.clearCreateSession()
+			m.mutate.ClearCreateSession()
 		} else {
 			removeIfTemp(msg.SourcePath)
 		}
 	case mutationUpdate:
 		if m.mutate.EditSess.Path == msg.SourcePath {
-			m.clearEditSession()
+			m.mutate.ClearEditSession()
 		} else {
 			removeIfTemp(msg.SourcePath)
 		}
@@ -125,14 +125,14 @@ func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
 // rejection reopens the editor; success clears them).
 func (m *model) submitCreate() tea.Cmd {
 	if m.mutate.CreateSess.Desired == "" {
-		m.cancelCreate("create cancelled")
+		m.mutate.CancelCreate(m, "create cancelled")
 		return nil
 	}
 	typ, desired := m.mutate.CreateSess.TypeName, m.mutate.CreateSess.Desired
 	scope := m.mutate.CreateSess.Scope(m.browseScope())
 	mut, err := m.mutatorForScope(scope)
 	if err != nil {
-		m.cancelCreate("")
+		m.mutate.CancelCreate(m, "")
 		m.showErrorModal("Could not create resource", err,
 			m.resourceErrorFields("CreateResource", typ, scope)...)
 		return nil
@@ -149,14 +149,14 @@ func (m *model) submitCreate() tea.Cmd {
 // rejection reopens the editor; success clears them).
 func (m *model) submitUpdate() tea.Cmd {
 	if m.mutate.EditSess.Patch == "" {
-		m.cancelEdit("edit cancelled")
+		m.mutate.CancelEdit(m, "edit cancelled")
 		return nil
 	}
 	typ, id, patch := m.mutate.EditSess.TypeName, m.mutate.EditSess.Identifier, m.mutate.EditSess.Patch
 	ref := m.mutate.EditSess.ResourceRef(m.browseScope())
 	mut, err := m.mutatorForScope(ref.Scope)
 	if err != nil {
-		m.cancelEdit("")
+		m.mutate.CancelEdit(m, "")
 		m.showErrorModal("Could not update resource", err,
 			m.resourceErrorFields("UpdateResource", typ, ref.Scope, errorModalField{Label: "identifier", Value: id})...)
 		return nil

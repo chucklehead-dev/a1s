@@ -63,6 +63,9 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 		return &fakeSchemaDescriber{schema: editTestSchema, provisioning: "FULLY_MUTABLE"}
 	}
 	m.activeGroupScopeID = config.GroupScopeID("both")
+	// Production group activation clears the region scope (prepareTargetRuntime);
+	// mirror that invariant so browseScope() resolves to the group.
+	m.browseRegionScopeID = ""
 	m.activeGroupMembers = []*resourceContextRuntime{
 		{
 			context: config.RegionScope{ID: "east", Alias: "east-prod", Region: "us-east-1"},
@@ -140,7 +143,7 @@ func TestEditHotkeyWorksFromDetail(t *testing.T) {
 
 func TestEditFromGroupedListUsesSelectedRowOrigin(t *testing.T) {
 	m, _, west := groupedEditModel(t)
-	cmd := m.openEdit()
+	cmd := m.mutate.OpenEdit(&m)
 	if cmd == nil {
 		t.Fatal("expected an edit-load command")
 	}
@@ -159,7 +162,7 @@ func TestEditNoOpWhenEmpty(t *testing.T) {
 	m := browsing(t)
 	m.browse.List.Reset()
 	m = step(m, browse.PageMsg{Stamp: m.currentStamp()})
-	cmd := m.openEdit()
+	cmd := m.mutate.OpenEdit(&m)
 	if m.mutate.EditSess.Active {
 		t.Error("openEdit should be a no-op on an empty list")
 	}
@@ -171,7 +174,7 @@ func TestEditNoOpWhenEmpty(t *testing.T) {
 func TestEditReadyLaunchesEditor(t *testing.T) {
 	m := browsingWithRows(t)
 	m.mutate.EditSess = mutate.EditSession{Active: true, Pending: true, TypeName: m.aws.typeName, ScopeKey: m.browseScopeKey(), Identifier: "my-id"}
-	cmd := m.handleEditReady(editReadyMsg{
+	cmd := m.mutate.HandleEditReady(&m, editReadyMsg{
 		ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Identifier: "my-id",
 		Current: editTestCurrent, Schema: editTestSchema, Provisioning: "IMMUTABLE",
 	})
@@ -202,7 +205,7 @@ func TestEditReadyLaunchesEditor(t *testing.T) {
 func TestEditReadyErrorCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	m.mutate.EditSess = mutate.EditSession{Active: true, Pending: true, TypeName: m.aws.typeName, ScopeKey: m.browseScopeKey(), Identifier: "my-id"}
-	cmd := m.handleEditReady(editReadyMsg{
+	cmd := m.mutate.HandleEditReady(&m, editReadyMsg{
 		ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Identifier: "my-id",
 		Err: errors.New("AccessDenied"),
 	})
@@ -225,7 +228,7 @@ func TestEditReadyStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	m.mutate.EditSess = mutate.EditSession{Active: true, Pending: true, TypeName: m.aws.typeName, ScopeKey: m.browseScopeKey(), Identifier: "my-id"}
 	// A result for a different identifier than the live session is dropped.
-	cmd := m.handleEditReady(editReadyMsg{
+	cmd := m.mutate.HandleEditReady(&m, editReadyMsg{
 		ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Identifier: "other-id",
 		Current: editTestCurrent, Schema: editTestSchema,
 	})
@@ -241,7 +244,7 @@ func TestEditEditorClosedValidOpensConfirm(t *testing.T) {
 	path := newEditSess(&m, "BucketName: b\nVersioningStatus: Enabled\nArn: arn:x\n")
 	defer os.Remove(path)
 	m.mutate.EditSess.LastHash = "baseline-differs" // simulate an edit was made
-	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmUpdate {
 		t.Fatalf("overlay = %v kind = %v, want confirm/update", m.overlay, m.mutate.Confirm.Kind)
 	}
@@ -258,7 +261,7 @@ func TestEditEditorClosedReadOnlyChangeReopens(t *testing.T) {
 	path := newEditSess(&m, "BucketName: b\nVersioningStatus: Suspended\nArn: arn:TAMPERED\n")
 	defer os.Remove(path)
 	m.mutate.EditSess.LastHash = "baseline-differs"
-	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if cmd == nil {
 		t.Error("changing a read-only property should reopen the editor")
 	}
@@ -276,7 +279,7 @@ func TestEditEditorClosedNoChangeCancels(t *testing.T) {
 	body := "BucketName: b\nVersioningStatus: Suspended\nArn: arn:x\n"
 	path := newEditSess(&m, body)
 	m.mutate.EditSess.LastHash = editbuf.BodyHash(body) // closed unchanged since presented
-	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("an unchanged edit should cancel, not reopen")
 	}
@@ -297,7 +300,7 @@ func TestEditEditorClosedNoOpEditCancels(t *testing.T) {
 	// but semantically identical to current → ValidateUpdate returns ErrNoChanges.
 	path := newEditSess(&m, "VersioningStatus: Suspended\nBucketName: b\nArn: arn:x\n")
 	m.mutate.EditSess.LastHash = "different-bytes"
-	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("a semantically no-op edit should cancel, not submit")
 	}
@@ -313,7 +316,7 @@ func TestEditEditorClosedStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newEditSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
-	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: "/some/other/path"})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: "/some/other/path"})
 	if cmd != nil {
 		t.Error("a stale editor close (wrong path) should be a no-op")
 	}
@@ -658,7 +661,7 @@ func TestCreateBlockedNonProvisionableCached(t *testing.T) {
 	m.mutate.Session.SchemaCache[m.schemaKey(m.aws.typeName)] = mutate.SchemaEntry{
 		Raw: editTestSchema, Parsed: editTestParsed(), Provisioning: "NON_PROVISIONABLE",
 	}
-	cmd := m.openCreate()
+	cmd := m.mutate.OpenCreate(&m)
 	if cmd != nil {
 		t.Error("create on a NON_PROVISIONABLE type must not open the editor")
 	}

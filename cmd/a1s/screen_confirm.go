@@ -37,18 +37,18 @@ func (a confirmAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 	case "e":
 		switch s.Kind {
 		case mutate.ConfirmCreate:
-			return m.editAgain()
+			return m.mutate.EditAgain(m)
 		case mutate.ConfirmUpdate:
-			return m.editAgainUpdate()
+			return m.mutate.EditAgainUpdate(m)
 		}
 		return nil
 	case "n", "esc":
 		switch s.Kind {
 		case mutate.ConfirmCreate:
-			m.cancelCreate("create cancelled")
+			m.mutate.CancelCreate(m, "create cancelled")
 			return nil
 		case mutate.ConfirmUpdate:
-			m.cancelEdit("edit cancelled")
+			m.mutate.CancelEdit(m, "edit cancelled")
 			return nil
 		case mutate.ConfirmDelete:
 			m.cancelDeleteConfirmation()
@@ -65,4 +65,18 @@ func (a confirmAdapter) setSize(w, h int) { a.m.mutate.Confirm.SetSize(w, h) }
 
 func (a confirmAdapter) helpBindings(m *model) []key.Binding {
 	return m.mutate.Confirm.HelpBindings(m)
+}
+
+// createTargetAdapter binds mutate.CreateTargetScreen onto screenController.
+type createTargetAdapter struct{ m *model }
+
+var _ screenController = createTargetAdapter{}
+
+func (a createTargetAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	return m.mutate.UpdateCreateTarget(m, msg)
+}
+func (a createTargetAdapter) view(m *model) string { return m.mutate.CreateTarget.View(m) }
+func (a createTargetAdapter) setSize(w, h int)     { a.m.mutate.CreateTarget.SetSize(w, h) }
+func (a createTargetAdapter) helpBindings(m *model) []key.Binding {
+	return m.mutate.CreateTarget.HelpBindings(m)
 }

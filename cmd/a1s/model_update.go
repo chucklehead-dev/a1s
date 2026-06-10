@@ -2,7 +2,6 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
-	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -52,13 +51,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleResourceFilterDebounced(msg)
 
 	case createSchemaLoadedMsg:
-		return m, m.handleCreateSchemaLoaded(msg)
+		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
 
 	case editReadyMsg:
-		return m, m.handleEditReady(msg)
+		return m, m.mutate.HandleEditReady(&m, msg)
 
 	case editorClosedMsg:
-		return m, m.handleEditorClosedMsg(msg)
+		return m, m.mutate.HandleEditorClosed(&m, msg)
 
 	case mutationStartedMsg:
 		return m, m.handleMutationStarted(msg)
@@ -194,44 +193,6 @@ func (m *model) handleResourceDetailReady(msg browse.DetailReadyMsg) tea.Cmd {
 	return wait
 }
 
-func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
-	// The type description is a pure function of (scope, type); guard on both
-	// (no gen). Cache it, then launch create if this load was awaited by create.
-	if m.aws == nil || msg.TypeName != m.aws.typeName {
-		return nil
-	}
-	if m.mutate.CreateSess.Active {
-		if msg.ScopeKey != m.mutate.CreateSess.ScopeKey {
-			return nil
-		}
-	} else if msg.ScopeKey != m.browseScopeKey() {
-		return nil
-	}
-	parsed, _ := props.ParseSchemaForCreate(msg.Schema)
-	if msg.Schema != "" || msg.Provisioning != "" {
-		scope := browseScopeFromCacheKey(msg.ScopeKey).WithFallback(m.browseScope())
-		m.mutate.Session.SchemaCache[schemaKeyForScope(scope, msg.TypeName)] = mutate.SchemaEntry{Raw: msg.Schema, Parsed: parsed, Provisioning: msg.Provisioning}
-	}
-	if m.mutate.CreateSess.Active && m.mutate.CreateSess.Pending && m.mutate.CreateSess.TypeName == msg.TypeName {
-		if m.blockNonProvisionable(msg.Provisioning, msg.TypeName) {
-			return nil
-		}
-		m.mutate.CreateSess.Schema = msg.Schema
-		m.mutate.CreateSess.Parsed = parsed
-		return m.startCreateEditor()
-	}
-	return nil
-}
-
-func (m *model) handleEditorClosedMsg(msg editorClosedMsg) tea.Cmd {
-	// Route the close to the flow that owns the temp path; unmatched paths are
-	// stale and ignored by the create handler.
-	if m.mutate.EditSess.Active && msg.Path == m.mutate.EditSess.Path {
-		return m.handleEditEditorClosed(msg)
-	}
-	return m.handleEditorClosed(msg)
-}
-
 func (m *model) handleResumeSession() tea.Cmd {
 	if cmd, ok := m.resumeActiveScope(); ok {
 		return cmd
@@ -301,12 +262,12 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		case key.Matches(msg, m.browse.Session.Keys.Create):
 			// Create is list-only: it seeds a new resource of the current type.
 			if m.state == screenResourceList {
-				return m.openCreate(), true
+				return m.mutate.OpenCreate(m), true
 			}
 		case key.Matches(msg, m.browse.Session.Keys.Edit):
 			// Edit works from the list (selected row) AND the detail view (the open
 			// resource), like Delete. A no-op with no target (openEdit returns nil).
-			return m.openEdit(), true
+			return m.mutate.OpenEdit(m), true
 		case key.Matches(msg, m.browse.Session.Keys.Delete):
 			// Delete works from the list (selected row) AND the detail view (the open
 			// resource). A no-op with no target (openDeleteOverlay returns nil).

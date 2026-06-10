@@ -269,11 +269,11 @@ func TestCreateFromGroupOpensTargetSelection(t *testing.T) {
 	if m.mutate.CreateSess.Active {
 		t.Fatal("create session should not start before selecting a RegionScope")
 	}
-	if len(m.createTarget.list.Items()) != 2 {
-		t.Fatalf("create target items = %d, want 2", len(m.createTarget.list.Items()))
+	if m.mutate.CreateTarget.ItemCount() != 2 {
+		t.Fatalf("create target items = %d, want 2", m.mutate.CreateTarget.ItemCount())
 	}
-	m.createTarget.list.Select(1)
-	cmd := m.createTarget.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.mutate.CreateTarget.Select(1)
+	cmd := m.mutate.UpdateCreateTarget(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v, want closed after target selection", m.overlay)
 	}
@@ -317,7 +317,7 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 		TargetScope: west,
 		ScopeKey:    west.CacheKey(),
 	}
-	if cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
+	if cmd := m.mutate.HandleCreateSchemaLoaded(&m, createSchemaLoadedMsg{
 		ScopeKey: east.CacheKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema,
 	}); cmd != nil {
 		t.Fatal("stale schema load from another origin should not launch the editor")
@@ -326,7 +326,7 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 		t.Fatal("stale schema load wrote an editor file")
 	}
 
-	cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
+	cmd := m.mutate.HandleCreateSchemaLoaded(&m, createSchemaLoadedMsg{
 		ScopeKey: west.CacheKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema,
 	})
 	if cmd == nil {
@@ -399,7 +399,7 @@ func TestEditorClosedValidOpensConfirm(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: my-bucket\n")
 	defer os.Remove(path)
-	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmCreate {
 		t.Fatalf("overlay = %v kind = %v, want confirm/create", m.overlay, m.mutate.Confirm.Kind)
 	}
@@ -415,7 +415,7 @@ func TestEditorClosedInvalidReopens(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "Tags: []\n") // missing required BucketName
 	defer os.Remove(path)
-	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if cmd == nil {
 		t.Error("invalid close should reopen the editor")
 	}
@@ -446,7 +446,7 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 		Schema:   confirmTestSchema,
 		Parsed:   confirmTestParsed(),
 	}
-	if cmd := m.startCreateEditor(); cmd == nil {
+	if cmd := m.mutate.StartCreateEditor(&m); cmd == nil {
 		t.Fatal("startCreateEditor should return an editor command")
 	}
 	path := m.mutate.CreateSess.Path
@@ -454,7 +454,7 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 		t.Fatal("no temp file written")
 	}
 	// Close without editing the skeleton.
-	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("an unedited skeleton must cancel on the FIRST close, not reopen")
 	}
@@ -472,7 +472,7 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 func TestEditorClosedEmptyCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "\n   \n")
-	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("empty document should cancel, not reopen")
 	}
@@ -492,7 +492,7 @@ func TestEditorClosedNoChangeCancels(t *testing.T) {
 	body := "BucketName: x\n"
 	path := newCreateSess(&m, body)
 	m.mutate.CreateSess.LastHash = editbuf.BodyHash(body) // simulate a prior errored reopen, unchanged
-	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("unchanged document after an error should cancel, not loop")
 	}
@@ -508,7 +508,7 @@ func TestEditorClosedStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: x\n")
 	defer os.Remove(path)
-	cmd := m.handleEditorClosed(editorClosedMsg{Path: "/some/other/path"})
+	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: "/some/other/path"})
 	if cmd != nil {
 		t.Error("a stale editor close (wrong path) should be a no-op")
 	}

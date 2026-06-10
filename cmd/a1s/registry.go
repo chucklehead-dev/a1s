@@ -35,7 +35,6 @@ var (
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
 	_ screenController = (*deleteErrorScreen)(nil)
-	_ screenController = (*createTargetScreen)(nil)
 	_ screenController = (*contextTableScreen)(nil)
 	_ screenController = (*saveExportScreen)(nil)
 	_ screenController = (*prefetchWarningScreen)(nil)
@@ -183,9 +182,9 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// filterActive nil: fixed-choice prompt with no text entry.
 	},
 	overlayCreateTarget: {
-		get:          func(m *model) screenController { return &m.createTarget },
+		get:          func(m *model) screenController { return createTargetAdapter{m} },
 		label:        "create target",
-		filterActive: func(m *model) bool { return m.createTarget.list.SettingFilter() },
+		filterActive: func(m *model) bool { return m.mutate.CreateTarget.SettingFilter() },
 	},
 	overlayContextTable: {
 		get:          func(m *model) screenController { return &m.contextTable },
