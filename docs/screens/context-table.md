@@ -8,6 +8,7 @@ Code:
 - `cmd/a1s/context_assume_role_prompt.go`
 - `cmd/a1s/context_sdk_prompt.go`
 - `cmd/a1s/context_sso_prompt.go`
+- `cmd/a1s/context_rename_prompt.go`
 - `cmd/a1s/context_workflows.go`
 - `cmd/a1s/context_sso_registration.go`
 - `cmd/a1s/context_sso_roles.go`
@@ -99,8 +100,10 @@ surface after the initial component extraction.
 - `context_sso_prompt.go`: SSO registration prompt spec, open/update routing,
   start URL validation, credential creation, and handoff to registration and
   authorization.
-- `context_workflows.go`: group scope submissions, alias rename submission, and
-  runtime refresh after config mutation.
+- `context_rename_prompt.go`: credential and scope rename prompt routing,
+  modal view, alias validation, config mutation, and table refresh.
+- `context_workflows.go`: group scope submissions and runtime refresh after
+  config mutation.
 - `context_sso_registration.go`: SSO registration modal update/view logic,
   device authorization, credential material persistence, and
   registration/token expiry formatting.
