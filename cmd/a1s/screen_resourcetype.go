@@ -38,7 +38,7 @@ func (s *resourceTypeScreen) showCommands(m *model) tea.Cmd {
 			resourceTypes = typeItemsFromNames(names)
 		}
 	}
-	s.setItems(commandPaletteItems(resourceTypeItemsWithAliases(resourceTypes, m.contextIndex.ResourceTypeAliases)))
+	s.setItems(commandPaletteItems(resourceTypeItemsWithAliases(resourceTypes, m.contexts.Index.ResourceTypeAliases)))
 	s.prompt.SetValue("")
 	s.refreshPromptCompletions(m)
 	return nil
@@ -52,7 +52,7 @@ func (s *resourceTypeScreen) enter(m *model) tea.Cmd {
 	}
 	key := m.browseScopeKey()
 	if cached, ok := m.typeCache[key]; ok {
-		s.setItems(commandPaletteItems(resourceTypeItemsWithAliases(cached, m.contextIndex.ResourceTypeAliases)))
+		s.setItems(commandPaletteItems(resourceTypeItemsWithAliases(cached, m.contexts.Index.ResourceTypeAliases)))
 		s.prompt.SetValue("")
 		s.refreshPromptCompletions(m)
 		return nil
@@ -75,7 +75,7 @@ func (s *resourceTypeScreen) update(m *model, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.spinnerActive = false
-		s.setItems(commandPaletteItems(resourceTypeItemsWithAliases(msg.items, m.contextIndex.ResourceTypeAliases)))
+		s.setItems(commandPaletteItems(resourceTypeItemsWithAliases(msg.items, m.contexts.Index.ResourceTypeAliases)))
 		s.refreshPromptCompletions(m)
 		return nil
 
@@ -181,7 +181,7 @@ func (s *resourceTypeScreen) createResourceTypeAlias(m *model, alias, typeName s
 		return nil
 	}
 	m.persistConfig()
-	s.setItems(commandPaletteItems(resourceTypeItemsWithAliases(resourceTypeOnlyItems(s.items), m.contextIndex.ResourceTypeAliases)))
+	s.setItems(commandPaletteItems(resourceTypeItemsWithAliases(resourceTypeOnlyItems(s.items), m.contexts.Index.ResourceTypeAliases)))
 	s.prompt.SetValue("")
 	s.refreshPromptCompletions(m)
 	m.status = "created resource type alias " + alias + " -> " + typeName

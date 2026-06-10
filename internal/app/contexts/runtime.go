@@ -1,0 +1,233 @@
+package contexts
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
+	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
+
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
+	"github.com/chucklehead-dev/a1s/internal/awsclient"
+	"github.com/chucklehead-dev/a1s/internal/config"
+	"github.com/chucklehead-dev/a1s/internal/fetch"
+)
+
+type CredentialIdentity struct {
+	CredentialID config.CredentialID
+	Provider     config.CredentialProviderKind
+	AccountID    string
+	AccountName  string
+	RoleName     string
+}
+
+type CredentialResolution struct {
+	Provider aws.CredentialsProvider
+	Identity CredentialIdentity
+	Config   aws.Config
+}
+
+type Resolver interface {
+	ResolveCredential(context.Context, config.CredentialID) (CredentialResolution, error)
+}
+
+type Runtime struct {
+	index    config.ScopeIndex
+	resolver Resolver
+	resolved map[config.RegionScopeID]*RegionRuntime
+}
+
+// Resolver exposes the runtime's credential resolver (the prompt flows
+// submit challenges through it).
+func (r *Runtime) Resolver() Resolver { return r.resolver }
+
+// NewRegionRuntime builds a runtime for one region scope over an
+// already-resolved credentials provider (the resolver path and test
+// fixtures share it).
+func NewRegionRuntime(rc config.RegionScope, creds aws.CredentialsProvider, identity CredentialIdentity) *RegionRuntime {
+	return &RegionRuntime{Context: rc, creds: creds, Identity: identity}
+}
+
+// Credentials reports whether a credentials provider was resolved (tests
+// assert resume built one without seeing the provider itself).
+func (r *RegionRuntime) Credentials() aws.CredentialsProvider { return r.creds }
+
+// ResetResolved drops every cached region runtime so the next access
+// re-resolves with current credentials.
+func (r *Runtime) ResetResolved() {
+	r.resolved = map[config.RegionScopeID]*RegionRuntime{}
+}
+
+// ResolvedRegionRuntime returns the already-resolved runtime for id, if any
+// (a read-only cache peek — it never resolves).
+func (r *Runtime) ResolvedRegionRuntime(id config.RegionScopeID) (*RegionRuntime, bool) {
+	rt, ok := r.resolved[id]
+	return rt, ok
+}
+
+// Rebind swaps the scope index and drops the resolved cache (config changed).
+func (r *Runtime) Rebind(index config.ScopeIndex) {
+	r.index = index
+	r.resolved = map[config.RegionScopeID]*RegionRuntime{}
+}
+
+func NewRuntime(index config.ScopeIndex, resolver Resolver) *Runtime {
+	return &Runtime{
+		index:    index,
+		resolver: resolver,
+		resolved: map[config.RegionScopeID]*RegionRuntime{},
+	}
+}
+
+func (r *Runtime) ResourceContext(ctx context.Context, id config.RegionScopeID) (*RegionRuntime, error) {
+	if got, ok := r.resolved[id]; ok {
+		return got, nil
+	}
+	rc, ok := r.index.RegionScopes[id]
+	if !ok {
+		return nil, fmt.Errorf("region scope %q does not exist", id)
+	}
+	if r.resolver == nil {
+		return nil, fmt.Errorf("credential resolver is not configured")
+	}
+	resolved, err := r.resolver.ResolveCredential(ctx, rc.CredentialID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve credentials for region scope %q: %w", id, err)
+	}
+	if resolved.Provider == nil {
+		return nil, fmt.Errorf("resolve credentials for region scope %q: no provider returned", id)
+	}
+	out := NewRegionRuntime(rc, resolved.Provider, resolved.Identity)
+	r.resolved[id] = out
+	return out, nil
+}
+
+func (r *Runtime) ResourceContextsForTarget(ctx context.Context, ref config.ScopeRef) ([]*RegionRuntime, error) {
+	contexts, ok := r.index.RegionScopesForScope(ref)
+	if !ok {
+		return nil, fmt.Errorf("target %s cannot be resolved to region scopes", describeScopeRef(ref))
+	}
+	out := make([]*RegionRuntime, 0, len(contexts))
+	for _, rc := range contexts {
+		resolved, err := r.ResourceContext(ctx, rc.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, resolved)
+	}
+	return out, nil
+}
+
+type RegionRuntime struct {
+	Context  config.RegionScope
+	creds    aws.CredentialsProvider
+	Identity CredentialIdentity
+
+	cc        *cloudcontrol.Client
+	ccKey     awsclient.ClientKey
+	ccPrio    *cloudcontrol.Client
+	ccPrioKey awsclient.ClientKey
+	cfn       *cloudformation.Client
+	cfnKey    awsclient.ClientKey
+}
+
+func (r *RegionRuntime) ID() config.RegionScopeID {
+	return r.Context.ID
+}
+
+func (r *RegionRuntime) Alias() string {
+	return r.Context.Alias
+}
+
+func (r *RegionRuntime) Region() string {
+	return r.Context.Region
+}
+
+func (r *RegionRuntime) CredentialIdentity() CredentialIdentity {
+	return r.Identity
+}
+
+func (r *RegionRuntime) ScopeKey() string {
+	return string(r.Context.ID)
+}
+
+func (r *RegionRuntime) ccClient() *cloudcontrol.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.cc == nil || r.ccKey != key {
+		opts := cloudcontrol.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "CLOUDCONTROL")
+		r.cc = cloudcontrol.New(opts)
+		r.ccKey = key
+	}
+	return r.cc
+}
+
+func (r *RegionRuntime) ccPrioClient() *cloudcontrol.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.ccPrio == nil || r.ccPrioKey != key {
+		opts := cloudcontrol.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "CLOUDCONTROL")
+		r.ccPrio = cloudcontrol.New(opts)
+		r.ccPrioKey = key
+	}
+	return r.ccPrio
+}
+
+func (r *RegionRuntime) cfnClient() *cloudformation.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.cfn == nil || r.cfnKey != key {
+		opts := cloudformation.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "CLOUDFORMATION")
+		r.cfn = cloudformation.New(opts)
+		r.cfnKey = key
+	}
+	return r.cfn
+}
+
+func (r *RegionRuntime) DetailGetter() fetch.DetailGetter {
+	return awsclient.CCDetailGetter{CC: r.ccClient()}
+}
+
+func (r *RegionRuntime) PriorityDetailGetter() fetch.DetailGetter {
+	return awsclient.CCDetailGetter{CC: r.ccPrioClient()}
+}
+
+func (r *RegionRuntime) TypeLister() awsclient.TypeLister {
+	return awsclient.CFNTypeLister{CFN: r.cfnClient()}
+}
+
+func (r *RegionRuntime) ResourceLister() awsclient.ResourceLister {
+	return awsclient.CCResourceLister{CC: r.ccClient()}
+}
+
+func (r *RegionRuntime) SchemaDescriber() awsclient.SchemaDescriber {
+	return awsclient.CFNSchemaDescriber{CFN: r.cfnClient()}
+}
+
+func (r *RegionRuntime) Mutator() awsclient.ResourceMutator {
+	return awsclient.CCResourceMutator{CC: r.ccClient(), NewIdempotencyToken: mutate.NewIdempotencyToken}
+}
+
+func (r *RegionRuntime) MutationWaiter() awsclient.MutationWaiter {
+	return awsclient.CCMutationWaiter{CC: r.ccClient()}
+}
+
+func describeScopeRef(ref config.ScopeRef) string {
+	if ref.Kind == "" && ref.ID == "" {
+		return "<empty>"
+	}
+	return fmt.Sprintf("%s/%s", ref.Kind, ref.ID)
+}

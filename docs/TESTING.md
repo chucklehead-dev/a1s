@@ -50,10 +50,11 @@ model in a known state, render once, and compare output.
 
 ## Browse Package Unit Tests
 
-The carved browse and mutate clusters (`internal/app/browse`,
-`internal/app/mutate`) take Host facades instead of `*model`, so their pure
+The carved clusters (`internal/app/browse`, `internal/app/mutate`,
+`internal/app/contexts`) take Host facades instead of `*model`, so their pure
 logic — scope/stamp staleness, column projection, row building, the picker's
-choice list, temp-file policy, export paths/slugs — has real unit tests in
+choice list, temp-file policy, export paths/slugs, credential resolution,
+the SSO token state machine, device-auth polling — has real unit tests in
 the packages themselves. Whole-model behavior (routing, golden frames, property
 machines, the harness) stays in `cmd/a1s`, which implements `browse.Host` on
 the root model; the import direction only works that way.

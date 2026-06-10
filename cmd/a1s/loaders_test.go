@@ -4,17 +4,13 @@ import (
 	"context"
 	"errors"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
-	"strings"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"testing"
 	"time"
 
 	"charm.land/bubbles/v2/list"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
-
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
-	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/scopecache"
 	"github.com/chucklehead-dev/a1s/internal/typecache"
 )
@@ -36,8 +32,8 @@ func (f *fakeAccountLister) ListAccountsAndRoles(ctx context.Context, token stri
 	f.gotToken = token
 	roles := make([]awsclient.AccountRole, 0, len(f.items))
 	for _, item := range f.items {
-		if it, ok := item.(accountRoleItem); ok {
-			roles = append(roles, awsclient.AccountRole{AccountID: it.accountID, AccountName: it.accountName, RoleName: it.roleName})
+		if it, ok := item.(contexts.AccountRoleItem); ok {
+			roles = append(roles, awsclient.AccountRole{AccountID: it.AccountID, AccountName: it.AccountName, RoleName: it.RoleName})
 		}
 	}
 	return roles, f.err
@@ -86,14 +82,14 @@ func (f *fakeTypeLister) ListResourceTypes(ctx context.Context) ([]awsclient.Res
 }
 
 type fakeRegionLister struct {
-	items []regionItem
+	items []contexts.RegionItem
 	err   error
 }
 
 func (f *fakeRegionLister) ListRegions(ctx context.Context) ([]awsclient.Region, error) {
 	regions := make([]awsclient.Region, 0, len(f.items))
 	for _, item := range f.items {
-		regions = append(regions, awsclient.Region{Name: item.name, OptStatus: item.optStatus})
+		regions = append(regions, awsclient.Region{Name: item.Name, OptStatus: item.OptStatus})
 	}
 	return regions, f.err
 }
@@ -130,182 +126,7 @@ func (f *fakeSchemaDescriber) DescribeType(ctx context.Context, typeName string)
 	return typecache.Description{TypeName: typeName, Schema: f.schema, ProvisioningType: f.provisioning}, nil
 }
 
-// --- loadSsoAccountRolesCmd ------------------------------------------------
-
-// tokenClient returns an ssoClient whose RetrieveToken succeeds in-memory (a
-// non-empty, unexpired access token), so loadSsoAccountRolesCmd can be tested without
-// hitting OIDC. An empty token forces RetrieveToken to fail.
-func tokenClient(token string) *ssoClient {
-	return &ssoClient{
-		accessToken:  token,
-		refreshToken: "refresh",
-		tokenExpires: time.Now().Add(time.Hour),
-	}
-}
-
-func TestLoadSsoAccountRolesCmd_Success(t *testing.T) {
-	c := tokenClient("access-tok")
-	lister := &fakeAccountLister{items: []list.Item{
-		accountRoleItem{accountID: "123", accountName: "Acme", roleName: "Admin"},
-	}}
-	msg := loadSsoAccountRolesCmd("corp-sso", "fp", c, lister, nil)()
-
-	got, ok := msg.(ssoAccountRolesLoadedMsg)
-	if !ok {
-		t.Fatalf("got %T, want ssoAccountRolesLoadedMsg", msg)
-	}
-	if got.ssoRegistrationID != "corp-sso" {
-		t.Fatalf("ssoRegistrationID = %q, want corp-sso", got.ssoRegistrationID)
-	}
-	if got.fingerprint != "fp" {
-		t.Fatalf("fingerprint = %q, want fp", got.fingerprint)
-	}
-	if len(got.items) != 1 {
-		t.Fatalf("got %d items, want 1", len(got.items))
-	}
-	if got.items[0].accountID != "123" || got.items[0].roleName != "Admin" {
-		t.Fatalf("items = %#v", got.items)
-	}
-	// The retrieved token must be threaded to the lister.
-	if lister.gotToken != "access-tok" {
-		t.Errorf("lister got token %q, want access-tok", lister.gotToken)
-	}
-	if got.creds.AccessToken != "access-tok" || got.creds.RefreshToken != "refresh" {
-		t.Fatalf("loaded creds snapshot = %#v", got.creds)
-	}
-}
-
-func TestStreamSsoAccountRolesCmdEmitsBatchesThenDone(t *testing.T) {
-	c := tokenClient("access-token")
-	lister := &fakeStreamingAccountLister{batches: [][]awsclient.AccountRole{
-		{{AccountID: "123456789012", AccountName: "Production", RoleName: "Admin"}},
-		{{AccountID: "210987654321", AccountName: "Shared", RoleName: "ReadOnly"}},
-	}}
-
-	first, ok := streamSsoAccountRolesCmd("corp-sso", "fp", c, lister, nil)().(ssoAccountRolesStreamMsg)
-	if !ok {
-		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", first)
-	}
-	if first.event.done || first.event.err != nil || len(first.event.items) != 1 || first.event.items[0].accountID != "123456789012" || first.event.accountsDiscovered != 1 || first.event.accountsCompleted != 1 {
-		t.Fatalf("first event = %#v, want first account role batch", first.event)
-	}
-	if lister.gotToken != "access-token" {
-		t.Fatalf("token = %q, want access-token", lister.gotToken)
-	}
-
-	second, ok := waitForSsoAccountRolesStream(first.events)().(ssoAccountRolesStreamMsg)
-	if !ok {
-		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", second)
-	}
-	if second.event.done || second.event.err != nil || len(second.event.items) != 1 || second.event.items[0].accountID != "210987654321" || second.event.accountsDiscovered != 1 || second.event.accountsCompleted != 1 {
-		t.Fatalf("second event = %#v, want second account role batch", second.event)
-	}
-
-	done, ok := waitForSsoAccountRolesStream(second.events)().(ssoAccountRolesStreamMsg)
-	if !ok {
-		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", done)
-	}
-	if !done.event.done || done.event.err != nil {
-		t.Fatalf("done event = %#v, want terminal success", done.event)
-	}
-}
-
-// panickingAccountLister stands in for an AWS pagination bug: the stream
-// goroutine must recover and surface the panic as a stream error event rather
-// than crashing the program (runSsoAccountRolesStream's recovery invariant).
-type panickingAccountLister struct{}
-
-func (panickingAccountLister) ListAccountsAndRoles(context.Context, string) ([]awsclient.AccountRole, error) {
-	panic("account listing exploded")
-}
-
-func TestStreamSsoAccountRolesCmdRecoversPanic(t *testing.T) {
-	c := tokenClient("access-token")
-
-	first, ok := streamSsoAccountRolesCmd("corp-sso", "fp", c, panickingAccountLister{}, nil)().(ssoAccountRolesStreamMsg)
-	if !ok {
-		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", first)
-	}
-	if first.event.err == nil || !strings.Contains(first.event.err.Error(), "panicked") {
-		t.Fatalf("first event = %#v, want stream error carrying the recovered panic", first.event)
-	}
-	if first.event.ssoRegistrationID != "corp-sso" || first.event.fingerprint != "fp" {
-		t.Fatalf("error event routing = %#v, want id corp-sso fingerprint fp", first.event)
-	}
-
-	done, ok := waitForSsoAccountRolesStream(first.events)().(ssoAccountRolesStreamMsg)
-	if !ok {
-		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", done)
-	}
-	if !done.event.done || done.event.err != nil {
-		t.Fatalf("done event = %#v, want terminal done after channel close", done.event)
-	}
-}
-
-func TestLoadSsoAccountRolesCmd_ReturnsRefreshedCreds(t *testing.T) {
-	oidc := &fakeOIDC{createToken: func(in *ssooidc.CreateTokenInput) (*ssooidc.CreateTokenOutput, error) {
-		if got := aws.ToString(in.RefreshToken); got != "old-refresh" {
-			t.Fatalf("refresh token sent = %q, want old-refresh", got)
-		}
-		return &ssooidc.CreateTokenOutput{
-			AccessToken:  aws.String("new-access"),
-			RefreshToken: aws.String("new-refresh"),
-			ExpiresIn:    3600,
-		}, nil
-	}}
-	c := &ssoClient{
-		clientID:            "client",
-		clientSecret:        "secret",
-		registrationExpires: time.Now().Add(time.Hour),
-		accessToken:         "old-access",
-		refreshToken:        "old-refresh",
-		tokenExpires:        time.Now().Add(-time.Minute),
-		oidc:                oidc,
-	}
-	lister := &fakeAccountLister{items: []list.Item{
-		accountRoleItem{accountID: "123", accountName: "Acme", roleName: "Admin"},
-	}}
-
-	got, ok := loadSsoAccountRolesCmd("corp-sso", "fp", c, lister, nil)().(ssoAccountRolesLoadedMsg)
-	if !ok {
-		t.Fatal("want ssoAccountRolesLoadedMsg")
-	}
-	if lister.gotToken != "new-access" {
-		t.Fatalf("lister got token %q, want new-access", lister.gotToken)
-	}
-	if got.creds.AccessToken != "new-access" || got.creds.RefreshToken != "new-refresh" {
-		t.Fatalf("loaded creds snapshot = %#v", got.creds)
-	}
-}
-
-func TestLoadSsoAccountRolesCmd_TokenError(t *testing.T) {
-	c := tokenClient("") // empty access token -> RetrieveToken fails before listing
-	lister := &fakeAccountLister{}
-	got, ok := loadSsoAccountRolesCmd("corp-sso", "fp", c, lister, nil)().(ssoAccountRolesLoadErrMsg)
-	if !ok {
-		t.Fatal("want ssoAccountRolesLoadErrMsg when token retrieval fails")
-	}
-	if got.ssoRegistrationID != "corp-sso" {
-		t.Fatalf("ssoRegistrationID = %q, want corp-sso", got.ssoRegistrationID)
-	}
-	if lister.gotToken != "" {
-		t.Error("lister should not be called when token retrieval fails")
-	}
-}
-
-func TestLoadSsoAccountRolesCmd_ListerError(t *testing.T) {
-	c := tokenClient("access-tok")
-	lister := &fakeAccountLister{err: errors.New("list accounts: boom")}
-	got, ok := loadSsoAccountRolesCmd("corp-sso", "fp", c, lister, nil)().(ssoAccountRolesLoadErrMsg)
-	if !ok {
-		t.Fatal("want ssoAccountRolesLoadErrMsg when lister fails")
-	}
-	if got.ssoRegistrationID != "corp-sso" {
-		t.Fatalf("ssoRegistrationID = %q, want corp-sso", got.ssoRegistrationID)
-	}
-}
-
-// --- loadResourceTypesCmd --------------------------------------------------
+// --- contexts.LoadSsoAccountRolesCmd ------------------------------------------------
 
 func TestLoadResourceTypesCmd_Success(t *testing.T) {
 	lister := &fakeTypeLister{items: []list.Item{resourceTypeItem{typeName: "AWS::S3::Bucket"}}}
@@ -367,79 +188,6 @@ func TestLoadResourceTypesCmd_MissWritesThrough(t *testing.T) {
 		t.Errorf("miss did not populate the types cache: ok=%v names=%v", ok, names)
 	}
 }
-
-func TestLoadSsoAccountRolesCmd_WritesCache(t *testing.T) {
-	sc, err := scopecache.Open(t.TempDir(), time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := tokenClient("access-tok")
-	lister := &fakeAccountLister{items: []list.Item{
-		accountRoleItem{accountID: "123", accountName: "Acme", roleName: "Admin"},
-	}}
-	if _, ok := loadSsoAccountRolesCmd("corp-sso", "fp", c, lister, sc)().(ssoAccountRolesLoadedMsg); !ok {
-		t.Fatal("want ssoAccountRolesLoadedMsg")
-	}
-	cached, ok := sc.GetAccountRoles("corp-sso", "fp")
-	if !ok || len(cached) != 1 || cached[0].AccountID != "123" || cached[0].RoleName != "Admin" {
-		t.Fatalf("cached account roles = %#v ok=%v", cached, ok)
-	}
-}
-
-func TestLoadCredentialRegionsCmd_SuccessWritesCache(t *testing.T) {
-	sc, err := scopecache.Open(t.TempDir(), time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolver := &fakeCredentialResolver{providers: map[config.CredentialID]aws.CredentialsProvider{
-		"sdk": staticProvider("sdk-key"),
-	}}
-	lister := &fakeRegionLister{items: []regionItem{
-		{name: "us-east-1", optStatus: "ENABLED_BY_DEFAULT"},
-		{name: "us-west-2", optStatus: "ENABLED"},
-	}}
-	cmd := loadCredentialRegionsCmd(
-		"sdk",
-		"fp",
-		resolver,
-		func(got credentialResolution) regionLister {
-			if got.Provider == nil {
-				t.Fatal("credential resolution was not passed to region lister factory")
-			}
-			return lister
-		},
-		sc,
-	)
-	msg := cmd()
-
-	got, ok := msg.(credentialRegionsLoadedMsg)
-	if !ok {
-		t.Fatalf("got %T, want credentialRegionsLoadedMsg", msg)
-	}
-	if got.credentialContextID != "sdk" || got.fingerprint != "fp" {
-		t.Fatalf("loaded attribution = %#v", got)
-	}
-	if len(got.items) != 2 || got.items[0].name != "us-east-1" || got.items[1].name != "us-west-2" {
-		t.Fatalf("region items = %#v", got.items)
-	}
-	cached, ok := sc.GetCredentialRegions("sdk", "fp")
-	if !ok || len(cached) != 2 || cached[1].Name != "us-west-2" {
-		t.Fatalf("cached regions = %#v ok=%v", cached, ok)
-	}
-}
-
-func TestLoadCredentialRegionsCmd_Error(t *testing.T) {
-	resolver := &fakeCredentialResolver{err: errors.New("resolve failed")}
-	got, ok := loadCredentialRegionsCmd("sdk", "fp", resolver, nil, nil)().(credentialRegionsLoadErrMsg)
-	if !ok {
-		t.Fatal("want credentialRegionsLoadErrMsg")
-	}
-	if got.credentialContextID != "sdk" || got.fingerprint != "fp" {
-		t.Fatalf("error attribution = %#v", got)
-	}
-}
-
-// --- loadResourcesCmd ------------------------------------------------------
 
 func TestLoadResourcesCmd_Success(t *testing.T) {
 	next := "tok"
@@ -579,35 +327,11 @@ func blockUntilDeadline(ctx context.Context) error {
 	return child.Err()
 }
 
-type blockingAccountLister struct{ called bool }
-
-func (f *blockingAccountLister) ListAccountsAndRoles(ctx context.Context, _ string) ([]awsclient.AccountRole, error) {
-	f.called = true
-	return nil, blockUntilDeadline(ctx)
-}
-
 type blockingResourceLister struct{ called bool }
 
 func (f *blockingResourceLister) ListResources(ctx context.Context, _ string, _ *string, _ int) (awsclient.ResourcePage, error) {
 	f.called = true
 	return awsclient.ResourcePage{}, blockUntilDeadline(ctx)
-}
-
-func TestLoadSsoAccountRolesCmd_DeadlineExceeded(t *testing.T) {
-	c := tokenClient("access-tok") // token retrieval succeeds; the listing call is what blocks
-	lister := &blockingAccountLister{}
-	msg := loadSsoAccountRolesCmd("corp-sso", "fp", c, lister, nil)()
-
-	e, ok := msg.(ssoAccountRolesLoadErrMsg)
-	if !ok {
-		t.Fatalf("got %T, want ssoAccountRolesLoadErrMsg on context deadline", msg)
-	}
-	if !lister.called {
-		t.Error("lister was never invoked; the bounded ctx was not plumbed through")
-	}
-	if !errors.Is(e.err, context.DeadlineExceeded) && !errors.Is(e.err, context.Canceled) {
-		t.Errorf("err = %v, want a context deadline/cancelled error", e.err)
-	}
 }
 
 func TestLoadResourcesCmd_DeadlineExceeded(t *testing.T) {

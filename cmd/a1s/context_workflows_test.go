@@ -23,7 +23,7 @@ func TestApplyConfigMutationRestoresSnapshotOnValidationFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Clone: %v", err)
 	}
-	indexBefore := m.contextIndex
+	indexBefore := m.contexts.Index
 
 	issues := m.applyConfigMutation(func(cfg *config.Config) {
 		// A second region scope reusing an existing alias is invalid: the
@@ -39,7 +39,7 @@ func TestApplyConfigMutationRestoresSnapshotOnValidationFailure(t *testing.T) {
 	if !reflect.DeepEqual(m.cfg, before) {
 		t.Fatalf("failed mutation left config modified:\n got %+v\nwant %+v", m.cfg, before)
 	}
-	if !reflect.DeepEqual(m.contextIndex, indexBefore) {
+	if !reflect.DeepEqual(m.contexts.Index, indexBefore) {
 		t.Fatal("failed mutation modified the scope index")
 	}
 }
@@ -65,7 +65,7 @@ func TestApplyConfigMutationKeepsValidMutation(t *testing.T) {
 	if len(m.cfg.RegionScopes) != 1 || m.cfg.RegionScopes[0].Alias != "west" {
 		t.Fatalf("mutation not applied: %+v", m.cfg.RegionScopes)
 	}
-	if _, ok := m.contextIndex.ScopeByAlias("west"); !ok {
+	if _, ok := m.contexts.Index.ScopeByAlias("west"); !ok {
 		t.Fatal("scope index was not re-derived from the mutated config")
 	}
 }

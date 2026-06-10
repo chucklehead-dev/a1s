@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"testing"
 
@@ -26,10 +27,10 @@ func TestSSORegisterPromptsForCredentialEncryptionPassphrase(t *testing.T) {
 	}}
 	m := newModel(st, cfg, config.Creds{})
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
-	_ = m.contextTable.openSSORegistrationModal(&m, "corp-sso")
+	_ = m.openContextTable(contexts.TableCredentials)
+	_ = m.contexts.OpenSSORegistrationModal(&m, "corp-sso")
 
-	cmd := m.contextTable.registerSSORegistration(&m)
+	cmd := m.contexts.RegisterSSORegistration(&m)
 	if cmd == nil {
 		t.Fatal("opening passphrase prompt should return focus command")
 	}
@@ -39,7 +40,7 @@ func TestSSORegisterPromptsForCredentialEncryptionPassphrase(t *testing.T) {
 	if m.store.Creds.HasPassphrase() {
 		t.Fatal("passphrase should not be set before submit")
 	}
-	body := ansi.Strip(m.encryptionPrompt.view(&m))
+	body := ansi.Strip(m.contexts.EncryptionPromptView(&m))
 	if strings.HasPrefix(body, "Encrypt Credentials") {
 		t.Fatalf("passphrase prompt should render in a modal frame:\n%s", body)
 	}
@@ -47,18 +48,18 @@ func TestSSORegisterPromptsForCredentialEncryptionPassphrase(t *testing.T) {
 		t.Fatalf("passphrase prompt missing sensitive-material explanation:\n%s", body)
 	}
 
-	m.encryptionPrompt.form.SetValue(credentialEncryptionPassphraseField, "secret")
-	m.encryptionPrompt.form.SetValue(credentialEncryptionConfirmField, "different")
-	if cmd := m.encryptionPrompt.submit(&m); cmd != nil {
+	m.contexts.Encryption.SetValue(contexts.CredentialEncryptionPassphraseField, "secret")
+	m.contexts.Encryption.SetValue(contexts.CredentialEncryptionConfirmField, "different")
+	if cmd := m.contexts.SubmitEncryptionPrompt(&m); cmd != nil {
 		t.Fatal("mismatched passphrases should not resume the SSO action")
 	}
 	if m.overlay != overlayCredentialEncryption {
 		t.Fatalf("overlay after mismatch = %v, want credential encryption", m.overlay)
 	}
 
-	m.encryptionPrompt.form.SetValue(credentialEncryptionPassphraseField, "secret")
-	m.encryptionPrompt.form.SetValue(credentialEncryptionConfirmField, "secret")
-	cmd = m.encryptionPrompt.submit(&m)
+	m.contexts.Encryption.SetValue(contexts.CredentialEncryptionPassphraseField, "secret")
+	m.contexts.Encryption.SetValue(contexts.CredentialEncryptionConfirmField, "secret")
+	cmd = m.contexts.SubmitEncryptionPrompt(&m)
 	if cmd == nil {
 		t.Fatal("matching passphrase should resume SSO registration")
 	}

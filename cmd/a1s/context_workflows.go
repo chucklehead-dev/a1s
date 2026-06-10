@@ -10,7 +10,7 @@ import "github.com/chucklehead-dev/a1s/internal/config"
 // alias rename had none. The index/runtime need no re-derivation on failure:
 // refreshContextRuntimeFromConfig leaves them untouched when validation fails.
 // Callers own status wording, persistConfig on success, and any non-config
-// state (m.creds) their mutation also touches.
+// state (m.contexts.Creds) their mutation also touches.
 func (m *model) applyConfigMutation(mutate func(cfg *config.Config)) []string {
 	snapshot, err := m.cfg.Clone()
 	if err != nil {
@@ -25,21 +25,5 @@ func (m *model) applyConfigMutation(mutate func(cfg *config.Config)) []string {
 }
 
 func (m *model) refreshContextRuntimeFromConfig() []string {
-	idx, issues := m.cfg.ScopeIndex(builtinCommandAliases())
-	if len(issues) > 0 {
-		return issues
-	}
-	m.contextIndex = idx
-	m.contextIssues = nil
-	if m.contextRuntime != nil {
-		m.contextRuntime.index = idx
-		m.contextRuntime.resolved = map[config.RegionScopeID]*resourceContextRuntime{}
-		if resolver, ok := m.contextRuntime.resolver.(*contextCredentialResolver); ok {
-			resolver.index = idx
-			resolver.syncCreds(m.creds)
-		}
-	} else {
-		m.contextRuntime = newContextRuntime(idx, newContextCredentialResolver(idx, m.creds))
-	}
-	return nil
+	return m.contexts.RefreshFromConfig(&m.cfg)
 }

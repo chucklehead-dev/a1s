@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"time"
 
@@ -13,10 +14,10 @@ import (
 )
 
 func (m *model) resumeActiveScope() (tea.Cmd, bool) {
-	if m.contextRuntime == nil || !m.cfg.ActiveScopeComplete() {
+	if m.contexts.Runtime == nil || !m.cfg.ActiveScopeComplete() {
 		return nil, false
 	}
-	ref, typeName, ok := m.contextIndex.ResolveActiveScope(m.cfg.ActiveScope)
+	ref, typeName, ok := m.contexts.Index.ResolveActiveScope(m.cfg.ActiveScope)
 	if !ok {
 		return nil, false
 	}
@@ -24,10 +25,10 @@ func (m *model) resumeActiveScope() (tea.Cmd, bool) {
 }
 
 func (m *model) activateTarget(ref config.ScopeRef, typeName string, persist bool) (tea.Cmd, bool) {
-	if m.contextRuntime == nil || !ref.Complete() || strings.TrimSpace(typeName) == "" {
+	if m.contexts.Runtime == nil || !ref.Complete() || strings.TrimSpace(typeName) == "" {
 		return nil, false
 	}
-	if !m.prepareTargetRuntime(ref, typeName, persist, credentialRetryActivateTarget) {
+	if !m.prepareTargetRuntime(ref, typeName, persist, contexts.RetryActivateTarget) {
 		return nil, false
 	}
 	if persist {
@@ -37,10 +38,10 @@ func (m *model) activateTarget(ref config.ScopeRef, typeName string, persist boo
 }
 
 func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bool) {
-	if m.contextRuntime == nil || !ref.Complete() {
+	if m.contexts.Runtime == nil || !ref.Complete() {
 		return nil, false
 	}
-	if !m.prepareTargetRuntime(ref, "", false, credentialRetryActivateTargetForTypeSelection) {
+	if !m.prepareTargetRuntime(ref, "", false, contexts.RetryActivateTargetForTypeSelection) {
 		return nil, false
 	}
 	m.state = screenResourceType
@@ -50,16 +51,16 @@ func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bo
 	return m.resourceType.enter(m), true
 }
 
-func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persist bool, retryKind credentialChallengeRetryKind) bool {
+func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persist bool, retryKind contexts.ChallengeRetryKind) bool {
 	resourceContextID, ok := ref.RegionScopeID()
 	if ok {
-		resolved, err := m.contextRuntime.resourceContext(context.Background(), resourceContextID)
+		resolved, err := m.contexts.Runtime.ResourceContext(context.Background(), resourceContextID)
 		if err != nil {
-			if m.openCredentialChallengePrompt(err, credentialChallengeRetry{
-				kind:     retryKind,
-				target:   ref,
-				typeName: typeName,
-				persist:  persist,
+			if m.contexts.OpenCredentialChallenge(m, err, contexts.ChallengeRetry{
+				Kind:     retryKind,
+				Target:   ref,
+				TypeName: typeName,
+				Persist:  persist,
 			}) {
 				return false
 			}
@@ -76,13 +77,13 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 	}
 	groupContextID, ok := ref.GroupScopeID()
 	if ok {
-		members, err := m.contextRuntime.resourceContextsForTarget(context.Background(), ref)
+		members, err := m.contexts.Runtime.ResourceContextsForTarget(context.Background(), ref)
 		if err != nil {
-			if m.openCredentialChallengePrompt(err, credentialChallengeRetry{
-				kind:     retryKind,
-				target:   ref,
-				typeName: typeName,
-				persist:  persist,
+			if m.contexts.OpenCredentialChallenge(m, err, contexts.ChallengeRetry{
+				Kind:     retryKind,
+				Target:   ref,
+				TypeName: typeName,
+				Persist:  persist,
 			}) {
 				return false
 			}
@@ -94,7 +95,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 		m.activeGroupScopeID = groupContextID
 		m.activeGroupMembers = members
 		m.browseRegionScopeID = ""
-		m.aws = awsSessionForGroupScope(m.contextIndex.GroupScopes[groupContextID], members, typeName)
+		m.aws = awsSessionForGroupScope(m.contexts.Index.GroupScopes[groupContextID], members, typeName)
 		return true
 	}
 	return false
@@ -106,11 +107,11 @@ func (m *model) persistActiveScope(ref config.ScopeRef, typeName string) {
 	m.persistConfig()
 }
 
-func awsSessionForRegionScope(rt *resourceContextRuntime, typeName string) *awsSession {
-	identity := rt.credentialIdentity()
+func awsSessionForRegionScope(rt *contexts.RegionRuntime, typeName string) *awsSession {
+	identity := rt.CredentialIdentity()
 	accountName := identity.AccountName
 	if accountName == "" {
-		accountName = string(rt.id())
+		accountName = string(rt.ID())
 	}
 	roleName := identity.RoleName
 	if roleName == "" {
@@ -120,15 +121,15 @@ func awsSessionForRegionScope(rt *resourceContextRuntime, typeName string) *awsS
 		accountID:   identity.AccountID,
 		accountName: accountName,
 		roleName:    roleName,
-		region:      rt.region(),
+		region:      rt.Region(),
 		typeName:    typeName,
 	}
 }
 
-func awsSessionForGroupScope(group config.GroupScope, members []*resourceContextRuntime, typeName string) *awsSession {
+func awsSessionForGroupScope(group config.GroupScope, members []*contexts.RegionRuntime, typeName string) *awsSession {
 	region := "group"
 	if len(members) == 1 {
-		region = members[0].region()
+		region = members[0].Region()
 	}
 	alias := group.Alias
 	if alias == "" {
@@ -159,11 +160,11 @@ func (m *model) loadGroupResourcePages(nextTokens map[config.RegionScopeID]*stri
 	targetScope := groupContextBrowseScope(m.activeGroupScopeID)
 	cmds := make([]tea.Cmd, 0, len(m.activeGroupMembers))
 	for _, member := range m.activeGroupMembers {
-		rowScope := resourceContextBrowseScope(member.id())
+		rowScope := resourceContextBrowseScope(member.ID())
 		var nextToken *string
 		if nextTokens != nil {
 			var ok bool
-			nextToken, ok = nextTokens[member.id()]
+			nextToken, ok = nextTokens[member.ID()]
 			if !ok {
 				continue
 			}
@@ -184,12 +185,12 @@ func (m *model) loadNextGroupResourcePage(rowScope browseScope, nextToken *strin
 	}
 	m.groupBrowse.pageLoads++
 	m.spinnerActive = true
-	return m.loadGroupResourcePageCmd(member, groupContextBrowseScope(m.activeGroupScopeID), resourceContextBrowseScope(member.id()), nextToken)
+	return m.loadGroupResourcePageCmd(member, groupContextBrowseScope(m.activeGroupScopeID), resourceContextBrowseScope(member.ID()), nextToken)
 }
 
-func (m *model) loadGroupResourcePageCmd(member *resourceContextRuntime, targetScope, rowScope browseScope, nextToken *string) tea.Cmd {
+func (m *model) loadGroupResourcePageCmd(member *contexts.RegionRuntime, targetScope, rowScope browseScope, nextToken *string) tea.Cmd {
 	return browse.LoadPageForTarget(
-		member.resourceLister(),
+		member.ResourceLister(),
 		m.gen,
 		m.aws.typeName,
 		targetScope,
@@ -199,12 +200,12 @@ func (m *model) loadGroupResourcePageCmd(member *resourceContextRuntime, targetS
 	)
 }
 
-func (m *model) groupMemberByScope(scope browseScope) *resourceContextRuntime {
+func (m *model) groupMemberByScope(scope browseScope) *contexts.RegionRuntime {
 	if scope.RegionID == "" {
 		return nil
 	}
 	for _, member := range m.activeGroupMembers {
-		if member.id() == scope.RegionID {
+		if member.ID() == scope.RegionID {
 			return member
 		}
 	}
@@ -223,19 +224,19 @@ func (m *model) groupOriginForScope(scope browseScope) groupOrigin {
 	if member == nil {
 		return out
 	}
-	if alias := member.alias(); alias != "" {
+	if alias := member.Alias(); alias != "" {
 		out.Context = alias
-	} else if id := member.id(); id != "" {
+	} else if id := member.ID(); id != "" {
 		out.Context = string(id)
 	}
-	identity := member.credentialIdentity()
+	identity := member.CredentialIdentity()
 	out.Identity = credentialIdentityLabel(identity)
 	out.AccountID = identity.AccountID
-	out.Region = member.region()
+	out.Region = member.Region()
 	return out
 }
 
-func credentialIdentityLabel(identity credentialIdentity) string {
+func credentialIdentityLabel(identity contexts.CredentialIdentity) string {
 	account := identity.AccountName
 	if identity.AccountID != "" {
 		if account != "" && account != identity.AccountID {
@@ -264,7 +265,7 @@ func (m *model) groupAlias() string {
 	if m.activeGroupScopeID == "" {
 		return ""
 	}
-	if group, ok := m.contextIndex.GroupScopes[m.activeGroupScopeID]; ok {
+	if group, ok := m.contexts.Index.GroupScopes[m.activeGroupScopeID]; ok {
 		if strings.TrimSpace(group.Alias) != "" {
 			return group.Alias
 		}
@@ -282,8 +283,8 @@ func (m *model) recordGroupListingError(msg browse.PageErrMsg) {
 		Err:           msg.Err,
 	}
 	if member != nil {
-		err.Alias = member.alias()
-		err.Region = member.region()
+		err.Alias = member.Alias()
+		err.Region = member.Region()
 	}
 	m.groupBrowse.listingErrors = append(m.groupBrowse.listingErrors, err)
 }
@@ -307,7 +308,7 @@ func (m *model) loadGroupResourceDetail(ref resourceRef) tea.Cmd {
 	if member == nil {
 		return nil
 	}
-	return browse.LoadDetail(member.priorityDetailGetter(), m.gen, m.aws.typeName, ref)
+	return browse.LoadDetail(member.PriorityDetailGetter(), m.gen, m.aws.typeName, ref)
 }
 
 func targetRefForRegionScope(id config.RegionScopeID) config.ScopeRef {

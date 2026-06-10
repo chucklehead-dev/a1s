@@ -15,7 +15,7 @@ func (m model) shellBreadcrumbs() string {
 	resourceCrumbs := m.aws != nil && m.aws.typeName != "" && (m.state == screenResourceList || m.state == screenResourceDetail)
 	switch m.state {
 	case screenContextTable:
-		parts = append(parts, breadcrumbBox(m.contextTable.title()))
+		parts = append(parts, breadcrumbBox(m.contexts.Table.Title()))
 	}
 	if m.overlay != overlayNone && !(m.overlay == overlaySaveExport && resourceCrumbs) {
 		if m.overlay != overlayTypePalette && m.overlay != overlayResourceFilter {
@@ -56,7 +56,7 @@ func (m model) shellActivity() string {
 
 func (m model) loadingStatusText() string {
 	if m.state == screenContextTable {
-		if status := m.contextTable.loadingStatusText(); status != "" {
+		if status := m.contexts.TableActivityText(); status != "" {
 			return status
 		}
 	}
@@ -82,43 +82,6 @@ func (m model) loadingStatusText() string {
 		return "exporting"
 	}
 	return ""
-}
-
-func (s contextTableScreen) loadingStatusText() string {
-	if e, ok := contextModeRegistry[s.mode]; ok && e.loadingStatus != nil {
-		return e.loadingStatus(&s)
-	}
-	return ""
-}
-
-func (s *contextTableScreen) ssoRolesLoadingStatus() string {
-	if !s.ssoRoleFlow.load.Active() {
-		return ""
-	}
-	status := s.ssoRoleFlow.load.Summary("SSO roles")
-	accountsKnown := s.ssoRoleFlow.accountsKnown
-	accountsDone := s.ssoRoleFlow.accountsDone
-	if accountsDone > accountsKnown {
-		accountsDone = accountsKnown
-	}
-	if accountsKnown > 0 {
-		status += fmt.Sprintf(", accounts %d/%d", accountsDone, accountsKnown)
-	}
-	if len(s.ssoRoleFlow.rows) > 0 {
-		status += fmt.Sprintf(", %d rows", len(s.ssoRoleFlow.rows))
-	}
-	return status
-}
-
-func (s *contextTableScreen) regionPickerLoadingStatus() string {
-	if !s.regionFlow.load.Active() {
-		return ""
-	}
-	status := s.regionFlow.load.Summary("regions")
-	if len(s.regionFlow.regions) > 0 {
-		status += fmt.Sprintf(", %d regions", len(s.regionFlow.regions))
-	}
-	return status
 }
 
 // shellToast collapses m.status to a single line: AWS SDK error strings (set by

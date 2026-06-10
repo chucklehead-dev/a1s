@@ -10,7 +10,13 @@ package main
 // async/AWS work fires. See docs/TESTING.md "Default Test Tier".
 
 import (
+	"context"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
+	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -99,22 +105,22 @@ func newTestModel(t *testing.T) model {
 func withSession(m model) model {
 	m.activeTarget = config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}
 	m.browseRegionScopeID = "east"
-	m.activeRegionScope = &resourceContextRuntime{
-		context: config.RegionScope{
+	m.activeRegionScope = contexts.NewRegionRuntime(
+		config.RegionScope{
 			ID:           "east",
 			Alias:        "east",
 			CredentialID: "sdk",
 			Region:       "us-east-1",
 		},
-		creds: staticProvider("sdk-key"),
-		identity: credentialIdentity{
+		staticProvider("sdk-key"),
+		contexts.CredentialIdentity{
 			CredentialID: "sdk",
 			Provider:     config.CredentialProviderSDKProfile,
 			AccountID:    "111111111111",
 			AccountName:  "Production",
 			RoleName:     "AdministratorAccess",
 		},
-	}
+	)
 	m.aws = &awsSession{
 		accountID:   "111111111111",
 		accountName: "Production",
@@ -155,3 +161,75 @@ func browsingWithRows(t *testing.T) model {
 type errStub string
 
 func (e errStub) Error() string { return string(e) }
+
+// fakeCredentialResolver implements contexts.Resolver for whole-model tests
+// (the package keeps its own copy for its unit tests).
+type fakeCredentialResolver struct {
+	calls     map[config.CredentialID]int
+	providers map[config.CredentialID]aws.CredentialsProvider
+	err       error
+}
+
+func (r *fakeCredentialResolver) ResolveCredential(_ context.Context, id config.CredentialID) (contexts.CredentialResolution, error) {
+	if r.calls == nil {
+		r.calls = map[config.CredentialID]int{}
+	}
+	r.calls[id]++
+	if r.err != nil {
+		return contexts.CredentialResolution{}, r.err
+	}
+	provider := r.providers[id]
+	return contexts.CredentialResolution{
+		Provider: provider,
+		Identity: contexts.CredentialIdentity{
+			CredentialID: id,
+			Provider:     config.CredentialProviderSDKProfile,
+			AccountID:    "123456789012",
+			AccountName:  "Production",
+			RoleName:     "Admin",
+		},
+	}, nil
+}
+
+// fakeAssumeRoleClient implements contexts.STSAPI for whole-model resume
+// tests (the package keeps its own copy).
+type fakeAssumeRoleClient struct {
+	inputs        []sts.AssumeRoleInput
+	identityCalls int
+	accountID     string
+}
+
+func (c *fakeAssumeRoleClient) AssumeRole(_ context.Context, input *sts.AssumeRoleInput, _ ...func(*sts.Options)) (*sts.AssumeRoleOutput, error) {
+	c.inputs = append(c.inputs, *input)
+	expires := time.Now().Add(time.Hour)
+	return &sts.AssumeRoleOutput{
+		Credentials: &ststypes.Credentials{
+			AccessKeyId:     aws.String("assume-key"),
+			SecretAccessKey: aws.String("assume-secret"),
+			SessionToken:    aws.String("assume-token"),
+			Expiration:      aws.Time(expires),
+		},
+	}, nil
+}
+
+func (c *fakeAssumeRoleClient) GetCallerIdentity(_ context.Context, _ *sts.GetCallerIdentityInput, _ ...func(*sts.Options)) (*sts.GetCallerIdentityOutput, error) {
+	c.identityCalls++
+	accountID := c.accountID
+	if accountID == "" {
+		accountID = "123456789012"
+	}
+	return &sts.GetCallerIdentityOutput{Account: aws.String(accountID)}, nil
+}
+
+// validSSOCreds is a fully-authorized SSO credential fixture (the package
+// keeps its own copy for its unit tests).
+func validSSOCreds() config.SSOCreds {
+	return config.SSOCreds{
+		ClientID:            "client",
+		ClientSecret:        "secret",
+		RegistrationExpires: time.Now().Add(time.Hour),
+		AccessToken:         "access",
+		RefreshToken:        "refresh",
+		TokenExpires:        time.Now().Add(time.Hour),
+	}
+}

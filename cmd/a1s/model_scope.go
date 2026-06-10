@@ -5,7 +5,6 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 	"slices"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -191,7 +190,7 @@ func (m *model) closeOverlay() {
 func (m *model) applyType(typeName string) {
 	m.aws.setType(typeName)
 	if m.activeRegionScope != nil {
-		m.persistActiveScope(config.ScopeRef{Kind: config.ScopeKindRegion, ID: string(m.activeRegionScope.id())}, typeName)
+		m.persistActiveScope(config.ScopeRef{Kind: config.ScopeKindRegion, ID: string(m.activeRegionScope.ID())}, typeName)
 		return
 	}
 	if m.activeGroupScopeID != "" {
@@ -286,18 +285,10 @@ func (m *model) persistConfig() {
 	_ = m.store.SaveConfig(m.cfg)
 }
 
-// updateCreds mutates m.creds and persists it in one step.
+// updateCreds mutates the cluster's credentials and persists them in one
+// step (Component.UpdateCreds carries the clone/rollback).
 func (m *model) updateCreds(mutate func(*config.Creds)) error {
-	old := cloneCreds(m.creds)
-	mutate(&m.creds)
-	if m.store == nil {
-		return nil
-	}
-	if err := m.store.Creds.Save(m.creds); err != nil {
-		m.creds = old
-		return err
-	}
-	return nil
+	return m.contexts.UpdateCreds(m, mutate)
 }
 
 const bodyBorderHeight = 2
@@ -356,11 +347,6 @@ func (m *model) goBack() tea.Cmd {
 		return e.back(m)
 	}
 	return nil
-}
-
-// deviceDeadline computes when a device authorization expires.
-func deviceDeadline(expiresIn int32) time.Time {
-	return time.Now().Add(time.Duration(expiresIn) * time.Second)
 }
 
 // beginPrefetchAll is the prefetch-all key entry: close any open overlay

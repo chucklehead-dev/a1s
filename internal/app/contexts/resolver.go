@@ -1,4 +1,4 @@
-package main
+package contexts
 
 import (
 	"context"
@@ -16,61 +16,63 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
-type credentialChallengeKind string
+type ChallengeKind string
 
 const (
-	credentialChallengeMFA        credentialChallengeKind = "mfa"
-	credentialChallengeExpiredSSO credentialChallengeKind = "expired_sso"
-	credentialChallengeRefresh    credentialChallengeKind = "refresh"
+	ChallengeMFA        ChallengeKind = "mfa"
+	ChallengeExpiredSSO ChallengeKind = "expired_sso"
+	ChallengeRefresh    ChallengeKind = "refresh"
 )
 
-type credentialChallengeError struct {
+type ChallengeError struct {
 	CredentialID                config.CredentialID
 	SSORegistrationCredentialID config.CredentialID
-	Kind                        credentialChallengeKind
+	Kind                        ChallengeKind
 	Err                         error
 }
 
-func (e credentialChallengeError) Error() string {
+func (e ChallengeError) Error() string {
 	if e.Err != nil {
 		return fmt.Sprintf("credential challenge %s for %s: %v", e.Kind, e.CredentialID, e.Err)
 	}
 	return fmt.Sprintf("credential challenge %s for %s", e.Kind, e.CredentialID)
 }
 
-func (e credentialChallengeError) Unwrap() error {
+func (e ChallengeError) Unwrap() error {
 	return e.Err
 }
 
-func isCredentialChallenge(err error) (credentialChallengeError, bool) {
-	var challenge credentialChallengeError
+func IsChallenge(err error) (ChallengeError, bool) {
+	var challenge ChallengeError
 	if errors.As(err, &challenge) {
 		return challenge, true
 	}
-	return credentialChallengeError{}, false
+	return ChallengeError{}, false
 }
 
-type contextCredentialResolver struct {
+type CredentialResolver struct {
 	index            config.ScopeIndex
 	creds            config.Creds
-	ssoClients       map[config.CredentialID]*ssoClient
-	resolved         map[config.CredentialID]credentialResolution
+	ssoClients       map[config.CredentialID]*SSOClient
+	resolved         map[config.CredentialID]CredentialResolution
 	mfaTokenCodes    map[config.CredentialID]string
 	sdkConfigLoader  func(context.Context, string) (aws.Config, error)
-	stsClientFactory func(aws.Config) stsAPI
+	stsClientFactory func(aws.Config) STSAPI
 }
 
-type stsAPI interface {
+// STSAPI is the STS seam the resolver uses for assume-role and caller
+// identity; exported so whole-model tests can stub it.
+type STSAPI interface {
 	stscreds.AssumeRoleAPIClient
 	GetCallerIdentity(context.Context, *sts.GetCallerIdentityInput, ...func(*sts.Options)) (*sts.GetCallerIdentityOutput, error)
 }
 
-func newContextCredentialResolver(index config.ScopeIndex, creds config.Creds) *contextCredentialResolver {
-	return &contextCredentialResolver{
+func NewCredentialResolver(index config.ScopeIndex, creds config.Creds) *CredentialResolver {
+	return &CredentialResolver{
 		index:         index,
 		creds:         creds,
-		ssoClients:    map[config.CredentialID]*ssoClient{},
-		resolved:      map[config.CredentialID]credentialResolution{},
+		ssoClients:    map[config.CredentialID]*SSOClient{},
+		resolved:      map[config.CredentialID]CredentialResolution{},
 		mfaTokenCodes: map[config.CredentialID]string{},
 		sdkConfigLoader: func(ctx context.Context, profile string) (aws.Config, error) {
 			var opts []func(*awsconfig.LoadOptions) error
@@ -79,21 +81,36 @@ func newContextCredentialResolver(index config.ScopeIndex, creds config.Creds) *
 			}
 			return awsconfig.LoadDefaultConfig(ctx, opts...)
 		},
-		stsClientFactory: func(cfg aws.Config) stsAPI {
+		stsClientFactory: func(cfg aws.Config) STSAPI {
 			return sts.NewFromConfig(cfg)
 		},
 	}
 }
 
-func (r *contextCredentialResolver) syncCreds(creds config.Creds) {
-	r.creds = creds
-	r.ssoClients = map[config.CredentialID]*ssoClient{}
-	r.resolved = map[config.CredentialID]credentialResolution{}
+// SetSDKConfigLoader overrides how SDK shared-config profiles load (tests).
+func (r *CredentialResolver) SetSDKConfigLoader(f func(context.Context, string) (aws.Config, error)) {
+	r.sdkConfigLoader = f
 }
 
-func (r *contextCredentialResolver) submitCredentialChallenge(challenge credentialChallengeError, response string) error {
+// SetSTSClientFactory overrides STS client construction (tests).
+func (r *CredentialResolver) SetSTSClientFactory(f func(aws.Config) STSAPI) {
+	r.stsClientFactory = f
+}
+
+// RebindIndex swaps the scope index after a config change.
+func (r *CredentialResolver) RebindIndex(index config.ScopeIndex) {
+	r.index = index
+}
+
+func (r *CredentialResolver) SyncCreds(creds config.Creds) {
+	r.creds = creds
+	r.ssoClients = map[config.CredentialID]*SSOClient{}
+	r.resolved = map[config.CredentialID]CredentialResolution{}
+}
+
+func (r *CredentialResolver) SubmitChallenge(challenge ChallengeError, response string) error {
 	switch challenge.Kind {
-	case credentialChallengeMFA:
+	case ChallengeMFA:
 		tokenCode := strings.TrimSpace(response)
 		if tokenCode == "" {
 			return fmt.Errorf("MFA token code is required")
@@ -101,7 +118,7 @@ func (r *contextCredentialResolver) submitCredentialChallenge(challenge credenti
 		r.mfaTokenCodes[challenge.CredentialID] = tokenCode
 		delete(r.resolved, challenge.CredentialID)
 		return nil
-	case credentialChallengeExpiredSSO, credentialChallengeRefresh:
+	case ChallengeExpiredSSO, ChallengeRefresh:
 		delete(r.resolved, challenge.CredentialID)
 		return nil
 	default:
@@ -109,26 +126,26 @@ func (r *contextCredentialResolver) submitCredentialChallenge(challenge credenti
 	}
 }
 
-func (r *contextCredentialResolver) ResolveCredential(ctx context.Context, id config.CredentialID) (credentialResolution, error) {
+func (r *CredentialResolver) ResolveCredential(ctx context.Context, id config.CredentialID) (CredentialResolution, error) {
 	return r.resolveCredential(ctx, id, map[config.CredentialID]bool{})
 }
 
-func (r *contextCredentialResolver) resolveCredential(ctx context.Context, id config.CredentialID, stack map[config.CredentialID]bool) (credentialResolution, error) {
+func (r *CredentialResolver) resolveCredential(ctx context.Context, id config.CredentialID, stack map[config.CredentialID]bool) (CredentialResolution, error) {
 	if got, ok := r.resolved[id]; ok {
 		return got, nil
 	}
 	if stack[id] {
-		return credentialResolution{}, fmt.Errorf("credential %q source chain contains a cycle", id)
+		return CredentialResolution{}, fmt.Errorf("credential %q source chain contains a cycle", id)
 	}
 	stack[id] = true
 	defer delete(stack, id)
 
 	cc, ok := r.index.Credentials[id]
 	if !ok {
-		return credentialResolution{}, fmt.Errorf("credential %q does not exist", id)
+		return CredentialResolution{}, fmt.Errorf("credential %q does not exist", id)
 	}
 	var (
-		out credentialResolution
+		out CredentialResolution
 		err error
 	)
 	switch cc.Provider {
@@ -144,31 +161,31 @@ func (r *contextCredentialResolver) resolveCredential(ctx context.Context, id co
 		err = fmt.Errorf("credential provider %q for %q is not supported", cc.Provider, id)
 	}
 	if err != nil {
-		return credentialResolution{}, err
+		return CredentialResolution{}, err
 	}
 	r.resolved[id] = out
 	return out, nil
 }
 
-func (r *contextCredentialResolver) resolveSDK(ctx context.Context, id config.CredentialID, cc config.Credential) (credentialResolution, error) {
+func (r *CredentialResolver) resolveSDK(ctx context.Context, id config.CredentialID, cc config.Credential) (CredentialResolution, error) {
 	profile := ""
 	if cc.SDKProfile != nil {
 		profile = cc.SDKProfile.Profile
 	}
 	cfg, err := r.sdkConfigLoader(ctx, profile)
 	if err != nil {
-		return credentialResolution{}, fmt.Errorf("load SDK credentials for %q: %w", id, err)
+		return CredentialResolution{}, fmt.Errorf("load SDK credentials for %q: %w", id, err)
 	}
 	if cfg.Credentials == nil {
-		return credentialResolution{}, fmt.Errorf("load SDK credentials for %q: no provider returned", id)
+		return CredentialResolution{}, fmt.Errorf("load SDK credentials for %q: no provider returned", id)
 	}
 	accountID, err := r.sdkAccountID(ctx, id, cfg)
 	if err != nil {
-		return credentialResolution{}, err
+		return CredentialResolution{}, err
 	}
-	return credentialResolution{
+	return CredentialResolution{
 		Provider: cfg.Credentials,
-		Identity: credentialIdentity{
+		Identity: CredentialIdentity{
 			CredentialID: id,
 			Provider:     config.CredentialProviderSDKProfile,
 			AccountID:    accountID,
@@ -177,7 +194,7 @@ func (r *contextCredentialResolver) resolveSDK(ctx context.Context, id config.Cr
 	}, nil
 }
 
-func (r *contextCredentialResolver) sdkAccountID(ctx context.Context, id config.CredentialID, cfg aws.Config) (string, error) {
+func (r *CredentialResolver) sdkAccountID(ctx context.Context, id config.CredentialID, cfg aws.Config) (string, error) {
 	creds, err := cfg.Credentials.Retrieve(ctx)
 	if err != nil {
 		return "", fmt.Errorf("resolve SDK account for %q: retrieve credentials: %w", id, err)
@@ -207,35 +224,35 @@ func (r *contextCredentialResolver) sdkAccountID(ctx context.Context, id config.
 	return accountID, nil
 }
 
-func (r *contextCredentialResolver) resolveSSORole(id config.CredentialID, cc config.Credential) (credentialResolution, error) {
+func (r *CredentialResolver) resolveSSORole(id config.CredentialID, cc config.Credential) (CredentialResolution, error) {
 	if cc.SSORole == nil {
-		return credentialResolution{}, fmt.Errorf("credential %q missing ssoRole provider details", id)
+		return CredentialResolution{}, fmt.Errorf("credential %q missing ssoRole provider details", id)
 	}
 	registrationID := cc.SSORole.RegistrationCredentialID
 	registration, ok := r.index.Credentials[registrationID]
 	if !ok {
-		return credentialResolution{}, fmt.Errorf("SSO registration credential %q does not exist", registrationID)
+		return CredentialResolution{}, fmt.Errorf("SSO registration credential %q does not exist", registrationID)
 	}
 	if registration.Provider != config.CredentialProviderSSORegistration || registration.SSORegistration == nil {
-		return credentialResolution{}, fmt.Errorf("credential %q is not an SSO registration", registrationID)
+		return CredentialResolution{}, fmt.Errorf("credential %q is not an SSO registration", registrationID)
 	}
 	ssoCreds := r.creds.SSORegistrations[registrationID]
-	if ssoNeedsAuthorization(ssoCreds) {
-		return credentialResolution{}, credentialChallengeError{
+	if SSONeedsAuthorization(ssoCreds) {
+		return CredentialResolution{}, ChallengeError{
 			CredentialID:                id,
 			SSORegistrationCredentialID: registrationID,
-			Kind:                        credentialChallengeExpiredSSO,
+			Kind:                        ChallengeExpiredSSO,
 			Err:                         fmt.Errorf("SSO registration %q is not authorized", registrationID),
 		}
 	}
-	client := r.ssoClient(registrationID, *registration.SSORegistration)
+	client := r.SSOClient(registrationID, *registration.SSORegistration)
 	cfg := aws.Config{
 		Region:      registration.SSORegistration.Region,
-		Credentials: client.roleCredentialsProvider(cc.SSORole.AccountID, cc.SSORole.RoleName),
+		Credentials: client.RoleCredentialsProvider(cc.SSORole.AccountID, cc.SSORole.RoleName),
 	}
-	return credentialResolution{
+	return CredentialResolution{
 		Provider: cfg.Credentials,
-		Identity: credentialIdentity{
+		Identity: CredentialIdentity{
 			CredentialID: id,
 			Provider:     config.CredentialProviderSSORole,
 			AccountID:    cc.SSORole.AccountID,
@@ -246,18 +263,18 @@ func (r *contextCredentialResolver) resolveSSORole(id config.CredentialID, cc co
 	}, nil
 }
 
-func (r *contextCredentialResolver) resolveAssumeRole(ctx context.Context, id config.CredentialID, cc config.Credential, stack map[config.CredentialID]bool) (credentialResolution, error) {
+func (r *CredentialResolver) resolveAssumeRole(ctx context.Context, id config.CredentialID, cc config.Credential, stack map[config.CredentialID]bool) (CredentialResolution, error) {
 	if cc.AssumeRole == nil {
-		return credentialResolution{}, fmt.Errorf("credential %q missing assumeRole provider details", id)
+		return CredentialResolution{}, fmt.Errorf("credential %q missing assumeRole provider details", id)
 	}
 	opts := cc.AssumeRole
 	var mfaToken string
 	if opts.SerialNumber != "" {
 		mfaToken = strings.TrimSpace(r.mfaTokenCodes[id])
 		if mfaToken == "" {
-			return credentialResolution{}, credentialChallengeError{
+			return CredentialResolution{}, ChallengeError{
 				CredentialID: id,
-				Kind:         credentialChallengeMFA,
+				Kind:         ChallengeMFA,
 				Err:          fmt.Errorf("MFA token required for assume role %q", opts.RoleARN),
 			}
 		}
@@ -265,7 +282,7 @@ func (r *contextCredentialResolver) resolveAssumeRole(ctx context.Context, id co
 	}
 	source, err := r.resolveCredential(ctx, opts.SourceCredentialID, stack)
 	if err != nil {
-		return credentialResolution{}, fmt.Errorf("resolve source credentials for %q: %w", id, err)
+		return CredentialResolution{}, fmt.Errorf("resolve source credentials for %q: %w", id, err)
 	}
 	cfg := source.Config
 	cfg.Credentials = source.Provider
@@ -305,30 +322,40 @@ func (r *contextCredentialResolver) resolveAssumeRole(ctx context.Context, id co
 		o.TransitiveTagKeys = append(o.TransitiveTagKeys, opts.TransitiveTagKeys...)
 	}))
 	cfg.Credentials = provider
-	return credentialResolution{
+	return CredentialResolution{
 		Provider: provider,
-		Identity: credentialIdentity{
+		Identity: CredentialIdentity{
 			CredentialID: id,
 			Provider:     config.CredentialProviderAssumeRole,
-			AccountID:    accountIDFromRoleARN(opts.RoleARN),
+			AccountID:    AccountIDFromRoleARN(opts.RoleARN),
 			RoleName:     opts.RoleARN,
 		},
 		Config: cfg,
 	}, nil
 }
 
-func ssoNeedsAuthorization(creds config.SSOCreds) bool {
+func SSONeedsAuthorization(creds config.SSOCreds) bool {
 	if creds.AccessToken == "" || creds.RefreshToken == "" {
 		return true
 	}
 	return !creds.TokenValid() && !creds.ClientRegistrationValid()
 }
 
-func (r *contextCredentialResolver) ssoClient(id config.CredentialID, reg config.SSORegistrationCredentialProvider) *ssoClient {
+func (r *CredentialResolver) SSOClient(id config.CredentialID, reg config.SSORegistrationCredentialProvider) *SSOClient {
 	if got, ok := r.ssoClients[id]; ok {
 		return got
 	}
-	client := newSSORegistrationClient(reg, r.creds.SSORegistrations[id])
+	client := NewSSORegistrationClient(reg, r.creds.SSORegistrations[id])
 	r.ssoClients[id] = client
 	return client
+}
+
+// AccountIDFromRoleARN extracts the 12-digit account from a role ARN, or ""
+// when the ARN doesn't carry one.
+func AccountIDFromRoleARN(arn string) string {
+	parts := strings.Split(arn, ":")
+	if len(parts) > 4 {
+		return parts[4]
+	}
+	return ""
 }

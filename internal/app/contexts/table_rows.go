@@ -1,4 +1,4 @@
-package main
+package contexts
 
 import (
 	"fmt"
@@ -10,22 +10,22 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
-func contextTableRows(m *model, kind contextTableKind) ([]table.Row, []config.ScopeRef) {
+func tableRows(c *Component, h Host, kind TableKind) ([]table.Row, []config.ScopeRef) {
 	switch kind {
-	case contextTableCredentials:
-		return credentialContextRows(m), nil
-	case contextTableResources:
-		return resourceTargetRows(m)
-	case contextTableAliases:
-		return resourceTypeAliasRows(m), nil
+	case TableCredentials:
+		return credentialContextRows(c, h), nil
+	case TableResources:
+		return resourceTargetRows(c, h)
+	case TableAliases:
+		return resourceTypeAliasRows(c, h), nil
 	default:
 		return nil, nil
 	}
 }
 
-func resourceTypeAliasRows(m *model) []table.Row {
+func resourceTypeAliasRows(c *Component, h Host) []table.Row {
 	byType := make(map[string][]string)
-	for alias, typeName := range m.cfg.ResourceTypeAliases {
+	for alias, typeName := range h.Config().ResourceTypeAliases {
 		if strings.TrimSpace(alias) == "" || strings.TrimSpace(typeName) == "" {
 			continue
 		}
@@ -44,34 +44,34 @@ func resourceTypeAliasRows(m *model) []table.Row {
 	return rows
 }
 
-func credentialContextRows(m *model) []table.Row {
-	rows := make([]table.Row, 0, len(m.cfg.Credentials))
-	for _, cc := range m.cfg.Credentials {
+func credentialContextRows(c *Component, h Host) []table.Row {
+	rows := make([]table.Row, 0, len(h.Config().Credentials))
+	for _, cc := range h.Config().Credentials {
 		rows = append(rows, table.Row{
 			firstNonEmpty(cc.Alias, string(cc.ID)),
 			string(cc.Provider),
-			credentialContextParent(m, cc),
-			credentialContextDetails(m, cc),
+			credentialContextParent(c, h, cc),
+			credentialContextDetails(c, h, cc),
 		})
 	}
 	return rows
 }
 
-func credentialContextParent(m *model, cc config.Credential) string {
+func credentialContextParent(c *Component, h Host, cc config.Credential) string {
 	switch cc.Provider {
 	case config.CredentialProviderSSORole:
 		if cc.SSORole != nil {
-			return credentialAlias(m, cc.SSORole.RegistrationCredentialID)
+			return credentialAlias(c, h, cc.SSORole.RegistrationCredentialID)
 		}
 	case config.CredentialProviderAssumeRole:
 		if cc.AssumeRole != nil {
-			return credentialAlias(m, cc.AssumeRole.SourceCredentialID)
+			return credentialAlias(c, h, cc.AssumeRole.SourceCredentialID)
 		}
 	}
 	return ""
 }
 
-func credentialContextDetails(m *model, cc config.Credential) string {
+func credentialContextDetails(c *Component, h Host, cc config.Credential) string {
 	switch cc.Provider {
 	case config.CredentialProviderSDKProfile:
 		if cc.SDKProfile != nil && strings.TrimSpace(cc.SDKProfile.Profile) != "" {
@@ -82,9 +82,9 @@ func credentialContextDetails(m *model, cc config.Credential) string {
 		if cc.SSORegistration == nil {
 			return ""
 		}
-		return strings.Join(nonEmpty([]string{
+		return strings.Join(NonEmpty([]string{
 			"region " + cc.SSORegistration.Region,
-			ssoCredentialStatus(m, cc.ID),
+			ssoCredentialStatus(c, h, cc.ID),
 			cc.SSORegistration.StartURL,
 		}), " | ")
 	case config.CredentialProviderSSORole:
@@ -95,7 +95,7 @@ func credentialContextDetails(m *model, cc config.Credential) string {
 			firstNonEmpty(cc.SSORole.AccountName, cc.SSORole.AccountID),
 			cc.SSORole.RoleName,
 		}
-		return strings.Join(nonEmpty(parts), " | ")
+		return strings.Join(NonEmpty(parts), " | ")
 	case config.CredentialProviderAssumeRole:
 		if cc.AssumeRole == nil {
 			return ""
@@ -109,43 +109,43 @@ func credentialContextDetails(m *model, cc config.Credential) string {
 	}
 }
 
-func resourceTargetRows(m *model) ([]table.Row, []config.ScopeRef) {
-	rows := make([]table.Row, 0, len(m.cfg.RegionScopes)+len(m.cfg.GroupScopes))
+func resourceTargetRows(c *Component, h Host) ([]table.Row, []config.ScopeRef) {
+	rows := make([]table.Row, 0, len(h.Config().RegionScopes)+len(h.Config().GroupScopes))
 	targets := make([]config.ScopeRef, 0, cap(rows))
-	for _, rc := range m.cfg.RegionScopes {
+	for _, rc := range h.Config().RegionScopes {
 		rows = append(rows, table.Row{
 			firstNonEmpty(rc.Alias, string(rc.ID)),
 			"region",
-			regionScopeAccountID(m, rc),
+			regionScopeAccountID(c, h, rc),
 			rc.Region,
-			credentialAlias(m, rc.CredentialID),
+			credentialAlias(c, h, rc.CredentialID),
 		})
 		targets = append(targets, config.ScopeRef{Kind: config.ScopeKindRegion, ID: string(rc.ID)})
 	}
-	for _, group := range m.cfg.GroupScopes {
+	for _, group := range h.Config().GroupScopes {
 		rows = append(rows, table.Row{
 			firstNonEmpty(group.Alias, string(group.ID)),
 			"group",
-			groupAccountIDSummary(m, group),
-			groupRegionSummary(m, group),
-			groupMemberSummary(m, group),
+			groupAccountIDSummary(c, h, group),
+			groupRegionSummary(c, h, group),
+			groupMemberSummary(c, h, group),
 		})
 		targets = append(targets, config.ScopeRef{Kind: config.ScopeKindGroup, ID: string(group.ID)})
 	}
 	return rows, targets
 }
 
-func regionScopeAccountID(m *model, rc config.RegionScope) string {
-	if rt := m.resourceRuntimeByID(rc.ID); rt != nil {
-		if id := strings.TrimSpace(rt.credentialIdentity().AccountID); id != "" {
+func regionScopeAccountID(c *Component, h Host, rc config.RegionScope) string {
+	if rt := h.RegionRuntime(rc.ID); rt != nil {
+		if id := strings.TrimSpace(rt.CredentialIdentity().AccountID); id != "" {
 			return id
 		}
 	}
-	return credentialAccountID(m, rc.CredentialID)
+	return credentialAccountID(c, h, rc.CredentialID)
 }
 
-func credentialAccountID(m *model, id config.CredentialID) string {
-	cc, ok := m.contextIndex.Credentials[id]
+func credentialAccountID(c *Component, h Host, id config.CredentialID) string {
+	cc, ok := c.Index.Credentials[id]
 	if !ok {
 		return ""
 	}
@@ -156,25 +156,17 @@ func credentialAccountID(m *model, id config.CredentialID) string {
 		}
 	case config.CredentialProviderAssumeRole:
 		if cc.AssumeRole != nil {
-			return accountIDFromRoleARN(cc.AssumeRole.RoleARN)
+			return AccountIDFromRoleARN(cc.AssumeRole.RoleARN)
 		}
 	}
 	return ""
 }
 
-func accountIDFromRoleARN(arn string) string {
-	parts := strings.Split(arn, ":")
-	if len(parts) >= 5 && parts[0] == "arn" && parts[2] == "iam" {
-		return parts[4]
-	}
-	return ""
-}
-
-func groupAccountIDSummary(m *model, group config.GroupScope) string {
+func groupAccountIDSummary(c *Component, h Host, group config.GroupScope) string {
 	ids := make(map[string]struct{})
 	for _, id := range group.RegionScopeIDs {
-		if rc, ok := m.contextIndex.RegionScopes[id]; ok {
-			if accountID := regionScopeAccountID(m, rc); accountID != "" {
+		if rc, ok := c.Index.RegionScopes[id]; ok {
+			if accountID := regionScopeAccountID(c, h, rc); accountID != "" {
 				ids[accountID] = struct{}{}
 			}
 		}
@@ -182,10 +174,10 @@ func groupAccountIDSummary(m *model, group config.GroupScope) string {
 	return countOrOnlyValue(ids, "accounts")
 }
 
-func groupRegionSummary(m *model, group config.GroupScope) string {
+func groupRegionSummary(c *Component, h Host, group config.GroupScope) string {
 	regions := make(map[string]struct{})
 	for _, id := range group.RegionScopeIDs {
-		if rc, ok := m.contextIndex.RegionScopes[id]; ok && strings.TrimSpace(rc.Region) != "" {
+		if rc, ok := c.Index.RegionScopes[id]; ok && strings.TrimSpace(rc.Region) != "" {
 			regions[rc.Region] = struct{}{}
 		}
 	}
@@ -204,11 +196,11 @@ func countOrOnlyValue(values map[string]struct{}, label string) string {
 	return fmt.Sprintf("%d %s", len(values), label)
 }
 
-func ssoCredentialStatus(m *model, id config.CredentialID) string {
-	if m.creds.SSORegistrations == nil {
+func ssoCredentialStatus(c *Component, h Host, id config.CredentialID) string {
+	if c.Creds.SSORegistrations == nil {
 		return "none"
 	}
-	creds, ok := m.creds.SSORegistrations[id]
+	creds, ok := c.Creds.SSORegistrations[id]
 	if !ok || creds.IsZero() {
 		return "none"
 	}
@@ -221,42 +213,66 @@ func ssoCredentialStatus(m *model, id config.CredentialID) string {
 	return "stored"
 }
 
-func credentialAlias(m *model, id config.CredentialID) string {
-	if cc, ok := m.contextIndex.Credentials[id]; ok {
-		return firstNonEmpty(cc.Alias, string(cc.ID))
-	}
-	return string(id)
-}
-
-func resourceContextAlias(m *model, id config.RegionScopeID) string {
-	if rc, ok := m.contextIndex.RegionScopes[id]; ok {
+// RegionScopeAlias resolves a region scope's display alias.
+func (c *Component) RegionScopeAlias(id config.RegionScopeID) string {
+	if rc, ok := c.Index.RegionScopes[id]; ok {
 		return firstNonEmpty(rc.Alias, string(rc.ID))
 	}
 	return string(id)
 }
 
-func groupContextAlias(m *model, id config.GroupScopeID) string {
-	if group, ok := m.contextIndex.GroupScopes[id]; ok {
+// GroupScopeAlias resolves a group scope's display alias.
+func (c *Component) GroupScopeAlias(id config.GroupScopeID) string {
+	if group, ok := c.Index.GroupScopes[id]; ok {
 		return firstNonEmpty(group.Alias, string(group.ID))
 	}
 	return string(id)
 }
 
-func groupMemberSummary(m *model, group config.GroupScope) string {
+// CredentialAlias resolves a credential's display alias (falls back to ID).
+func (c *Component) CredentialAlias(id config.CredentialID) string {
+	if cc, ok := c.Index.Credentials[id]; ok {
+		return firstNonEmpty(cc.Alias, string(cc.ID))
+	}
+	return string(id)
+}
+
+func credentialAlias(c *Component, h Host, id config.CredentialID) string {
+	if cc, ok := c.Index.Credentials[id]; ok {
+		return firstNonEmpty(cc.Alias, string(cc.ID))
+	}
+	return string(id)
+}
+
+func resourceContextAlias(c *Component, h Host, id config.RegionScopeID) string {
+	if rc, ok := c.Index.RegionScopes[id]; ok {
+		return firstNonEmpty(rc.Alias, string(rc.ID))
+	}
+	return string(id)
+}
+
+func groupContextAlias(c *Component, h Host, id config.GroupScopeID) string {
+	if group, ok := c.Index.GroupScopes[id]; ok {
+		return firstNonEmpty(group.Alias, string(group.ID))
+	}
+	return string(id)
+}
+
+func groupMemberSummary(c *Component, h Host, group config.GroupScope) string {
 	if len(group.RegionScopeIDs) == 0 {
 		return "0 members"
 	}
 	names := make([]string, 0, len(group.RegionScopeIDs))
 	for _, id := range group.RegionScopeIDs {
-		names = append(names, resourceContextAlias(m, id))
+		names = append(names, resourceContextAlias(c, h, id))
 	}
 	return fmt.Sprintf("%d: %s", len(group.RegionScopeIDs), strings.Join(names, ", "))
 }
 
-func resourceContextAliases(m *model, ids []config.RegionScopeID) []string {
+func resourceContextAliases(c *Component, h Host, ids []config.RegionScopeID) []string {
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, resourceContextAlias(m, id))
+		out = append(out, resourceContextAlias(c, h, id))
 	}
 	return out
 }

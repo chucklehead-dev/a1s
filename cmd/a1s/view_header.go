@@ -25,7 +25,7 @@ func (m model) shellBodyTitle() string {
 	case screenResourceDetail:
 		return m.resourceDetailTitle()
 	case screenContextTable:
-		return m.contextTable.displayTitle()
+		return tableTitleWithCount(m.contexts.Table.Title(), "", m.contexts.Table.RowCount())
 	default:
 		return ""
 	}
@@ -146,8 +146,8 @@ func (m model) headerContextValue() string {
 
 func (m model) headerCredentialValue() string {
 	if m.activeRegionScope != nil {
-		id := string(m.activeRegionScope.context.CredentialID)
-		if ctx, ok := m.contextIndex.Credentials[m.activeRegionScope.context.CredentialID]; ok {
+		id := string(m.activeRegionScope.Context.CredentialID)
+		if ctx, ok := m.contexts.Index.Credentials[m.activeRegionScope.Context.CredentialID]; ok {
 			return firstNonEmpty(ctx.Alias, id) + " [" + credentialProviderLabel(ctx.Provider) + "]"
 		}
 		if id != "" {
@@ -199,8 +199,8 @@ func (m model) headerRegionValue() string {
 	if m.aws != nil && m.aws.region != "" {
 		return m.aws.region
 	}
-	if m.activeRegionScope != nil && m.activeRegionScope.context.Region != "" {
-		return m.activeRegionScope.context.Region
+	if m.activeRegionScope != nil && m.activeRegionScope.Context.Region != "" {
+		return m.activeRegionScope.Context.Region
 	}
 	return "n/a"
 }
@@ -217,7 +217,7 @@ func (m model) activeScopeDisplayAlias() string {
 
 func (m model) activeRegionScopeID() config.RegionScopeID {
 	if m.activeRegionScope != nil {
-		return m.activeRegionScope.id()
+		return m.activeRegionScope.ID()
 	}
 	if m.activeTarget.Kind == config.ScopeKindRegion && m.activeTarget.ID != "" {
 		return config.RegionScopeID(m.activeTarget.ID)
@@ -234,11 +234,11 @@ func (m model) groupDistinctCredentialCount() int {
 		if member == nil {
 			continue
 		}
-		if id := strings.TrimSpace(string(member.context.CredentialID)); id != "" {
+		if id := strings.TrimSpace(string(member.Context.CredentialID)); id != "" {
 			values[id] = struct{}{}
 			continue
 		}
-		if id := strings.TrimSpace(string(member.credentialIdentity().CredentialID)); id != "" {
+		if id := strings.TrimSpace(string(member.CredentialIdentity().CredentialID)); id != "" {
 			values[id] = struct{}{}
 		}
 	}
@@ -251,7 +251,7 @@ func (m model) groupDistinctAccountCount() int {
 		if member == nil {
 			continue
 		}
-		identity := member.credentialIdentity()
+		identity := member.CredentialIdentity()
 		account := strings.TrimSpace(identity.AccountID)
 		if account == "" {
 			account = strings.TrimSpace(identity.AccountName)
@@ -269,7 +269,7 @@ func (m model) groupDistinctRegionCount() int {
 		if member == nil {
 			continue
 		}
-		if region := strings.TrimSpace(member.region()); region != "" {
+		if region := strings.TrimSpace(member.Region()); region != "" {
 			values[region] = struct{}{}
 		}
 	}

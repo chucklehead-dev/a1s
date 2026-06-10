@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"testing"
 	"time"
@@ -23,9 +24,9 @@ func TestContextTableSsoRowsDoNotExposeSecrets(t *testing.T) {
 	m := newModel(st, cfg, creds)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 
-	got := m.contextTable.view(&m)
+	got := m.contexts.TableView(&m)
 	if !strings.Contains(got, "corp") || !strings.Contains(got, "registered") || !strings.Contains(got, "ssoRegistration") {
 		t.Fatalf("credential table missing SSO registration row data:\n%s", got)
 	}
@@ -40,19 +41,19 @@ func TestContextTableSSOSubmitCreatesRegistrationCredentialAndOpensModal(t *test
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	m.state = screenResourceList
 	m.aws = &awsSession{accountName: "existing", typeName: "AWS::S3::Bucket"}
-	_ = m.openContextTable(contextTableCredentials)
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'r', Text: "r"})
-	m.contextTable.forms.sso.SetValue(contextSSOAliasField, "corp-sso")
-	m.contextTable.forms.sso.SetValue(contextSSOStartURLField, "https://corp.awsapps.com/start")
-	m.contextTable.forms.sso.SetValue(contextSSORegionField, "us-west-2")
+	_ = m.openContextTable(contexts.TableCredentials)
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+	m.contexts.Table.Forms.SSO.SetValue(contexts.SSOAliasField, "corp-sso")
+	m.contexts.Table.Forms.SSO.SetValue(contexts.SSOStartURLField, "https://corp.awsapps.com/start")
+	m.contexts.Table.Forms.SSO.SetValue(contexts.SSORegionField, "us-west-2")
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd == nil {
 		t.Fatal("SSO registration creation should start registration and authorization")
 	}
-	if m.state != screenContextTable || m.overlay != overlayNone || m.contextTable.mode != contextTableModeSSORegistrationModal {
-		t.Fatalf("state=%v overlay=%v mode=%v, want registration modal", m.state, m.overlay, m.contextTable.mode)
+	if m.state != screenContextTable || m.overlay != overlayNone || m.contexts.Table.Mode != contexts.TableModeSSORegistrationModal {
+		t.Fatalf("state=%v overlay=%v mode=%v, want registration modal", m.state, m.overlay, m.contexts.Table.Mode)
 	}
 	if !m.spinnerActive {
 		t.Fatal("auto authorization should activate the spinner")
@@ -60,7 +61,7 @@ func TestContextTableSSOSubmitCreatesRegistrationCredentialAndOpensModal(t *test
 	if m.aws == nil || m.aws.accountName != "existing" || m.aws.typeName != "AWS::S3::Bucket" {
 		t.Fatalf("browser aws session was clobbered: %#v", m.aws)
 	}
-	got, ok := credentialContextByID(m.cfg, "corp-sso")
+	got, ok := contexts.CredentialContextByID(m.cfg, "corp-sso")
 	if !ok || got.Provider != config.CredentialProviderSSORegistration || got.SSORegistration == nil || got.SSORegistration.StartURL != "https://corp.awsapps.com/start" || got.SSORegistration.Region != "us-west-2" {
 		t.Fatalf("created credential = %#v, ok=%v", got, ok)
 	}
@@ -68,7 +69,7 @@ func TestContextTableSSOSubmitCreatesRegistrationCredentialAndOpensModal(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := credentialContextByID(stored, "corp-sso"); !ok || got.Provider != config.CredentialProviderSSORegistration {
+	if got, ok := contexts.CredentialContextByID(stored, "corp-sso"); !ok || got.Provider != config.CredentialProviderSSORegistration {
 		t.Fatalf("stored SSO registration credential = %#v ok=%v", got, ok)
 	}
 }
@@ -82,21 +83,21 @@ func TestContextTableSSOModalDeviceAuthStartedPersistsRegistrationAndStatus(t *t
 	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
-	_ = m.openContextTable(contextTableCredentials)
-	_ = m.contextTable.openSSORegistrationModal(&m, "corp-sso")
+	_ = m.openContextTable(contexts.TableCredentials)
+	_ = m.contexts.OpenSSORegistrationModal(&m, "corp-sso")
 	expires := time.Now().Add(time.Hour)
 
-	m = step(m, deviceAuthStartedMsg{
-		clientID:                "client-id",
-		clientSecret:            "secret-value",
-		deviceCode:              "device-code",
-		verificationURIComplete: "https://device.example/verify",
-		interval:                1,
-		expiresIn:               600,
-		registrationExpires:     expires,
+	m = step(m, contexts.DeviceAuthStartedMsg{
+		ClientID:                "client-id",
+		ClientSecret:            "secret-value",
+		DeviceCode:              "device-code",
+		VerificationURIComplete: "https://device.example/verify",
+		Interval:                1,
+		ExpiresIn:               600,
+		RegistrationExpires:     expires,
 	})
 
-	got := m.creds.SSORegistrations["corp-sso"]
+	got := m.contexts.Creds.SSORegistrations["corp-sso"]
 	if got.ClientID != "client-id" || got.ClientSecret != "secret-value" {
 		t.Fatalf("SSO registration creds = %#v", got)
 	}
@@ -107,13 +108,13 @@ func TestContextTableSSOModalDeviceAuthStartedPersistsRegistrationAndStatus(t *t
 	if stored.SSORegistrations["corp-sso"].ClientSecret != "secret-value" {
 		t.Fatalf("stored SSO registration creds = %#v", stored.SSORegistrations["corp-sso"])
 	}
-	if m.contextTable.ssoRegistration == nil || m.contextTable.ssoRegistration.clientID != "client-id" {
-		t.Fatalf("modal SSO client was not updated: %#v", m.contextTable.ssoRegistration)
+	if m.contexts.Table.SSORegistration == nil || m.contexts.Table.SSORegistration.CredsSnapshot().ClientID != "client-id" {
+		t.Fatalf("modal SSO client was not updated: %#v", m.contexts.Table.SSORegistration)
 	}
-	if !m.contextTable.ssoAuthWaiting || m.contextTable.ssoAuthURI != "https://device.example/verify" {
-		t.Fatalf("auth waiting=%v uri=%q", m.contextTable.ssoAuthWaiting, m.contextTable.ssoAuthURI)
+	if !m.contexts.Table.SSOAuthWaiting || m.contexts.Table.SSOAuthURI != "https://device.example/verify" {
+		t.Fatalf("auth waiting=%v uri=%q", m.contexts.Table.SSOAuthWaiting, m.contexts.Table.SSOAuthURI)
 	}
-	view := m.contextTable.ssoRegistrationModalView(&m)
+	view := m.contexts.TableView(&m)
 	if strings.Contains(view, "unregistered") || !strings.Contains(view, "client-id") || !strings.Contains(view, expires.Format(time.RFC3339)) {
 		t.Fatalf("modal status did not reflect persisted registration:\n%s", view)
 	}
@@ -125,7 +126,7 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	reg := testSSORegistrationCredential("corp-sso", "corp")
 	m.cfg.Credentials = append(m.cfg.Credentials, reg)
-	m.creds = config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
+	m.contexts.Creds = config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
 		"corp-sso": {
 			ClientID:            "client-id",
 			ClientSecret:        "secret-value",
@@ -135,23 +136,23 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
-	_ = m.openContextTable(contextTableCredentials)
-	_ = m.contextTable.openSSORegistrationModal(&m, "corp-sso")
-	m.contextTable.ssoAuthURI = "https://device.example/verify"
-	m.contextTable.ssoAuthWaiting = true
-	m.contextTable.ssoAuthParams = deviceAuthParams{
-		clientID:     "client-id",
-		clientSecret: "secret-value",
-		deviceCode:   "device-code",
-		interval:     time.Second,
-		deadline:     time.Now().Add(time.Minute),
+	_ = m.openContextTable(contexts.TableCredentials)
+	_ = m.contexts.OpenSSORegistrationModal(&m, "corp-sso")
+	m.contexts.Table.SSOAuthURI = "https://device.example/verify"
+	m.contexts.Table.SSOAuthWaiting = true
+	m.contexts.Table.SSOAuthParams = contexts.DeviceAuthParams{
+		ClientID:     "client-id",
+		ClientSecret: "secret-value",
+		DeviceCode:   "device-code",
+		Interval:     time.Second,
+		Deadline:     time.Now().Add(time.Minute),
 	}
 	m.spinnerActive = true
 	tokenExpires := time.Now().Add(time.Hour)
 
-	m = step(m, authCompleteMsg{accessToken: "access-token", refreshToken: "refresh-token", tokenExpires: tokenExpires})
+	m = step(m, contexts.AuthCompleteMsg{AccessToken: "access-token", RefreshToken: "refresh-token", TokenExpires: tokenExpires})
 
-	got := m.creds.SSORegistrations["corp-sso"]
+	got := m.contexts.Creds.SSORegistrations["corp-sso"]
 	if got.AccessToken != "access-token" || got.RefreshToken != "refresh-token" {
 		t.Fatalf("SSO registration token creds = %#v", got)
 	}
@@ -162,13 +163,13 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 	if stored.SSORegistrations["corp-sso"].RefreshToken != "refresh-token" {
 		t.Fatalf("stored SSO registration token creds = %#v", stored.SSORegistrations["corp-sso"])
 	}
-	if m.contextTable.mode != contextTableModeSSORegistrationModal {
-		t.Fatalf("mode = %v, want SSO registration modal", m.contextTable.mode)
+	if m.contexts.Table.Mode != contexts.TableModeSSORegistrationModal {
+		t.Fatalf("mode = %v, want SSO registration modal", m.contexts.Table.Mode)
 	}
-	if m.contextTable.ssoAuthWaiting || m.contextTable.ssoAuthURI != "" || m.spinnerActive {
-		t.Fatalf("auth prompt still visible: waiting=%v uri=%q spinner=%v", m.contextTable.ssoAuthWaiting, m.contextTable.ssoAuthURI, m.spinnerActive)
+	if m.contexts.Table.SSOAuthWaiting || m.contexts.Table.SSOAuthURI != "" || m.spinnerActive {
+		t.Fatalf("auth prompt still visible: waiting=%v uri=%q spinner=%v", m.contexts.Table.SSOAuthWaiting, m.contexts.Table.SSOAuthURI, m.spinnerActive)
 	}
-	view := m.contextTable.ssoRegistrationModalView(&m)
+	view := m.contexts.TableView(&m)
 	if strings.Contains(view, "Authorization URL") || !strings.Contains(view, tokenExpires.Format(time.RFC3339)) {
 		t.Fatalf("modal status did not reflect completed authorization:\n%s", view)
 	}

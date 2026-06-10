@@ -1,4 +1,4 @@
-package main
+package contexts
 
 import (
 	"fmt"
@@ -7,56 +7,58 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
-type contextDeletePlan struct {
-	kind           contextTableKind
-	credentialIDs  map[config.CredentialID]struct{}
-	resourceIDs    map[config.RegionScopeID]struct{}
-	groupIDs       map[config.GroupScopeID]struct{}
-	modifiedGroups map[config.GroupScopeID][]config.RegionScopeID
-	lines          []string
+type DeletePlan struct {
+	Kind           TableKind
+	CredentialIDs  map[config.CredentialID]struct{}
+	ResourceIDs    map[config.RegionScopeID]struct{}
+	GroupIDs       map[config.GroupScopeID]struct{}
+	ModifiedGroups map[config.GroupScopeID][]config.RegionScopeID
+	Lines          []string
 }
 
-func (s *contextTableScreen) buildDeletePlan(m *model) contextDeletePlan {
-	plan := newContextDeletePlan(s.kind)
-	switch s.kind {
-	case contextTableCredentials:
-		cursor := s.tbl.Cursor()
-		if cursor >= 0 && cursor < len(m.cfg.Credentials) {
-			plan.addCredential(m.cfg, m.cfg.Credentials[cursor].ID)
+func (c *Component) buildDeletePlan(h Host) DeletePlan {
+	s := &c.Table
+	_ = s
+	plan := newDeletePlan(s.Kind)
+	switch s.Kind {
+	case TableCredentials:
+		cursor := s.Tbl.Cursor()
+		if cursor >= 0 && cursor < len(h.Config().Credentials) {
+			plan.addCredential((*h.Config()), h.Config().Credentials[cursor].ID)
 		}
-	case contextTableResources:
-		if s.marks.Count() > 0 {
-			for _, ref := range s.target {
-				if s.marks.Marked(ref) {
-					plan.addTarget(m.cfg, ref)
+	case TableResources:
+		if s.Marks.Count() > 0 {
+			for _, ref := range s.Target {
+				if s.Marks.Marked(ref) {
+					plan.addTarget((*h.Config()), ref)
 				}
 			}
 		} else {
-			cursor := s.tbl.Cursor()
-			if cursor >= 0 && cursor < len(s.target) {
-				plan.addTarget(m.cfg, s.target[cursor])
+			cursor := s.Tbl.Cursor()
+			if cursor >= 0 && cursor < len(s.Target) {
+				plan.addTarget((*h.Config()), s.Target[cursor])
 			}
 		}
 	}
-	plan.computeGroupMutations(m.cfg)
+	plan.computeGroupMutations((*h.Config()))
 	return plan
 }
 
-func newContextDeletePlan(kind contextTableKind) contextDeletePlan {
-	return contextDeletePlan{
-		kind:           kind,
-		credentialIDs:  map[config.CredentialID]struct{}{},
-		resourceIDs:    map[config.RegionScopeID]struct{}{},
-		groupIDs:       map[config.GroupScopeID]struct{}{},
-		modifiedGroups: map[config.GroupScopeID][]config.RegionScopeID{},
+func newDeletePlan(kind TableKind) DeletePlan {
+	return DeletePlan{
+		Kind:           kind,
+		CredentialIDs:  map[config.CredentialID]struct{}{},
+		ResourceIDs:    map[config.RegionScopeID]struct{}{},
+		GroupIDs:       map[config.GroupScopeID]struct{}{},
+		ModifiedGroups: map[config.GroupScopeID][]config.RegionScopeID{},
 	}
 }
 
-func (p *contextDeletePlan) empty() bool {
-	return len(p.credentialIDs) == 0 && len(p.resourceIDs) == 0 && len(p.groupIDs) == 0
+func (p *DeletePlan) empty() bool {
+	return len(p.CredentialIDs) == 0 && len(p.ResourceIDs) == 0 && len(p.GroupIDs) == 0
 }
 
-func (p *contextDeletePlan) addTarget(cfg config.Config, ref config.ScopeRef) {
+func (p *DeletePlan) addTarget(cfg config.Config, ref config.ScopeRef) {
 	switch ref.Kind {
 	case config.ScopeKindRegion:
 		p.addResource(cfg, config.RegionScopeID(ref.ID))
@@ -65,12 +67,12 @@ func (p *contextDeletePlan) addTarget(cfg config.Config, ref config.ScopeRef) {
 	}
 }
 
-func (p *contextDeletePlan) addCredential(cfg config.Config, id config.CredentialID) {
-	if _, ok := p.credentialIDs[id]; ok || id == "" {
+func (p *DeletePlan) addCredential(cfg config.Config, id config.CredentialID) {
+	if _, ok := p.CredentialIDs[id]; ok || id == "" {
 		return
 	}
-	p.credentialIDs[id] = struct{}{}
-	if credential, ok := credentialContextByID(cfg, id); ok && credential.Provider == config.CredentialProviderSSORegistration {
+	p.CredentialIDs[id] = struct{}{}
+	if credential, ok := CredentialContextByID(cfg, id); ok && credential.Provider == config.CredentialProviderSSORegistration {
 		for _, child := range cfg.Credentials {
 			if child.Provider == config.CredentialProviderSSORole && child.SSORole != nil && child.SSORole.RegistrationCredentialID == id {
 				p.addCredential(cfg, child.ID)
@@ -89,7 +91,8 @@ func (p *contextDeletePlan) addCredential(cfg config.Config, id config.Credentia
 	}
 }
 
-func credentialContextByID(cfg config.Config, id config.CredentialID) (config.Credential, bool) {
+// CredentialContextByID looks a credential up by ID in raw config order.
+func CredentialContextByID(cfg config.Config, id config.CredentialID) (config.Credential, bool) {
 	for _, credential := range cfg.Credentials {
 		if credential.ID == id {
 			return credential, true
@@ -98,20 +101,20 @@ func credentialContextByID(cfg config.Config, id config.CredentialID) (config.Cr
 	return config.Credential{}, false
 }
 
-func (p *contextDeletePlan) addResource(cfg config.Config, id config.RegionScopeID) {
-	if _, ok := p.resourceIDs[id]; ok || id == "" {
+func (p *DeletePlan) addResource(cfg config.Config, id config.RegionScopeID) {
+	if _, ok := p.ResourceIDs[id]; ok || id == "" {
 		return
 	}
-	p.resourceIDs[id] = struct{}{}
+	p.ResourceIDs[id] = struct{}{}
 	for {
 		addedGroup := false
 		for _, group := range cfg.GroupScopes {
-			if _, deleted := p.groupIDs[group.ID]; deleted {
+			if _, deleted := p.GroupIDs[group.ID]; deleted {
 				continue
 			}
 			remaining := 0
 			for _, member := range group.RegionScopeIDs {
-				if _, deleted := p.resourceIDs[member]; !deleted {
+				if _, deleted := p.ResourceIDs[member]; !deleted {
 					remaining++
 				}
 			}
@@ -126,23 +129,23 @@ func (p *contextDeletePlan) addResource(cfg config.Config, id config.RegionScope
 	}
 }
 
-func (p *contextDeletePlan) addGroup(id config.GroupScopeID) {
+func (p *DeletePlan) addGroup(id config.GroupScopeID) {
 	if id == "" {
 		return
 	}
-	p.groupIDs[id] = struct{}{}
-	delete(p.modifiedGroups, id)
+	p.GroupIDs[id] = struct{}{}
+	delete(p.ModifiedGroups, id)
 }
 
-func (p *contextDeletePlan) computeGroupMutations(cfg config.Config) {
+func (p *DeletePlan) computeGroupMutations(cfg config.Config) {
 	for _, group := range cfg.GroupScopes {
-		if _, deleted := p.groupIDs[group.ID]; deleted {
+		if _, deleted := p.GroupIDs[group.ID]; deleted {
 			continue
 		}
 		changed := false
 		members := make([]config.RegionScopeID, 0, len(group.RegionScopeIDs))
 		for _, member := range group.RegionScopeIDs {
-			if _, deleted := p.resourceIDs[member]; deleted {
+			if _, deleted := p.ResourceIDs[member]; deleted {
 				changed = true
 				continue
 			}
@@ -152,29 +155,29 @@ func (p *contextDeletePlan) computeGroupMutations(cfg config.Config) {
 			if len(members) == 0 {
 				p.addGroup(group.ID)
 			} else {
-				p.modifiedGroups[group.ID] = members
+				p.ModifiedGroups[group.ID] = members
 			}
 		}
 	}
 }
 
-func (p *contextDeletePlan) finish(m *model) {
-	p.lines = p.previewLines(m)
+func (p *DeletePlan) finish(c *Component, h Host) {
+	p.Lines = p.previewLines(c, h)
 }
 
-func (p contextDeletePlan) previewLines(m *model) []string {
+func (p *DeletePlan) previewLines(c *Component, h Host) []string {
 	lines := []string{}
-	for _, id := range sortedCredentialIDs(p.credentialIDs) {
-		lines = append(lines, "Credential: "+credentialAlias(m, id))
+	for _, id := range sortedCredentialIDs(p.CredentialIDs) {
+		lines = append(lines, "Credential: "+credentialAlias(c, h, id))
 	}
-	for _, id := range sortedResourceIDs(p.resourceIDs) {
-		lines = append(lines, "Region scope: "+resourceContextAlias(m, id))
+	for _, id := range sortedResourceIDs(p.ResourceIDs) {
+		lines = append(lines, "Region scope: "+resourceContextAlias(c, h, id))
 	}
-	for _, id := range sortedGroupIDs(p.groupIDs) {
-		lines = append(lines, "Group scope: "+groupContextAlias(m, id))
+	for _, id := range sortedGroupIDs(p.GroupIDs) {
+		lines = append(lines, "Group scope: "+groupContextAlias(c, h, id))
 	}
-	for _, id := range sortedModifiedGroupIDs(p.modifiedGroups) {
-		lines = append(lines, fmt.Sprintf("Update group: %s (%d member(s) remain)", groupContextAlias(m, id), len(p.modifiedGroups[id])))
+	for _, id := range sortedModifiedGroupIDs(p.ModifiedGroups) {
+		lines = append(lines, fmt.Sprintf("Update group: %s (%d member(s) remain)", groupContextAlias(c, h, id), len(p.ModifiedGroups[id])))
 	}
 	if len(lines) == 0 {
 		return []string{"No credential or scope records selected."}
@@ -182,39 +185,39 @@ func (p contextDeletePlan) previewLines(m *model) []string {
 	return lines
 }
 
-func applyContextDeletePlan(cfg *config.Config, creds *config.Creds, plan contextDeletePlan) (bool, bool) {
+func applyContextDeletePlan(cfg *config.Config, creds *config.Creds, plan DeletePlan) (bool, bool) {
 	removedActive := activeTargetDeleted(cfg.ActiveScope, plan)
 	modifiedActiveGroup := cfg.ActiveScope.Kind == config.ScopeKindGroup && plan.groupModified(config.GroupScopeID(cfg.ActiveScope.ID))
 	if removedActive {
 		cfg.ActiveScope = config.ActiveScope{}
 	}
-	cfg.Credentials = filterCredentials(cfg.Credentials, plan.credentialIDs)
-	cfg.RegionScopes = filterRegionScopes(cfg.RegionScopes, plan.resourceIDs)
+	cfg.Credentials = filterCredentials(cfg.Credentials, plan.CredentialIDs)
+	cfg.RegionScopes = filterRegionScopes(cfg.RegionScopes, plan.ResourceIDs)
 	cfg.GroupScopes = rewriteGroupScopes(cfg.GroupScopes, plan)
 	cfg.ScopeAliasReservations = filterScopeAliasReservations(cfg.ScopeAliasReservations, plan)
 	if creds.SSORegistrations != nil {
-		for id := range plan.credentialIDs {
+		for id := range plan.CredentialIDs {
 			delete(creds.SSORegistrations, id)
 		}
 	}
 	return removedActive, modifiedActiveGroup
 }
 
-func activeTargetDeleted(active config.ActiveScope, plan contextDeletePlan) bool {
+func activeTargetDeleted(active config.ActiveScope, plan DeletePlan) bool {
 	switch active.Kind {
 	case config.ScopeKindRegion:
-		_, ok := plan.resourceIDs[config.RegionScopeID(active.ID)]
+		_, ok := plan.ResourceIDs[config.RegionScopeID(active.ID)]
 		return ok
 	case config.ScopeKindGroup:
-		_, ok := plan.groupIDs[config.GroupScopeID(active.ID)]
+		_, ok := plan.GroupIDs[config.GroupScopeID(active.ID)]
 		return ok
 	default:
 		return false
 	}
 }
 
-func (p contextDeletePlan) groupModified(id config.GroupScopeID) bool {
-	_, ok := p.modifiedGroups[id]
+func (p DeletePlan) groupModified(id config.GroupScopeID) bool {
+	_, ok := p.ModifiedGroups[id]
 	return ok
 }
 
@@ -238,13 +241,13 @@ func filterRegionScopes(values []config.RegionScope, deleted map[config.RegionSc
 	return out
 }
 
-func rewriteGroupScopes(values []config.GroupScope, plan contextDeletePlan) []config.GroupScope {
+func rewriteGroupScopes(values []config.GroupScope, plan DeletePlan) []config.GroupScope {
 	out := values[:0]
 	for _, value := range values {
-		if _, ok := plan.groupIDs[value.ID]; ok {
+		if _, ok := plan.GroupIDs[value.ID]; ok {
 			continue
 		}
-		if members, ok := plan.modifiedGroups[value.ID]; ok {
+		if members, ok := plan.ModifiedGroups[value.ID]; ok {
 			value.RegionScopeIDs = append([]config.RegionScopeID(nil), members...)
 		}
 		out = append(out, value)
@@ -252,16 +255,16 @@ func rewriteGroupScopes(values []config.GroupScope, plan contextDeletePlan) []co
 	return out
 }
 
-func filterScopeAliasReservations(values []config.ScopeAliasReservation, plan contextDeletePlan) []config.ScopeAliasReservation {
+func filterScopeAliasReservations(values []config.ScopeAliasReservation, plan DeletePlan) []config.ScopeAliasReservation {
 	out := values[:0]
 	for _, value := range values {
 		switch value.OwnerKind {
 		case config.AliasOwnerRegionScope:
-			if _, ok := plan.resourceIDs[config.RegionScopeID(value.OwnerID)]; ok {
+			if _, ok := plan.ResourceIDs[config.RegionScopeID(value.OwnerID)]; ok {
 				continue
 			}
 		case config.AliasOwnerGroupScope:
-			if _, ok := plan.groupIDs[config.GroupScopeID(value.OwnerID)]; ok {
+			if _, ok := plan.GroupIDs[config.GroupScopeID(value.OwnerID)]; ok {
 				continue
 			}
 		}

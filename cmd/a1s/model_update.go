@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 
@@ -35,7 +36,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleErrMsg(msg)
 		return m, nil
 
-	case ssoAccountRolesStreamMsg:
+	case contexts.ErrMsg:
+		m.showErrorModal("Operation failed", msg.Err)
+		return m, nil
+
+	case contexts.SSOAccountRolesStreamMsg:
 		return m, m.handleSsoAccountRolesStream(msg)
 
 	case browse.PageMsg:
@@ -109,12 +114,12 @@ func (m *model) handleErrMsg(msg errMsg) {
 	m.showErrorModal("Operation failed", msg.err)
 }
 
-func (m *model) handleSsoAccountRolesStream(msg ssoAccountRolesStreamMsg) tea.Cmd {
-	if m.state == screenContextTable && m.contextTable.mode == contextTableModeA1SSSOAccountRoles {
-		return m.contextTable.updateA1SSOAccountRolesStream(m, msg)
+func (m *model) handleSsoAccountRolesStream(msg contexts.SSOAccountRolesStreamMsg) tea.Cmd {
+	if m.state == screenContextTable && m.contexts.InSSORolesMode() {
+		return m.contexts.HandleSSOAccountRolesStream(m, msg)
 	}
-	if !msg.event.done && msg.event.err == nil {
-		return waitForSsoAccountRolesStream(msg.events)
+	if !msg.Event.Done && msg.Event.Err == nil {
+		return contexts.WaitForSsoAccountRolesStream(msg.Events)
 	}
 	return nil
 }
@@ -199,9 +204,9 @@ func (m *model) handleResumeSession() tea.Cmd {
 		return cmd
 	}
 	if len(m.cfg.Credentials) == 0 && len(m.cfg.RegionScopes) == 0 && len(m.cfg.GroupScopes) == 0 {
-		return m.openContextTable(contextTableCredentials)
+		return m.openContextTable(contexts.TableCredentials)
 	}
-	return m.openContextTable(contextTableResources)
+	return m.openContextTable(contexts.TableResources)
 }
 
 func (m *model) updateScreen(msg tea.Msg) tea.Cmd {
@@ -291,7 +296,7 @@ func (m *model) commandPaletteAvailable() bool {
 	case screenResourceList, screenResourceDetail:
 		return true
 	case screenContextTable:
-		return m.contextTable.mode == contextTableModeTable
+		return m.contexts.Table.Mode == contexts.TableModeTable
 	default:
 		return false
 	}
@@ -320,7 +325,7 @@ func (m *model) textEntryFocused() bool {
 	case screenResourceType:
 		return m.resourceType.prompt.Focused()
 	case screenContextTable:
-		return m.contextTable.textEntryFocused()
+		return m.contexts.TableTextEntryFocused()
 	}
 	return false
 }

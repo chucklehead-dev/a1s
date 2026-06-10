@@ -13,6 +13,7 @@ package main
 // correct, in-scope tool here.
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -168,11 +169,11 @@ func boundedBodyScenarios(t *testing.T) []struct {
 			return m
 		}
 	}
-	contextScreen := func(kind contextTableKind) func() model {
+	contextScreen := func(kind contexts.TableKind) func() model {
 		return func() model {
 			m := withSession(newTestModel(t))
 			m.state = screenContextTable
-			_ = m.contextTable.open(&m, kind)
+			_ = m.contexts.OpenTable(&m, kind)
 			m.propagateSize()
 			return m
 		}
@@ -190,8 +191,8 @@ func boundedBodyScenarios(t *testing.T) []struct {
 			return m
 		}},
 		{"typePaletteOverlay", overlay(overlayTypePalette, func(m *model) { m.resourceType.setItems(sampleTypes) })},
-		{"contextCredentialsScreen", contextScreen(contextTableCredentials)},
-		{"contextResourcesScreen", contextScreen(contextTableResources)},
+		{"contextCredentialsScreen", contextScreen(contexts.TableCredentials)},
+		{"contextResourcesScreen", contextScreen(contexts.TableResources)},
 	}
 }
 

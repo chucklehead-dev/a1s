@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_credential_encryption.go`
 
-`credentialEncryptionScreen` is the first-use modal passphrase prompt that must
+`contexts.EncryptionScreen (internal/app/contexts)` is the first-use modal passphrase prompt that must
 succeed before sensitive SSO credential material can be written to
 `credentials.yaml`. It opens with a deferred `credentialEncryptionAction` and
 runs it once the store has a passphrase.

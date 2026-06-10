@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
@@ -66,23 +67,20 @@ type model struct {
 
 	aws                 *awsSession
 	browseRegionScopeID config.RegionScopeID
-	contextIndex        config.ScopeIndex
-	contextIssues       []string
-	contextRuntime      *contextRuntime
 	contextTableReturn  contextTableReturn
 	activeTarget        config.ScopeRef
-	activeRegionScope   *resourceContextRuntime
+	activeRegionScope   *contexts.RegionRuntime
 	activeGroupScopeID  config.GroupScopeID
-	activeGroupMembers  []*resourceContextRuntime
+	activeGroupMembers  []*contexts.RegionRuntime
 	groupBrowse         groupBrowse
 	store               *config.Store
 	cfg                 config.Config
-	creds               config.Creds
 	typeCache           map[string][]list.Item
-	browse              browse.Component  // the browse cluster (internal/app/browse): session caches + deps
-	mutate              mutate.Component  // the mutate cluster (internal/app/mutate): write-flow state + deps
-	typeStore           *typecache.Cache  // persistent (user cache dir) type-description cache; nil = disabled (tests)
-	scopeStore          *scopecache.Cache // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
+	browse              browse.Component   // the browse cluster (internal/app/browse): session caches + deps
+	mutate              mutate.Component   // the mutate cluster (internal/app/mutate): write-flow state + deps
+	contexts            contexts.Component // the contexts cluster (internal/app/contexts): scope index/creds/runtime
+	typeStore           *typecache.Cache   // persistent (user cache dir) type-description cache; nil = disabled (tests)
+	scopeStore          *scopecache.Cache  // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
 	gen                 int       // current browse generation, for stale-result rejection
 	providers           providers // test seam for AWS loader construction; zero value = production wiring
@@ -93,12 +91,9 @@ type model struct {
 	spinner       spinner.Model
 	spinnerActive bool
 
-	resourceType     resourceTypeScreen
-	groupedErrs      groupedErrorsScreen
-	contextTable     contextTableScreen
-	errorModal       errorModalScreen
-	credentialPrompt credentialPromptScreen
-	encryptionPrompt credentialEncryptionScreen
+	resourceType resourceTypeScreen
+	groupedErrs  groupedErrorsScreen
+	errorModal   errorModalScreen
 }
 
 type listingError struct {
@@ -130,7 +125,6 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		state:      screenResourceType,
 		store:      rt.Store,
 		cfg:        cfg,
-		creds:      rt.Creds,
 		typeCache:  make(map[string][]list.Item),
 		typeStore:  rt.TypeStore,
 		scopeStore: rt.ScopeStore,
@@ -159,19 +153,20 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Keys:     appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles:   m.styles,
 	})
-	m.contextIndex, m.contextIssues = cfg.ScopeIndex(builtinCommandAliases())
-	if len(m.contextIssues) == 0 {
-		m.contextRuntime = newContextRuntime(m.contextIndex, newContextCredentialResolver(m.contextIndex, m.creds))
-	}
+	m.contexts = contexts.New(contexts.Options{
+		Keys:            appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles:          m.styles,
+		ScopeCache:      m.scopeStore,
+		ReservedAliases: builtinCommandAliases(),
+	})
+	m.contexts.Init(cfg, rt.Creds)
 	m.resourceType = newResourceTypeScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
-	m.contextTable = newContextTableScreen()
-	m.credentialPrompt = newCredentialPromptScreen()
 	m.errorModal = newErrorModalScreen()
-	m.encryptionPrompt = newCredentialEncryptionScreen()
 	m.resourceType.showCommands(&m)
 	if p, ok := rt.Dependencies.ModelProviders.(providers); ok {
 		m.providers = p
+		m.contexts.Session.Loaders = contexts.Loaders{Accounts: p.accounts, Regions: p.regions}
 	}
 	return m
 }

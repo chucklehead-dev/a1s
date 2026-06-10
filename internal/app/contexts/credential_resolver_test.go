@@ -1,4 +1,4 @@
-package main
+package contexts
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
-func a1sSSOResolverFixture(t *testing.T, creds config.Creds) *contextCredentialResolver {
+func a1sSSOResolverFixture(t *testing.T, creds config.Creds) *CredentialResolver {
 	t.Helper()
 	cfg := config.Config{
 		Credentials: []config.Credential{
@@ -43,7 +43,7 @@ func a1sSSOResolverFixture(t *testing.T, creds config.Creds) *contextCredentialR
 	if len(issues) != 0 {
 		t.Fatalf("ScopeIndex issues: %v", issues)
 	}
-	return newContextCredentialResolver(idx, creds)
+	return NewCredentialResolver(idx, creds)
 }
 
 func validSSOCreds() config.SSOCreds {
@@ -97,13 +97,13 @@ func TestContextCredentialResolverSSORoleChallengesWhenAuthorizationMissing(t *t
 		"sso-prod": {ClientID: "client", ClientSecret: "secret", RegistrationExpires: time.Now().Add(time.Hour)},
 	}})
 	_, err := resolver.ResolveCredential(context.Background(), "prod-admin")
-	challenge, ok := isCredentialChallenge(err)
+	challenge, ok := IsChallenge(err)
 	if !ok {
-		t.Fatalf("ResolveCredential error = %v, want credentialChallengeError", err)
+		t.Fatalf("ResolveCredential error = %v, want ChallengeError", err)
 	}
 	if challenge.CredentialID != "prod-admin" ||
 		challenge.SSORegistrationCredentialID != "sso-prod" ||
-		challenge.Kind != credentialChallengeExpiredSSO {
+		challenge.Kind != ChallengeExpiredSSO {
 		t.Fatalf("challenge = %#v", challenge)
 	}
 }
@@ -134,7 +134,7 @@ func TestContextCredentialResolverSyncCredsInvalidatesSSOCaches(t *testing.T) {
 
 	newCreds := validSSOCreds()
 	newCreds.AccessToken = "new-access"
-	resolver.syncCreds(config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
+	resolver.SyncCreds(config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
 		"sso-prod": newCreds,
 	}})
 	if _, err := resolver.ResolveCredential(context.Background(), "prod-admin"); err != nil {
@@ -153,7 +153,7 @@ func TestContextCredentialResolverSDK(t *testing.T) {
 	if len(issues) != 0 {
 		t.Fatalf("ScopeIndex issues: %v", issues)
 	}
-	resolver := newContextCredentialResolver(idx, config.Creds{})
+	resolver := NewCredentialResolver(idx, config.Creds{})
 	var gotProfile string
 	provider := &comparableCredentialProvider{accessKey: "sdk-key"}
 	resolver.sdkConfigLoader = func(_ context.Context, profile string) (aws.Config, error) {
@@ -161,7 +161,7 @@ func TestContextCredentialResolverSDK(t *testing.T) {
 		return aws.Config{Region: "us-west-2", Credentials: provider}, nil
 	}
 	stsClient := &fakeAssumeRoleClient{accountID: "123456789012"}
-	resolver.stsClientFactory = func(cfg aws.Config) stsAPI {
+	resolver.stsClientFactory = func(cfg aws.Config) STSAPI {
 		if cfg.Region != "us-west-2" || cfg.Credentials == nil {
 			t.Fatalf("sts config = %#v", cfg)
 		}
@@ -203,7 +203,7 @@ func TestContextCredentialResolverSDKUsesProviderAccountID(t *testing.T) {
 	if len(issues) != 0 {
 		t.Fatalf("ScopeIndex issues: %v", issues)
 	}
-	resolver := newContextCredentialResolver(idx, config.Creds{})
+	resolver := NewCredentialResolver(idx, config.Creds{})
 	resolver.sdkConfigLoader = func(context.Context, string) (aws.Config, error) {
 		return aws.Config{Region: "us-west-2", Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 			return aws.Credentials{
@@ -215,7 +215,7 @@ func TestContextCredentialResolverSDKUsesProviderAccountID(t *testing.T) {
 		})}, nil
 	}
 	stsClient := &fakeAssumeRoleClient{accountID: "123456789012"}
-	resolver.stsClientFactory = func(aws.Config) stsAPI {
+	resolver.stsClientFactory = func(aws.Config) STSAPI {
 		return stsClient
 	}
 
@@ -278,12 +278,12 @@ func TestContextCredentialResolverAssumeRole(t *testing.T) {
 	if len(issues) != 0 {
 		t.Fatalf("ScopeIndex issues: %v", issues)
 	}
-	resolver := newContextCredentialResolver(idx, config.Creds{})
+	resolver := NewCredentialResolver(idx, config.Creds{})
 	resolver.sdkConfigLoader = func(context.Context, string) (aws.Config, error) {
 		return aws.Config{Region: "us-west-2", Credentials: staticProvider("sdk-key")}, nil
 	}
 	client := &fakeAssumeRoleClient{}
-	resolver.stsClientFactory = func(cfg aws.Config) stsAPI {
+	resolver.stsClientFactory = func(cfg aws.Config) STSAPI {
 		if cfg.Region != "us-west-2" || cfg.Credentials == nil {
 			t.Fatalf("sts config = %#v", cfg)
 		}
@@ -343,13 +343,13 @@ func TestContextCredentialResolverAssumeRoleMFAChallenge(t *testing.T) {
 	if len(issues) != 0 {
 		t.Fatalf("ScopeIndex issues: %v", issues)
 	}
-	resolver := newContextCredentialResolver(idx, config.Creds{})
+	resolver := NewCredentialResolver(idx, config.Creds{})
 	_, err := resolver.ResolveCredential(context.Background(), "assume")
-	challenge, ok := isCredentialChallenge(err)
+	challenge, ok := IsChallenge(err)
 	if !ok {
-		t.Fatalf("ResolveCredential error = %v, want credentialChallengeError", err)
+		t.Fatalf("ResolveCredential error = %v, want ChallengeError", err)
 	}
-	if challenge.CredentialID != "assume" || challenge.Kind != credentialChallengeMFA {
+	if challenge.CredentialID != "assume" || challenge.Kind != ChallengeMFA {
 		t.Fatalf("challenge = %#v", challenge)
 	}
 }
@@ -367,20 +367,20 @@ func TestContextCredentialResolverAssumeRoleMFASubmission(t *testing.T) {
 	if len(issues) != 0 {
 		t.Fatalf("ScopeIndex issues: %v", issues)
 	}
-	resolver := newContextCredentialResolver(idx, config.Creds{})
+	resolver := NewCredentialResolver(idx, config.Creds{})
 	resolver.sdkConfigLoader = func(context.Context, string) (aws.Config, error) {
 		return aws.Config{Region: "us-west-2", Credentials: staticProvider("sdk-key")}, nil
 	}
 	client := &fakeAssumeRoleClient{}
-	resolver.stsClientFactory = func(aws.Config) stsAPI {
+	resolver.stsClientFactory = func(aws.Config) STSAPI {
 		return client
 	}
 	_, err := resolver.ResolveCredential(context.Background(), "assume")
-	challenge, ok := isCredentialChallenge(err)
+	challenge, ok := IsChallenge(err)
 	if !ok {
-		t.Fatalf("ResolveCredential error = %v, want credentialChallengeError", err)
+		t.Fatalf("ResolveCredential error = %v, want ChallengeError", err)
 	}
-	if err := resolver.submitCredentialChallenge(challenge, "123456"); err != nil {
+	if err := resolver.SubmitChallenge(challenge, "123456"); err != nil {
 		t.Fatalf("submitCredentialChallenge: %v", err)
 	}
 	got, err := resolver.ResolveCredential(context.Background(), "assume")
@@ -408,7 +408,7 @@ func TestContextCredentialResolverExplicitFailures(t *testing.T) {
 	if len(issues) == 0 {
 		t.Fatal("invalid provider should produce config issue")
 	}
-	resolver := newContextCredentialResolver(idx, config.Creds{})
+	resolver := NewCredentialResolver(idx, config.Creds{})
 	if _, err := resolver.ResolveCredential(context.Background(), "missing"); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("missing credential context error = %v", err)
 	}

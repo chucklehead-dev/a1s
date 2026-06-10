@@ -1,4 +1,4 @@
-package main
+package contexts
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 
 // fakeOIDC is a test double for ssooidcAPI. CreateToken drives the device-auth
 // poll and the RetrieveToken refresh path; registerClient/startDeviceAuth drive
-// the device-auth *start* path (registerAndStartDeviceAuthCmd). The two start
+// the device-auth *start* path (RegisterAndStartDeviceAuthCmd). The two start
 // hooks are optional — when nil they return (nil, nil), so the poll/refresh tests
 // that don't set them are unaffected. It records the CreateToken call count + last
 // input so tests can assert the grant type and the pointer-receiver "don't refresh
@@ -50,14 +50,14 @@ func (f *fakeOIDC) CreateToken(_ context.Context, in *ssooidc.CreateTokenInput, 
 
 // pollParams builds device-auth poll params with a far-future deadline (so the
 // deadline branch is not taken) for the CreateToken-classification tests.
-func pollParams() deviceAuthParams {
-	return deviceAuthParams{
-		region:       "us-east-1",
-		clientID:     "cid",
-		clientSecret: "csecret",
-		deviceCode:   "dev-code",
-		interval:     time.Millisecond,
-		deadline:     time.Now().Add(time.Hour),
+func pollParams() DeviceAuthParams {
+	return DeviceAuthParams{
+		Region:       "us-east-1",
+		ClientID:     "cid",
+		ClientSecret: "csecret",
+		DeviceCode:   "dev-code",
+		Interval:     time.Millisecond,
+		Deadline:     time.Now().Add(time.Hour),
 	}
 }
 
@@ -65,13 +65,13 @@ func pollParams() deviceAuthParams {
 
 func TestPollTokenOnce_DeadlinePassed(t *testing.T) {
 	p := pollParams()
-	p.deadline = time.Now().Add(-time.Minute) // already expired
+	p.Deadline = time.Now().Add(-time.Minute) // already expired
 	oidc := &fakeOIDC{createToken: func(*ssooidc.CreateTokenInput) (*ssooidc.CreateTokenOutput, error) {
 		t.Fatal("CreateToken must not be called once the deadline has passed")
 		return nil, nil
 	}}
-	if _, ok := pollTokenOnce(p, oidc).(authTimeoutMsg); !ok {
-		t.Fatal("want authTimeoutMsg past the deadline")
+	if _, ok := pollTokenOnce(p, oidc).(AuthTimeoutMsg); !ok {
+		t.Fatal("want AuthTimeoutMsg past the deadline")
 	}
 	if oidc.createCalls != 0 {
 		t.Errorf("CreateToken called %d times past the deadline, want 0", oidc.createCalls)
@@ -82,8 +82,8 @@ func TestPollTokenOnce_PendingReArms(t *testing.T) {
 	oidc := &fakeOIDC{createToken: func(*ssooidc.CreateTokenInput) (*ssooidc.CreateTokenOutput, error) {
 		return nil, &ssooidctypes.AuthorizationPendingException{}
 	}}
-	if _, ok := pollTokenOnce(pollParams(), oidc).(authPollMsg); !ok {
-		t.Fatal("want authPollMsg while authorization is pending")
+	if _, ok := pollTokenOnce(pollParams(), oidc).(AuthPollMsg); !ok {
+		t.Fatal("want AuthPollMsg while authorization is pending")
 	}
 	// The device-code grant must carry the params through to CreateToken.
 	if got := aws.ToString(oidc.lastInput.GrantType); got != "urn:ietf:params:oauth:grant-type:device_code" {
@@ -98,8 +98,8 @@ func TestPollTokenOnce_SlowDownReArms(t *testing.T) {
 	oidc := &fakeOIDC{createToken: func(*ssooidc.CreateTokenInput) (*ssooidc.CreateTokenOutput, error) {
 		return nil, &ssooidctypes.SlowDownException{}
 	}}
-	if _, ok := pollTokenOnce(pollParams(), oidc).(authPollMsg); !ok {
-		t.Fatal("want authPollMsg on SlowDownException (re-arm, don't error)")
+	if _, ok := pollTokenOnce(pollParams(), oidc).(AuthPollMsg); !ok {
+		t.Fatal("want AuthPollMsg on SlowDownException (re-arm, don't error)")
 	}
 }
 
@@ -107,8 +107,8 @@ func TestPollTokenOnce_ExpiredTimesOut(t *testing.T) {
 	oidc := &fakeOIDC{createToken: func(*ssooidc.CreateTokenInput) (*ssooidc.CreateTokenOutput, error) {
 		return nil, &ssooidctypes.ExpiredTokenException{}
 	}}
-	if _, ok := pollTokenOnce(pollParams(), oidc).(authTimeoutMsg); !ok {
-		t.Fatal("want authTimeoutMsg on ExpiredTokenException")
+	if _, ok := pollTokenOnce(pollParams(), oidc).(AuthTimeoutMsg); !ok {
+		t.Fatal("want AuthTimeoutMsg on ExpiredTokenException")
 	}
 }
 
@@ -116,8 +116,8 @@ func TestPollTokenOnce_GenericError(t *testing.T) {
 	oidc := &fakeOIDC{createToken: func(*ssooidc.CreateTokenInput) (*ssooidc.CreateTokenOutput, error) {
 		return nil, errors.New("network down")
 	}}
-	if _, ok := pollTokenOnce(pollParams(), oidc).(errMsg); !ok {
-		t.Fatal("want errMsg on an unclassified CreateToken error")
+	if _, ok := pollTokenOnce(pollParams(), oidc).(ErrMsg); !ok {
+		t.Fatal("want ErrMsg on an unclassified CreateToken error")
 	}
 }
 
@@ -129,15 +129,15 @@ func TestPollTokenOnce_Success(t *testing.T) {
 			ExpiresIn:    3600,
 		}, nil
 	}}
-	msg, ok := pollTokenOnce(pollParams(), oidc).(authCompleteMsg)
+	msg, ok := pollTokenOnce(pollParams(), oidc).(AuthCompleteMsg)
 	if !ok {
-		t.Fatal("want authCompleteMsg on success")
+		t.Fatal("want AuthCompleteMsg on success")
 	}
-	if msg.accessToken != "access-tok" || msg.refreshToken != "refresh-tok" {
-		t.Errorf("tokens = %q/%q, want access-tok/refresh-tok", msg.accessToken, msg.refreshToken)
+	if msg.AccessToken != "access-tok" || msg.RefreshToken != "refresh-tok" {
+		t.Errorf("tokens = %q/%q, want access-tok/refresh-tok", msg.AccessToken, msg.RefreshToken)
 	}
-	if !msg.tokenExpires.After(time.Now()) {
-		t.Errorf("tokenExpires = %v, want a future time", msg.tokenExpires)
+	if !msg.TokenExpires.After(time.Now()) {
+		t.Errorf("tokenExpires = %v, want a future time", msg.TokenExpires)
 	}
 }
 
@@ -146,7 +146,7 @@ func TestPollTokenOnce_Success(t *testing.T) {
 // TestRetrieveToken_RefreshPersistsOnSharedClient guards the pointer-receiver
 // token-refresh contract: an expired token is refreshed via
 // the refresh_token grant and the NEW token material must persist on the shared
-// *ssoClient, so a later call reuses it instead of refreshing again. The dead
+// *SSOClient, so a later call reuses it instead of refreshing again. The dead
 // exploratory value-receiver bug dropped the refreshed token; this is its guard.
 func TestRetrieveToken_RefreshPersistsOnSharedClient(t *testing.T) {
 	oidc := &fakeOIDC{createToken: func(in *ssooidc.CreateTokenInput) (*ssooidc.CreateTokenOutput, error) {
@@ -162,7 +162,7 @@ func TestRetrieveToken_RefreshPersistsOnSharedClient(t *testing.T) {
 			ExpiresIn:    3600,
 		}, nil
 	}}
-	c := &ssoClient{
+	c := &SSOClient{
 		clientID:     "cid",
 		clientSecret: "csecret",
 		accessToken:  "old-access",
@@ -208,7 +208,7 @@ func TestRetrieveToken_NoAccessTokenErrors(t *testing.T) {
 		t.Fatal("CreateToken must not be called when there is no access token")
 		return nil, nil
 	}}
-	c := &ssoClient{oidc: oidc}
+	c := &SSOClient{oidc: oidc}
 	if _, err := c.RetrieveToken(context.Background()); err == nil {
 		t.Fatal("want an error when no access token is present")
 	}
@@ -219,7 +219,7 @@ func TestRetrieveToken_ExpiredNoRefreshTokenErrors(t *testing.T) {
 		t.Fatal("CreateToken must not be called without a refresh token")
 		return nil, nil
 	}}
-	c := &ssoClient{
+	c := &SSOClient{
 		accessToken:  "expired-access",
 		tokenExpires: time.Now().Add(-time.Minute), // expired -> refresh attempted
 		oidc:         oidc,
@@ -236,7 +236,7 @@ func TestRetrieveToken_RefreshGrantFailureErrors(t *testing.T) {
 	oidc := &fakeOIDC{createToken: func(*ssooidc.CreateTokenInput) (*ssooidc.CreateTokenOutput, error) {
 		return nil, errors.New("invalid_grant")
 	}}
-	c := &ssoClient{
+	c := &SSOClient{
 		clientID:     "cid",
 		clientSecret: "csecret",
 		accessToken:  "expired-access",
@@ -263,7 +263,7 @@ func TestRetrieveToken_NoAccessWithRefreshTokenRefreshes(t *testing.T) {
 			ExpiresIn:    3600,
 		}, nil
 	}}
-	c := &ssoClient{
+	c := &SSOClient{
 		clientID:     "cid",
 		clientSecret: "csecret",
 		refreshToken: "old-refresh",
@@ -300,13 +300,13 @@ func (statelessOIDC) CreateToken(context.Context, *ssooidc.CreateTokenInput, ...
 	}, nil
 }
 
-// TestSSOClientConcurrentAccess drives the shared *ssoClient from the three
+// TestSSOClientConcurrentAccess drives the shared *SSOClient from the three
 // goroutine classes that touch it in production — Update-loop writers
 // (setToken/setRegistration), command/stream snapshot readers, and SDK
 // credential-cache refreshers (RetrieveToken) — so `go test -race` proves the
 // client's internal locking instead of relying on message ordering.
 func TestSSOClientConcurrentAccess(t *testing.T) {
-	c := &ssoClient{
+	c := &SSOClient{
 		clientID:     "cid",
 		clientSecret: "csecret",
 		refreshToken: "seed-refresh",
@@ -324,13 +324,13 @@ func TestSSOClientConcurrentAccess(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			c.setToken("rotated-access", "rotated-refresh", time.Now().Add(time.Hour))
-			c.setRegistration("cid2", "csecret2", time.Now().Add(2*time.Hour))
+			c.SetToken("rotated-access", "rotated-refresh", time.Now().Add(time.Hour))
+			c.SetRegistration("cid2", "csecret2", time.Now().Add(2*time.Hour))
 		}()
 		go func() {
 			defer wg.Done()
-			_ = c.credsSnapshot()
-			_ = c.clientRegistrationValidAt(time.Now())
+			_ = c.CredsSnapshot()
+			_ = c.ClientRegistrationValidAt(time.Now())
 		}()
 	}
 	wg.Wait()
@@ -350,7 +350,7 @@ func TestAuthorizeSSOClientCmdRefreshesBeforeDeviceFlow(t *testing.T) {
 			return nil, nil
 		},
 	}
-	c := &ssoClient{
+	c := &SSOClient{
 		clientID:     "cid",
 		clientSecret: "csecret",
 		accessToken:  "expired-access",
@@ -359,12 +359,12 @@ func TestAuthorizeSSOClientCmdRefreshesBeforeDeviceFlow(t *testing.T) {
 		oidc:         oidc,
 	}
 
-	msg, ok := authorizeSSOClientCmd(c)().(authCompleteMsg)
+	msg, ok := AuthorizeSSOClientCmd(c)().(AuthCompleteMsg)
 	if !ok {
-		t.Fatalf("authorizeSSOClientCmd returned %T, want authCompleteMsg", msg)
+		t.Fatalf("AuthorizeSSOClientCmd returned %T, want AuthCompleteMsg", msg)
 	}
-	if msg.accessToken != "new-access" || msg.refreshToken != "new-refresh" {
-		t.Fatalf("auth tokens = %q/%q, want new-access/new-refresh", msg.accessToken, msg.refreshToken)
+	if msg.AccessToken != "new-access" || msg.RefreshToken != "new-refresh" {
+		t.Fatalf("auth tokens = %q/%q, want new-access/new-refresh", msg.AccessToken, msg.RefreshToken)
 	}
 }
 
@@ -383,7 +383,7 @@ func TestAuthorizeSSOClientCmdFallsBackToDeviceFlow(t *testing.T) {
 			}, nil
 		},
 	}
-	c := &ssoClient{
+	c := &SSOClient{
 		clientID:            "cid",
 		clientSecret:        "csecret",
 		registrationExpires: time.Unix(secretExpiry, 0),
@@ -393,24 +393,24 @@ func TestAuthorizeSSOClientCmdFallsBackToDeviceFlow(t *testing.T) {
 		oidc:                oidc,
 	}
 
-	msg, ok := authorizeSSOClientCmd(c)().(deviceAuthStartedMsg)
+	msg, ok := AuthorizeSSOClientCmd(c)().(DeviceAuthStartedMsg)
 	if !ok {
-		t.Fatalf("authorizeSSOClientCmd returned %T, want deviceAuthStartedMsg", msg)
+		t.Fatalf("AuthorizeSSOClientCmd returned %T, want DeviceAuthStartedMsg", msg)
 	}
-	if msg.verificationURIComplete != "https://device.example/verify" {
-		t.Fatalf("verification URL = %q", msg.verificationURIComplete)
+	if msg.VerificationURIComplete != "https://device.example/verify" {
+		t.Fatalf("verification URL = %q", msg.VerificationURIComplete)
 	}
 	if oidc.createCalls != 1 {
 		t.Fatalf("refresh attempts = %d, want 1", oidc.createCalls)
 	}
 }
 
-// --- registerAndStartDeviceAuthCmd (the ConfigureSso device-auth start) -------
+// --- RegisterAndStartDeviceAuthCmd (the ConfigureSso device-auth start) -------
 //
 // Maps to the spec's ConfigureSso rule, whose ensures creates a
 // DeviceAuthorization with a verification URL and a deadline. The command
 // registers an OIDC client, starts a device authorization, and folds both results
-// into a single deviceAuthStartedMsg.
+// into a single DeviceAuthStartedMsg.
 
 func TestRegisterAndStartDeviceAuthCmd_Success(t *testing.T) {
 	secretExpiry := time.Now().Add(90 * 24 * time.Hour).Unix()
@@ -431,23 +431,23 @@ func TestRegisterAndStartDeviceAuthCmd_Success(t *testing.T) {
 			}, nil
 		},
 	}
-	c := &ssoClient{startURL: "https://my-org.awsapps.com/start", oidc: oidc}
+	c := &SSOClient{startURL: "https://my-org.awsapps.com/start", oidc: oidc}
 
-	msg, ok := registerAndStartDeviceAuthCmd(c)().(deviceAuthStartedMsg)
+	msg, ok := RegisterAndStartDeviceAuthCmd(c)().(DeviceAuthStartedMsg)
 	if !ok {
-		t.Fatal("want deviceAuthStartedMsg on success")
+		t.Fatal("want DeviceAuthStartedMsg on success")
 	}
-	if msg.clientID != "client-id" || msg.clientSecret != "client-secret" {
-		t.Errorf("registration material = %q/%q, want client-id/client-secret", msg.clientID, msg.clientSecret)
+	if msg.ClientID != "client-id" || msg.ClientSecret != "client-secret" {
+		t.Errorf("registration material = %q/%q, want client-id/client-secret", msg.ClientID, msg.ClientSecret)
 	}
-	if msg.deviceCode != "dev-code" || msg.verificationURIComplete != "https://device.sso/verify?code=ABCD" {
-		t.Errorf("device-auth material = %q/%q", msg.deviceCode, msg.verificationURIComplete)
+	if msg.DeviceCode != "dev-code" || msg.VerificationURIComplete != "https://device.sso/verify?code=ABCD" {
+		t.Errorf("device-auth material = %q/%q", msg.DeviceCode, msg.VerificationURIComplete)
 	}
-	if msg.interval != 5 || msg.expiresIn != 600 {
-		t.Errorf("interval/expiresIn = %d/%d, want 5/600", msg.interval, msg.expiresIn)
+	if msg.Interval != 5 || msg.ExpiresIn != 600 {
+		t.Errorf("interval/expiresIn = %d/%d, want 5/600", msg.Interval, msg.ExpiresIn)
 	}
-	if msg.registrationExpires.Unix() != secretExpiry {
-		t.Errorf("registrationExpires = %d, want unix %d", msg.registrationExpires.Unix(), secretExpiry)
+	if msg.RegistrationExpires.Unix() != secretExpiry {
+		t.Errorf("registrationExpires = %d, want unix %d", msg.RegistrationExpires.Unix(), secretExpiry)
 	}
 }
 
@@ -461,9 +461,9 @@ func TestRegisterAndStartDeviceAuthCmd_RegisterError(t *testing.T) {
 			return nil, nil
 		},
 	}
-	c := &ssoClient{startURL: "https://my-org.awsapps.com/start", oidc: oidc}
-	if _, ok := registerAndStartDeviceAuthCmd(c)().(errMsg); !ok {
-		t.Fatal("want errMsg when RegisterClient fails")
+	c := &SSOClient{startURL: "https://my-org.awsapps.com/start", oidc: oidc}
+	if _, ok := RegisterAndStartDeviceAuthCmd(c)().(ErrMsg); !ok {
+		t.Fatal("want ErrMsg when RegisterClient fails")
 	}
 }
 
@@ -476,8 +476,8 @@ func TestRegisterAndStartDeviceAuthCmd_StartError(t *testing.T) {
 			return nil, errors.New("start denied")
 		},
 	}
-	c := &ssoClient{startURL: "https://my-org.awsapps.com/start", oidc: oidc}
-	if _, ok := registerAndStartDeviceAuthCmd(c)().(errMsg); !ok {
-		t.Fatal("want errMsg when StartDeviceAuthorization fails")
+	c := &SSOClient{startURL: "https://my-org.awsapps.com/start", oidc: oidc}
+	if _, ok := RegisterAndStartDeviceAuthCmd(c)().(ErrMsg); !ok {
+		t.Fatal("want ErrMsg when StartDeviceAuthorization fails")
 	}
 }

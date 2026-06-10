@@ -34,10 +34,7 @@ type helpLayoutController interface {
 var (
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
-	_ screenController = (*contextTableScreen)(nil)
 	_ screenController = (*errorModalScreen)(nil)
-	_ screenController = (*credentialPromptScreen)(nil)
-	_ screenController = (*credentialEncryptionScreen)(nil)
 )
 
 // screenEntry registers one full-screen view. get returns the live controller
@@ -115,7 +112,7 @@ func init() {
 			back: backToResourceList,
 		},
 		screenContextTable: {
-			get:  func(m *model) screenController { return &m.contextTable },
+			get:  func(m *model) screenController { return contextTableAdapter{m} },
 			back: backFromContextTable,
 		},
 	}
@@ -184,9 +181,9 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.mutate.CreateTarget.SettingFilter() },
 	},
 	overlayContextTable: {
-		get:          func(m *model) screenController { return &m.contextTable },
+		get:          func(m *model) screenController { return contextTableAdapter{m} },
 		label:        "scope",
-		filterActive: func(m *model) bool { return m.contextTable.textEntryFocused() },
+		filterActive: func(m *model) bool { return m.contexts.TableTextEntryFocused() },
 	},
 	overlaySaveExport: {
 		get:          func(m *model) screenController { return saveExportAdapter{m} },
@@ -211,14 +208,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// filterActive nil: read-only modal with no text entry.
 	},
 	overlayCredentialPrompt: {
-		get:          func(m *model) screenController { return &m.credentialPrompt },
+		get:          func(m *model) screenController { return credentialPromptAdapter{m} },
 		label:        "credential",
-		filterActive: func(m *model) bool { return m.credentialPrompt.textEntryFocused() },
+		filterActive: func(m *model) bool { return m.contexts.CredentialPromptTextEntryFocused() },
 	},
 	overlayCredentialEncryption: {
-		get:          func(m *model) screenController { return &m.encryptionPrompt },
+		get:          func(m *model) screenController { return credentialEncryptionAdapter{m} },
 		label:        "encryption",
-		filterActive: func(m *model) bool { return m.encryptionPrompt.textEntryFocused() },
+		filterActive: func(m *model) bool { return m.contexts.Encryption.TextEntryFocused() },
 	},
 }
 
