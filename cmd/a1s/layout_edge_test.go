@@ -143,10 +143,10 @@ func TestReflowResizeRespectsHeights(t *testing.T) {
 
 // boundedBodyScenarios builds models parked in each screen/overlay state whose
 // body is genuinely height-bounded (a bubbles table/viewport/list sized via
-// setSize) — so a whole-frame height budget is a real invariant. The pre-auth
-// SSO-config (huh form) and device-auth (fixed block) screens are excluded: their
-// bodies have a natural height the terminal does not bound, so a frame-height
-// assert there would be a FALSE invariant (see TestLayoutSmallHeightHonest).
+// setSize) — so a whole-frame height budget is a real invariant. Fixed-block
+// surfaces with a natural height the terminal does not bound are excluded; a
+// frame-height assert there would be a FALSE invariant (see
+// TestLayoutSmallHeightHonest).
 func boundedBodyScenarios(t *testing.T) []struct {
 	name  string
 	build func() model

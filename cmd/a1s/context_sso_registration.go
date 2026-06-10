@@ -298,3 +298,32 @@ func credentialExpiryStatus(valid bool, expires time.Time) string {
 	}
 	return fmt.Sprintf("%s, expires %s", state, expires.Format(time.RFC3339))
 }
+
+// syncContextResolverCreds and persistSsoCreds live here with the modal that
+// owns SSO credential persistence (relocated from the deleted full-screen
+// device-auth surface; the SSO role flow also persists through them).
+func (m *model) syncContextResolverCreds() {
+	if m.contextRuntime == nil {
+		return
+	}
+	m.contextRuntime.resolved = map[config.RegionScopeID]*resourceContextRuntime{}
+	if resolver, ok := m.contextRuntime.resolver.(*contextCredentialResolver); ok {
+		resolver.syncCreds(m.creds)
+	}
+}
+
+func (m *model) persistSsoCreds(id config.CredentialID, creds config.SSOCreds) {
+	if id == "" || creds.AccessToken == "" {
+		return
+	}
+	if err := m.updateCreds(func(c *config.Creds) {
+		if c.SSORegistrations == nil {
+			c.SSORegistrations = make(map[config.CredentialID]config.SSOCreds)
+		}
+		c.SSORegistrations[id] = creds
+	}); err != nil {
+		m.status = "⚠ " + err.Error()
+		return
+	}
+	m.syncContextResolverCreds()
+}

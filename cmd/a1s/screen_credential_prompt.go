@@ -179,17 +179,11 @@ func (m *model) startCredentialSsoAuthorization() tea.Cmd {
 
 func (m *model) completeCredentialPromptSsoAuthorization(status string) tea.Cmd {
 	retry := m.restoreAfterCredentialPrompt(status)
-	m.deviceAuthSso = nil
-	m.deviceAuthSSORegistrationID = ""
-	m.deviceAuthReturnState = 0
 	return m.retryCredentialChallenge(retry)
 }
 
 func (m *model) cancelCredentialPromptSsoAuthorization(status string) tea.Cmd {
 	_ = m.restoreAfterCredentialPrompt(status)
-	m.deviceAuthSso = nil
-	m.deviceAuthSSORegistrationID = ""
-	m.deviceAuthReturnState = 0
 	return nil
 }
 

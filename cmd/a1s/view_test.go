@@ -3,7 +3,6 @@ package main
 import (
 	"path/filepath"
 	"testing"
-	"time"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
@@ -137,25 +136,6 @@ var viewCases = []viewCase{
 	}},
 
 	// ---- device auth ----
-	{"auth", "device", func(t *testing.T) model {
-		m := newTestModel(t)
-		reg := testSSORegistrationCredential("corp-sso", "corp")
-		m.cfg.Credentials = append(m.cfg.Credentials, reg)
-		m.deviceAuthSSORegistrationID = "corp-sso"
-		m.deviceAuthSso = newSSORegistrationClient(*reg.SSORegistration, config.SSOCreds{})
-		m.deviceAuthReturnState = screenResourceList
-		m.state = screenDeviceAuth
-		m.spinnerActive = true
-		return step(m, deviceAuthStartedMsg{
-			clientID:                "client-abc",
-			clientSecret:            "secret-xyz",
-			deviceCode:              "device-123",
-			verificationURIComplete: "https://device.sso.us-east-1.amazonaws.com/?user_code=ABCD-EFGH",
-			interval:                5,
-			expiresIn:               600,
-			registrationExpires:     time.Unix(0, 0),
-		})
-	}},
 
 	// ---- resource-type picker ----
 	{"type", "picker", func(t *testing.T) model {

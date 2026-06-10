@@ -37,7 +37,6 @@ type helpLayoutController interface {
 // screenController, so a forgotten method fails the build here rather than
 // surfacing as a missing controller at registry lookup.
 var (
-	_ screenController = (*deviceAuthScreen)(nil)
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*resourceFilterScreen)(nil)
 	_ screenController = (*resourceListScreen)(nil)
@@ -118,9 +117,6 @@ var screenRegistry map[screen]screenEntry
 
 func init() {
 	screenRegistry = map[screen]screenEntry{
-		screenDeviceAuth: {
-			get: func(m *model) screenController { return &m.deviceAuth },
-		},
 		screenResourceType: {
 			get: func(m *model) screenController { return &m.resourceType },
 		},

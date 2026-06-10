@@ -24,8 +24,6 @@ func (m model) shellBodyTitle() string {
 		return m.resourceListTitle()
 	case screenResourceDetail:
 		return m.resourceDetailTitle()
-	case screenDeviceAuth:
-		return "auth"
 	case screenContextTable:
 		return m.contextTable.displayTitle()
 	default:

@@ -22,8 +22,7 @@ import (
 type screen int
 
 const (
-	screenDeviceAuth screen = iota
-	screenResourceType
+	screenResourceType screen = iota
 	screenResourceList
 	screenResourceDetail
 	screenContextTable
@@ -63,37 +62,34 @@ type model struct {
 
 	width, height int
 
-	aws                         *awsSession
-	browseRegionScopeID         config.RegionScopeID
-	contextIndex                config.ScopeIndex
-	contextIssues               []string
-	contextRuntime              *contextRuntime
-	contextTableReturn          contextTableReturn
-	activeTarget                config.ScopeRef
-	activeRegionScope           *resourceContextRuntime
-	activeGroupScopeID          config.GroupScopeID
-	activeGroupMembers          []*resourceContextRuntime
-	deviceAuthSso               *ssoClient
-	deviceAuthSSORegistrationID config.CredentialID
-	deviceAuthReturnState       screen
-	groupBrowse                 groupBrowse
-	deleteBatch                 deleteBatchState
-	deleteBatchSeq              int
-	store                       *config.Store
-	cfg                         config.Config
-	creds                       config.Creds
-	typeCache                   map[string][]list.Item
-	schemaCache                 map[string][]string          // scopeKey/typeName -> available column names
-	listCache                   map[string]*listCacheEntry   // scopeKey/typeName -> paged ListResources rows
-	createSchemaCache           map[string]createSchemaEntry // scopeKey/typeName -> raw+parsed schema for create/edit
-	typeStore                   *typecache.Cache             // persistent (user cache dir) type-description cache; nil = disabled (tests)
-	scopeStore                  *scopecache.Cache            // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
-	prefetchState               *prefetchstate.Store         // persistent (user cache dir) set of types needing detail prefetch; nil = disabled (tests) ⇒ prefetch all
-	fetchCfg                    fetch.Config
-	fetch                       *fetch.Fetcher
-	gen                         int       // current browse generation, for stale-result rejection
-	providers                   providers // test seam for AWS loader construction; zero value = production wiring
-	styles                      Styles
+	aws                 *awsSession
+	browseRegionScopeID config.RegionScopeID
+	contextIndex        config.ScopeIndex
+	contextIssues       []string
+	contextRuntime      *contextRuntime
+	contextTableReturn  contextTableReturn
+	activeTarget        config.ScopeRef
+	activeRegionScope   *resourceContextRuntime
+	activeGroupScopeID  config.GroupScopeID
+	activeGroupMembers  []*resourceContextRuntime
+	groupBrowse         groupBrowse
+	deleteBatch         deleteBatchState
+	deleteBatchSeq      int
+	store               *config.Store
+	cfg                 config.Config
+	creds               config.Creds
+	typeCache           map[string][]list.Item
+	schemaCache         map[string][]string          // scopeKey/typeName -> available column names
+	listCache           map[string]*listCacheEntry   // scopeKey/typeName -> paged ListResources rows
+	createSchemaCache   map[string]createSchemaEntry // scopeKey/typeName -> raw+parsed schema for create/edit
+	typeStore           *typecache.Cache             // persistent (user cache dir) type-description cache; nil = disabled (tests)
+	scopeStore          *scopecache.Cache            // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
+	prefetchState       *prefetchstate.Store         // persistent (user cache dir) set of types needing detail prefetch; nil = disabled (tests) ⇒ prefetch all
+	fetchCfg            fetch.Config
+	fetch               *fetch.Fetcher
+	gen                 int       // current browse generation, for stale-result rejection
+	providers           providers // test seam for AWS loader construction; zero value = production wiring
+	styles              Styles
 
 	help          help.Model
 	keys          keyMap
@@ -101,7 +97,6 @@ type model struct {
 	spinner       spinner.Model
 	spinnerActive bool
 
-	deviceAuth       deviceAuthScreen
 	resourceType     resourceTypeScreen
 	resourceFilter   resourceFilterScreen
 	resourceList     resourceListScreen
@@ -262,7 +257,6 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	if len(m.contextIssues) == 0 {
 		m.contextRuntime = newContextRuntime(m.contextIndex, newContextCredentialResolver(m.contextIndex, m.creds))
 	}
-	m.deviceAuth = newDeviceAuthScreen()
 	m.resourceType = newResourceTypeScreen()
 	m.resourceFilter = newResourceFilterScreen()
 	m.resourceList = newResourceListScreen()

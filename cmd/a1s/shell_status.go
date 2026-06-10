@@ -13,8 +13,6 @@ func (m model) shellBreadcrumbs() string {
 	parts := []string{}
 	resourceCrumbs := m.aws != nil && m.aws.typeName != "" && (m.state == screenResourceList || m.state == screenResourceDetail)
 	switch m.state {
-	case screenDeviceAuth:
-		parts = append(parts, breadcrumbBox("auth"))
 	case screenContextTable:
 		parts = append(parts, breadcrumbBox(m.contextTable.title()))
 	}

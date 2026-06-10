@@ -355,8 +355,8 @@ Known exceptions:
 - Credential region load messages are keyed by `CredentialID` plus a credential
   fingerprint because they derive from the selected credential provider payload.
 - Editor close messages match the current create/edit session path.
-- Device-auth polling is deliberately unguarded. Only the device-auth screen
-  rearms polling, so navigation away strands the chain harmlessly.
+- Device-auth polling is deliberately unguarded. Only the SSO registration
+  modal rearms polling, so navigation away strands the chain harmlessly.
 
 Screen-local load failures should use a discriminated message type, per-screen
 `err`, top-level routing, and clear-on-load behavior. `m.status` is for global or

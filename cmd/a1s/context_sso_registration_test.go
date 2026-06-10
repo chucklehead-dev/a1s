@@ -73,41 +73,6 @@ func TestContextTableSSOSubmitCreatesRegistrationCredentialAndOpensModal(t *test
 	}
 }
 
-func TestContextDeviceAuthStartedPersistsRegistrationUnderSSORegistration(t *testing.T) {
-	m := commandPaletteTargetModel(t)
-	seedCredentialPassphrase(t, &m)
-	reg := testSSORegistrationCredential("corp-sso", "corp-sso")
-	m.cfg.Credentials = append(m.cfg.Credentials, reg)
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		t.Fatalf("refresh context runtime: %v", issues)
-	}
-	m.state = screenDeviceAuth
-	m.deviceAuthSSORegistrationID = "corp-sso"
-	m.deviceAuthSso = newSSORegistrationClient(*reg.SSORegistration, config.SSOCreds{})
-
-	m = step(m, deviceAuthStartedMsg{
-		clientID:                "client-id",
-		clientSecret:            "secret-value",
-		deviceCode:              "device-code",
-		verificationURIComplete: "https://device.example/verify",
-		interval:                1,
-		expiresIn:               600,
-		registrationExpires:     time.Now().Add(time.Hour),
-	})
-
-	got := m.creds.SSORegistrations["corp-sso"]
-	if got.ClientID != "client-id" || got.ClientSecret != "secret-value" {
-		t.Fatalf("SSO registration creds = %#v", got)
-	}
-	stored, err := m.store.Creds.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored.SSORegistrations["corp-sso"].ClientSecret != "secret-value" {
-		t.Fatalf("stored SSO registration creds = %#v", stored.SSORegistrations["corp-sso"])
-	}
-}
-
 func TestContextTableSSOModalDeviceAuthStartedPersistsRegistrationAndStatus(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	seedCredentialPassphrase(t, &m)
@@ -206,36 +171,5 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 	view := m.contextTable.ssoRegistrationModalView(&m)
 	if strings.Contains(view, "Authorization URL") || !strings.Contains(view, tokenExpires.Format(time.RFC3339)) {
 		t.Fatalf("modal status did not reflect completed authorization:\n%s", view)
-	}
-}
-
-func TestContextDeviceAuthCompletePersistsTokensAndReturnsToCredentialsTable(t *testing.T) {
-	m := commandPaletteTargetModel(t)
-	seedCredentialPassphrase(t, &m)
-	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	reg := testSSORegistrationCredential("corp-sso", "corp")
-	m.cfg.Credentials = append(m.cfg.Credentials, reg)
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		t.Fatalf("refresh context runtime: %v", issues)
-	}
-	m.state = screenDeviceAuth
-	m.deviceAuthReturnState = screenResourceList
-	m.deviceAuthSSORegistrationID = "corp-sso"
-	m.deviceAuthSso = newSSORegistrationClient(*reg.SSORegistration, config.SSOCreds{})
-
-	m = step(m, authCompleteMsg{accessToken: "access-token", refreshToken: "refresh-token", tokenExpires: time.Now().Add(time.Hour)})
-
-	if m.state != screenContextTable || m.overlay != overlayNone || m.contextTable.kind != contextTableCredentials {
-		t.Fatalf("state=%v overlay=%v table=%v, want credentials table", m.state, m.overlay, m.contextTable.kind)
-	}
-	if m.deviceAuthSSORegistrationID != "" || m.deviceAuthSso != nil {
-		t.Fatalf("device auth fields not cleared: id=%q client=%v", m.deviceAuthSSORegistrationID, m.deviceAuthSso)
-	}
-	got := m.creds.SSORegistrations["corp-sso"]
-	if got.AccessToken != "access-token" || got.RefreshToken != "refresh-token" {
-		t.Fatalf("SSO registration token creds = %#v", got)
-	}
-	if !strings.Contains(m.status, "authorized SSO registration corp") {
-		t.Fatalf("status = %q, want authorized SSO registration", m.status)
 	}
 }

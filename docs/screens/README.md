@@ -14,7 +14,6 @@ navigation, overlay labels, and text-entry suppression stay in one place.
 
 Full-screen states:
 
-- [`screenDeviceAuth`](device-auth.md)
 - [`screenResourceType`](resource-type.md)
 - [`screenResourceList`](resource-list.md)
 - [`screenResourceDetail`](resource-detail.md)

@@ -196,7 +196,6 @@ func TestGoBackChain(t *testing.T) {
 		{"list->type", screenResourceList, screenResourceType},
 		{"context->type", screenContextTable, screenResourceType},
 		{"type->type (no-op)", screenResourceType, screenResourceType},
-		{"deviceAuth->deviceAuth (no-op)", screenDeviceAuth, screenDeviceAuth},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
