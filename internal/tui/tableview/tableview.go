@@ -216,6 +216,38 @@ func (m *Model[K]) SelectedKey() (K, bool) {
 	return m.keys[cursor], true
 }
 
+// MarkedOrSelected returns marked keys in current row order, or the selected
+// cursor key when no current rows are marked. The selectable predicate filters
+// action targets but does not make current unselectable marks fall back to the
+// cursor.
+func (m *Model[K]) MarkedOrSelected(selectable func(int, K) bool) []K {
+	if m.sel.Count() > 0 {
+		selected := make([]K, 0, m.sel.Count())
+		foundCurrentMark := false
+		for i, key := range m.keys {
+			if !m.sel.Marked(key) {
+				continue
+			}
+			foundCurrentMark = true
+			if selectable != nil && !selectable(i, key) {
+				continue
+			}
+			selected = append(selected, key)
+		}
+		if foundCurrentMark {
+			return selected
+		}
+	}
+	key, ok := m.SelectedKey()
+	if !ok {
+		return nil
+	}
+	if selectable != nil && !selectable(m.tbl.Cursor(), key) {
+		return nil
+	}
+	return []K{key}
+}
+
 func (m *Model[K]) ToggleMark(selectable func(int, K) bool) bool {
 	return m.sel.Toggle(m.keys, m.tbl.Cursor(), selectable)
 }

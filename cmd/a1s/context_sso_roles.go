@@ -455,14 +455,6 @@ func (s *contextTableScreen) clearA1SSOMarks() {
 	}
 }
 
-func (s *contextTableScreen) a1sRowKeys() []string {
-	keys := make([]string, len(s.a1sRows))
-	for i, row := range s.a1sRows {
-		keys[i] = row.accountRoleKey()
-	}
-	return keys
-}
-
 func (s *contextTableScreen) selectableA1SSORow(_ int, key string) bool {
 	idx := s.a1sAccountRoleRowIndex(key)
 	return idx >= 0 && !s.a1sRows[idx].exists
@@ -478,21 +470,7 @@ func (s *contextTableScreen) selectedA1SSOAccountRoleIndex() (int, bool) {
 }
 
 func (s *contextTableScreen) selectedA1SSOAccountRoleKeys() []string {
-	marked := s.a1sTbl.OrderedMarked()
-	if len(marked) > 0 {
-		selected := make([]string, 0, len(marked))
-		for _, key := range marked {
-			if s.selectableA1SSORow(0, key) {
-				selected = append(selected, key)
-			}
-		}
-		return selected
-	}
-	key, ok := s.a1sTbl.SelectedKey()
-	if !ok || !s.selectableA1SSORow(0, key) {
-		return nil
-	}
-	return []string{key}
+	return s.a1sTbl.MarkedOrSelected(s.selectableA1SSORow)
 }
 
 func (s *contextTableScreen) submitA1SSOAccountRoles(m *model) tea.Cmd {

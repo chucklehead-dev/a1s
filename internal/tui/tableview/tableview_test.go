@@ -225,3 +225,89 @@ func TestClearMarksReportsChange(t *testing.T) {
 		t.Fatal("second clear should report no change")
 	}
 }
+
+func TestMarkedOrSelectedReturnsMarkedKeysInRowOrder(t *testing.T) {
+	tv := New[string](table.New(table.WithFocused(true)))
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"a"}, {"b"}, {"c"}},
+		[]string{"a", "b", "c"},
+	)
+	tv.SetMarks(map[string]struct{}{"c": {}, "a": {}})
+
+	got := tv.MarkedOrSelected(nil)
+
+	want := []string{"a", "c"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("selection = %v, want %v", got, want)
+	}
+}
+
+func TestMarkedOrSelectedFallsBackToCursorWithoutMarks(t *testing.T) {
+	tv := New[string](table.New(table.WithFocused(true)))
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"a"}, {"b"}, {"c"}},
+		[]string{"a", "b", "c"},
+	)
+	tv.SetCursor(1)
+
+	got := tv.MarkedOrSelected(nil)
+
+	want := []string{"b"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("selection = %v, want %v", got, want)
+	}
+}
+
+func TestMarkedOrSelectedFiltersTargets(t *testing.T) {
+	tv := New[int](table.New(table.WithFocused(true)))
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"0"}, {"1"}, {"2"}},
+		[]int{0, 1, 2},
+	)
+	tv.SetMarks(map[int]struct{}{1: {}, 2: {}})
+
+	got := tv.MarkedOrSelected(func(_ int, key int) bool { return key != 1 })
+
+	want := []int{2}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("selection = %v, want %v", got, want)
+	}
+}
+
+func TestMarkedOrSelectedDoesNotFallBackWhenCurrentMarksAreUnselectable(t *testing.T) {
+	tv := New[int](table.New(table.WithFocused(true)))
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"0"}, {"1"}, {"2"}},
+		[]int{0, 1, 2},
+	)
+	tv.SetCursor(0)
+	tv.SetMarks(map[int]struct{}{1: {}})
+
+	got := tv.MarkedOrSelected(func(_ int, key int) bool { return key != 1 })
+
+	if len(got) != 0 {
+		t.Fatalf("selection = %v, want empty selection", got)
+	}
+}
+
+func TestMarkedOrSelectedFallsBackWhenOnlyStaleMarksRemain(t *testing.T) {
+	tv := New[string](table.New(table.WithFocused(true)))
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"a"}, {"b"}},
+		[]string{"a", "b"},
+	)
+	tv.SetCursor(1)
+	tv.SetMarks(map[string]struct{}{"stale": {}})
+
+	got := tv.MarkedOrSelected(nil)
+
+	want := []string{"b"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("selection = %v, want %v", got, want)
+	}
+}
