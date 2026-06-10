@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,6 +206,38 @@ func TestStreamSsoAccountRolesCmdEmitsBatchesThenDone(t *testing.T) {
 	}
 	if !done.event.done || done.event.err != nil {
 		t.Fatalf("done event = %#v, want terminal success", done.event)
+	}
+}
+
+// panickingAccountLister stands in for an AWS pagination bug: the stream
+// goroutine must recover and surface the panic as a stream error event rather
+// than crashing the program (runSsoAccountRolesStream's recovery invariant).
+type panickingAccountLister struct{}
+
+func (panickingAccountLister) ListAccountsAndRoles(context.Context, string) ([]awsclient.AccountRole, error) {
+	panic("account listing exploded")
+}
+
+func TestStreamSsoAccountRolesCmdRecoversPanic(t *testing.T) {
+	c := tokenClient("access-token")
+
+	first, ok := streamSsoAccountRolesCmd("corp-sso", "fp", c, panickingAccountLister{}, nil)().(ssoAccountRolesStreamMsg)
+	if !ok {
+		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", first)
+	}
+	if first.event.err == nil || !strings.Contains(first.event.err.Error(), "panicked") {
+		t.Fatalf("first event = %#v, want stream error carrying the recovered panic", first.event)
+	}
+	if first.event.ssoRegistrationID != "corp-sso" || first.event.fingerprint != "fp" {
+		t.Fatalf("error event routing = %#v, want id corp-sso fingerprint fp", first.event)
+	}
+
+	done, ok := waitForSsoAccountRolesStream(first.events)().(ssoAccountRolesStreamMsg)
+	if !ok {
+		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", done)
+	}
+	if !done.event.done || done.event.err != nil {
+		t.Fatalf("done event = %#v, want terminal done after channel close", done.event)
 	}
 }
 

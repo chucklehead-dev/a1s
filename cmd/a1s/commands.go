@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
+	rtdebug "runtime/debug"
 	"strings"
 	"time"
 
@@ -282,6 +284,17 @@ func runSsoAccountRolesStream(id config.CredentialID, fingerprint string, c *sso
 			return false
 		}
 	}
+	// This is a raw goroutine outside both Bubble Tea and the fetch pool, so it
+	// carries its own recovery (the architecture guide's goroutine invariant):
+	// convert a panic into a normal stream error event so the modal surfaces it,
+	// instead of crashing the whole TUI in alt-screen. Registered after the
+	// close(events) defer so it still runs before the channel closes.
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("a1s: sso account-role stream panic id=%s: %v\n%s", id, v, rtdebug.Stack())
+			send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, err: fmt.Errorf("sso account/role listing panicked: %v", v)})
+		}
+	}()
 	token, err := c.RetrieveToken(ctx)
 	if err != nil {
 		send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, err: err})
