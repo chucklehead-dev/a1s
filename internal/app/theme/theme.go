@@ -142,3 +142,12 @@ func ValidANSI16Color(s string) string {
 	}
 	return s
 }
+
+// Truncate clamps s to width display cells (ANSI-aware), returning s
+// unchanged when it already fits.
+func Truncate(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	return lipgloss.NewStyle().MaxWidth(width).Render(s)
+}

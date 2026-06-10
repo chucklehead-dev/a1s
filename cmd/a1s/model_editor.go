@@ -169,7 +169,7 @@ func (m *model) handleEditorClosed(msg editorClosedMsg) tea.Cmd {
 			m.mutate.CreateSess.Desired = desired
 			m.overlay = overlayConfirm
 			// Summarise the populated properties for the confirmation.
-			m.confirm.openCreate(m.mutate.CreateSess.TypeName, props.PropertiesToYAML(desired))
+			m.mutate.Confirm.OpenCreate(m.mutate.CreateSess.TypeName, props.PropertiesToYAML(desired))
 			m.propagateSize()
 			return nil
 		},
@@ -349,7 +349,7 @@ func (m *model) handleEditEditorClosed(msg editorClosedMsg) tea.Cmd {
 			m.mutate.EditSess.Desired = desired
 			m.mutate.EditSess.Patch = patch
 			m.overlay = overlayConfirm
-			m.confirm.openUpdate(m.mutate.EditSess.TypeName, m.mutate.EditSess.Identifier,
+			m.mutate.Confirm.OpenUpdate(m.mutate.EditSess.TypeName, m.mutate.EditSess.Identifier,
 				props.PropertiesToYAML(m.mutate.EditSess.Current), props.PropertiesToYAML(desired),
 				patch, m.mutate.EditSess.Provisioning == provisioningImmutable)
 			m.propagateSize()

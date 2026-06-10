@@ -101,7 +101,7 @@ func (m *model) beginDeleteConfirmation(targets []deleteTarget) tea.Cmd {
 	}
 	m.overlay = overlayConfirm
 	m.status = ""
-	m.confirm.openDeleteBatch(m.aws.typeName, targets)
+	m.mutate.Confirm.OpenDeleteBatch(m.aws.typeName, targets)
 	m.propagateSize()
 	return nil
 }

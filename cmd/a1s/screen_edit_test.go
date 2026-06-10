@@ -242,8 +242,8 @@ func TestEditEditorClosedValidOpensConfirm(t *testing.T) {
 	defer os.Remove(path)
 	m.mutate.EditSess.LastHash = "baseline-differs" // simulate an edit was made
 	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
-	if m.overlay != overlayConfirm || m.confirm.kind != confirmUpdate {
-		t.Fatalf("overlay = %v kind = %v, want confirm/update", m.overlay, m.confirm.kind)
+	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmUpdate {
+		t.Fatalf("overlay = %v kind = %v, want confirm/update", m.overlay, m.mutate.Confirm.Kind)
 	}
 	if m.mutate.EditSess.Patch == "" || !strings.Contains(m.mutate.EditSess.Patch, "VersioningStatus") {
 		t.Errorf("patch = %q, want a replace of VersioningStatus", m.mutate.EditSess.Patch)
@@ -331,14 +331,14 @@ func seedUpdateConfirm(m *model, immutable bool) {
 		Path: "/tmp/a1s-edit-seed.yaml",
 	}
 	m.overlay = overlayConfirm
-	m.confirm.openUpdate(m.aws.typeName, "my-id",
+	m.mutate.Confirm.OpenUpdate(m.aws.typeName, "my-id",
 		"VersioningStatus: Suspended\n", "VersioningStatus: Enabled\n", m.mutate.EditSess.Patch, immutable)
 }
 
 func TestUpdateConfirmSubmits(t *testing.T) {
 	m := browsingWithRows(t)
 	seedUpdateConfirm(&m, false)
-	cmd := m.confirm.update(&m, hotkey('y'))
+	cmd := confirmAdapter{&m}.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after submit", m.overlay)
 	}
@@ -387,7 +387,7 @@ func TestUpdateConfirmCancel(t *testing.T) {
 	for _, k := range []tea.KeyPressMsg{hotkey('n'), {Code: tea.KeyEscape}} {
 		m := browsingWithRows(t)
 		seedUpdateConfirm(&m, false)
-		cmd := m.confirm.update(&m, k)
+		cmd := confirmAdapter{&m}.update(&m, k)
 		if m.overlay != overlayNone || m.mutate.EditSess.Active {
 			t.Errorf("cancel should close the overlay and clear the edit session (overlay=%v active=%v)", m.overlay, m.mutate.EditSess.Active)
 		}
@@ -404,8 +404,8 @@ func TestUpdateConfirmEditAgain(t *testing.T) {
 	m.mutate.EditSess.Desired = `{"VersioningStatus":"Enabled"}`
 	m.mutate.EditSess.Patch = `[{"op":"replace","path":"/VersioningStatus","value":"Enabled"}]`
 	m.overlay = overlayConfirm
-	m.confirm.openUpdate(m.aws.typeName, "my-id", "a\n", "b\n", m.mutate.EditSess.Patch, false)
-	cmd := m.confirm.update(&m, hotkey('e'))
+	m.mutate.Confirm.OpenUpdate(m.aws.typeName, "my-id", "a\n", "b\n", m.mutate.EditSess.Patch, false)
+	cmd := confirmAdapter{&m}.update(&m, hotkey('e'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
@@ -418,7 +418,7 @@ func TestUpdateConfirmViewShowsImmutableWarningAndPatch(t *testing.T) {
 	m := browsingWithRows(t)
 	seedUpdateConfirm(&m, true)
 	m.propagateSize()
-	got := m.confirm.view(&m)
+	got := m.mutate.Confirm.View(&m)
 	if !strings.Contains(got, "IMMUTABLE") {
 		t.Errorf("immutable confirm should warn about delete+recreate:\n%s", got)
 	}
@@ -439,7 +439,7 @@ func TestUpdateConfirmViewNoWarningWhenMutable(t *testing.T) {
 	m := browsingWithRows(t)
 	seedUpdateConfirm(&m, false)
 	m.propagateSize()
-	if strings.Contains(m.confirm.view(&m), "IMMUTABLE") {
+	if strings.Contains(m.mutate.Confirm.View(&m), "IMMUTABLE") {
 		t.Error("a mutable update should not show the IMMUTABLE warning")
 	}
 }
@@ -458,9 +458,9 @@ func TestUpdateConfirmViewFitsHeightBudget(t *testing.T) {
 		{100, 30}, {100, 14}, {100, 12}, {40, 24}, {50, 12},
 	}
 	for _, s := range sizes {
-		m.confirm.setSize(s.w, s.h)
-		m.confirm.openUpdate("AWS::S3::Bucket", "an-identifier-that-is-also-fairly-long", big, big, patch, true)
-		got := m.confirm.view(&m)
+		m.mutate.Confirm.SetSize(s.w, s.h)
+		m.mutate.Confirm.OpenUpdate("AWS::S3::Bucket", "an-identifier-that-is-also-fairly-long", big, big, patch, true)
+		got := m.mutate.Confirm.View(&m)
 		if gh := lipgloss.Height(got); gh > s.h {
 			t.Errorf("w=%d h=%d: update confirm view height %d exceeds budget", s.w, s.h, gh)
 		}

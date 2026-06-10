@@ -39,7 +39,6 @@ var (
 	_ screenController = (*contextTableScreen)(nil)
 	_ screenController = (*saveExportScreen)(nil)
 	_ screenController = (*prefetchWarningScreen)(nil)
-	_ screenController = (*confirmScreen)(nil)
 	_ screenController = (*errorModalScreen)(nil)
 	_ screenController = (*credentialPromptScreen)(nil)
 	_ screenController = (*credentialEncryptionScreen)(nil)
@@ -205,7 +204,7 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// filterActive nil: fixed-choice prompt with no text entry.
 	},
 	overlayConfirm: {
-		get:   func(m *model) screenController { return &m.confirm },
+		get:   func(m *model) screenController { return confirmAdapter{m} },
 		label: "confirm",
 		// filterActive nil: a y/n modal with no text entry.
 	},

@@ -100,7 +100,6 @@ type model struct {
 	contextTable     contextTableScreen
 	saveExport       saveExportScreen
 	prefetchWarn     prefetchWarningScreen
-	confirm          confirmScreen
 	errorModal       errorModalScreen
 	credentialPrompt credentialPromptScreen
 	encryptionPrompt credentialEncryptionScreen

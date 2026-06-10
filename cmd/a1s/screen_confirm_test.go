@@ -35,11 +35,11 @@ func TestDeleteOverlayOpensSeeded(t *testing.T) {
 	if m.overlay != overlayConfirm {
 		t.Fatalf("overlay = %v, want overlayConfirm", m.overlay)
 	}
-	if m.confirm.kind != confirmDelete {
-		t.Errorf("confirm.kind = %v, want confirmDelete", m.confirm.kind)
+	if m.mutate.Confirm.Kind != mutate.ConfirmDelete {
+		t.Errorf("confirm.kind = %v, want mutate.ConfirmDelete", m.mutate.Confirm.Kind)
 	}
-	if m.confirm.identifier != id {
-		t.Errorf("confirm.identifier = %q, want %q", m.confirm.identifier, id)
+	if m.mutate.Confirm.Identifier != id {
+		t.Errorf("confirm.identifier = %q, want %q", m.mutate.Confirm.Identifier, id)
 	}
 }
 
@@ -60,7 +60,7 @@ func TestDeleteConfirmIssuesDelete(t *testing.T) {
 	m := browsingWithRows(t)
 	id := m.browse.List.SelectedID()
 	m.openDeleteOverlay()
-	cmd := m.confirm.update(&m, hotkey('y'))
+	cmd := confirmAdapter{&m}.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after confirm", m.overlay)
 	}
@@ -88,8 +88,8 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("delete confirmation should not need an async command")
 	}
-	if m.overlay != overlayConfirm || m.confirm.kind != confirmDelete {
-		t.Fatalf("overlay = %v kind = %v, want delete confirmation", m.overlay, m.confirm.kind)
+	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmDelete {
+		t.Fatalf("overlay = %v kind = %v, want delete confirmation", m.overlay, m.mutate.Confirm.Kind)
 	}
 	if got := m.mutate.DeleteBatch.Status; got != deleteBatchConfirming {
 		t.Fatalf("delete batch status = %v, want confirming", got)
@@ -105,10 +105,10 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	if !reflect.DeepEqual(gotIDs, wantIDs) {
 		t.Fatalf("batch target ids = %v, want marked row order %v", gotIDs, wantIDs)
 	}
-	if len(m.confirm.deleteRows) != 2 {
-		t.Fatalf("confirm delete rows = %d, want 2", len(m.confirm.deleteRows))
+	if len(m.mutate.Confirm.DeleteRows) != 2 {
+		t.Fatalf("confirm delete rows = %d, want 2", len(m.mutate.Confirm.DeleteRows))
 	}
-	if got := m.confirm.view(&m); !strings.Contains(got, "2 marked resources") || !strings.Contains(got, sampleIDs[2]) {
+	if got := m.mutate.Confirm.View(&m); !strings.Contains(got, "2 marked resources") || !strings.Contains(got, sampleIDs[2]) {
 		t.Fatalf("confirm view did not render marked target table:\n%s", got)
 	}
 }
@@ -123,7 +123,7 @@ func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 	m = drive(m, spaceKey())
 	m.openDeleteOverlay()
 
-	cmd := m.confirm.update(&m, hotkey('y'))
+	cmd := confirmAdapter{&m}.update(&m, hotkey('y'))
 
 	if cmd == nil {
 		t.Fatal("confirm should launch delete commands")
@@ -143,7 +143,7 @@ func TestDeleteCancel(t *testing.T) {
 	for _, k := range []tea.KeyPressMsg{hotkey('n'), {Code: tea.KeyEscape}} {
 		m := browsingWithRows(t)
 		m.openDeleteOverlay()
-		cmd := m.confirm.update(&m, k)
+		cmd := confirmAdapter{&m}.update(&m, k)
 		if m.overlay != overlayNone {
 			t.Errorf("overlay = %v, want overlayNone after cancel", m.overlay)
 		}
@@ -165,8 +165,8 @@ func TestDeleteHotkeyOpensFromList(t *testing.T) {
 	if !handled {
 		t.Fatal("'ctrl+d' not handled as a global hotkey on the list")
 	}
-	if m.overlay != overlayConfirm || m.confirm.kind != confirmDelete {
-		t.Errorf("overlay = %v kind = %v, want confirm/delete", m.overlay, m.confirm.kind)
+	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmDelete {
+		t.Errorf("overlay = %v kind = %v, want confirm/delete", m.overlay, m.mutate.Confirm.Kind)
 	}
 }
 
@@ -178,12 +178,12 @@ func TestDeleteHotkeyWorksFromDetail(t *testing.T) {
 	if !handled {
 		t.Fatal("'ctrl+d' should be handled on the detail view")
 	}
-	if m.overlay != overlayConfirm || m.confirm.kind != confirmDelete {
-		t.Fatalf("overlay = %v kind = %v, want confirm/delete", m.overlay, m.confirm.kind)
+	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmDelete {
+		t.Fatalf("overlay = %v kind = %v, want confirm/delete", m.overlay, m.mutate.Confirm.Kind)
 	}
 	// The confirm targets the OPEN detail resource, not a list row.
-	if m.confirm.identifier != "i-0abc123" {
-		t.Errorf("confirm.identifier = %q, want the detail resource i-0abc123", m.confirm.identifier)
+	if m.mutate.Confirm.Identifier != "i-0abc123" {
+		t.Errorf("confirm.identifier = %q, want the detail resource i-0abc123", m.mutate.Confirm.Identifier)
 	}
 }
 
@@ -192,7 +192,7 @@ func TestDeleteFromDetailReturnsToList(t *testing.T) {
 	m.state = screenResourceDetail
 	m.browse.Detail.Reset("i-0abc123")
 	m.openDeleteOverlay()
-	cmd := m.confirm.update(&m, hotkey('y'))
+	cmd := confirmAdapter{&m}.update(&m, hotkey('y'))
 	if m.state != screenResourceList {
 		t.Errorf("state = %v, want screenResourceList (delete from detail steps back)", m.state)
 	}
@@ -400,8 +400,8 @@ func TestEditorClosedValidOpensConfirm(t *testing.T) {
 	path := newCreateSess(&m, "BucketName: my-bucket\n")
 	defer os.Remove(path)
 	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
-	if m.overlay != overlayConfirm || m.confirm.kind != confirmCreate {
-		t.Fatalf("overlay = %v kind = %v, want confirm/create", m.overlay, m.confirm.kind)
+	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmCreate {
+		t.Fatalf("overlay = %v kind = %v, want confirm/create", m.overlay, m.mutate.Confirm.Kind)
 	}
 	if m.mutate.CreateSess.Desired == "" || !strings.Contains(m.mutate.CreateSess.Desired, "my-bucket") {
 		t.Errorf("desired = %q, want the validated JSON", m.mutate.CreateSess.Desired)
@@ -523,8 +523,8 @@ func TestCreateConfirmSubmits(t *testing.T) {
 	m := browsingWithRows(t)
 	m.mutate.CreateSess = mutate.CreateSession{Active: true, TypeName: m.aws.typeName, ScopeKey: m.browseScopeKey(), Desired: `{"BucketName":"b"}`}
 	m.overlay = overlayConfirm
-	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, hotkey('y'))
+	m.mutate.Confirm.OpenCreate(m.aws.typeName, "BucketName: my-bucket\n")
+	cmd := confirmAdapter{&m}.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after submit", m.overlay)
 	}
@@ -542,8 +542,8 @@ func TestCreateConfirmEditAgain(t *testing.T) {
 	defer os.Remove(path)
 	m.mutate.CreateSess.Desired = `{"BucketName":"b"}`
 	m.overlay = overlayConfirm
-	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, hotkey('e'))
+	m.mutate.Confirm.OpenCreate(m.aws.typeName, "BucketName: my-bucket\n")
+	cmd := confirmAdapter{&m}.update(&m, hotkey('e'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
@@ -559,8 +559,8 @@ func TestCreateConfirmCancelRemovesTempFile(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: b\n")
 	m.overlay = overlayConfirm
-	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, hotkey('n'))
+	m.mutate.Confirm.OpenCreate(m.aws.typeName, "BucketName: my-bucket\n")
+	cmd := confirmAdapter{&m}.update(&m, hotkey('n'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after cancel", m.overlay)
 	}
