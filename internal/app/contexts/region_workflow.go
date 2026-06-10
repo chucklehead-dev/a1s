@@ -1,17 +1,18 @@
 package contexts
 
-import (
-	"fmt"
-	"github.com/chucklehead-dev/a1s/internal/app/awserror"
-	"github.com/chucklehead-dev/a1s/internal/app/browse"
-	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
-	"sort"
-	"strings"
+// This file owns the region-scope creation flow's state machine: the
+// credential-select and region-picker modes, their key dispatch and load
+// handling, and the flow view. Row presentation lives in
+// region_workflow_rows.go; scope creation in region_workflow_create.go.
 
+import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
@@ -98,23 +99,6 @@ func (f *RegionScopeFlow) openCredentialSelect(c *Component, h Host) tea.Cmd {
 	return nil
 }
 
-func (f *RegionScopeFlow) rebuildCredentialRows(s *TableScreen) {
-	rows := make([]table.Row, 0, len(f.CredentialRows))
-	keys := make([]config.CredentialID, 0, len(f.CredentialRows))
-	for i, row := range f.CredentialRows {
-		mark := ""
-		if i < len(f.CredentialIDs) && f.CredentialTbl.Marked(f.CredentialIDs[i]) {
-			mark = "*"
-		}
-		out := append(table.Row{mark}, row...)
-		rows = append(rows, out)
-		if i < len(f.CredentialIDs) {
-			keys = append(keys, f.CredentialIDs[i])
-		}
-	}
-	f.CredentialTbl.SetData(s.resCredentialColumns(), rows, keys)
-}
-
 func (c *Component) updateRegionScopeFlow(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Table
 	_ = s
@@ -166,32 +150,6 @@ func (f *RegionScopeFlow) updateCredentialSelect(c *Component, h Host, msg tea.M
 	var cmd tea.Cmd
 	cmd = f.CredentialTbl.Update(msg)
 	return cmd
-}
-
-func (f *RegionScopeFlow) selectedCredentialIDs() []config.CredentialID {
-	return f.CredentialTbl.MarkedOrSelected(selectableResourceCredential)
-}
-
-func (f *RegionScopeFlow) toggleCurrentCredentialMark(s *TableScreen) {
-	if f.CredentialTbl.ToggleMark(selectableResourceCredential) {
-		f.rebuildCredentialRows(s)
-	}
-}
-
-func (f *RegionScopeFlow) markCredentialRangeToCursor(s *TableScreen) {
-	if f.CredentialTbl.MarkRange(selectableResourceCredential) {
-		f.rebuildCredentialRows(s)
-	}
-}
-
-func (f *RegionScopeFlow) clearCredentialMarks(s *TableScreen) {
-	if f.CredentialTbl.ClearMarks() {
-		f.rebuildCredentialRows(s)
-	}
-}
-
-func selectableResourceCredential(_ int, id config.CredentialID) bool {
-	return id != ""
 }
 
 // OpenResourceRegionPicker opens the region picker for the given credentials
@@ -304,227 +262,6 @@ func (f *RegionScopeFlow) fingerprintMatches(id config.CredentialID, fingerprint
 		return fingerprint == f.Fingerprints[id]
 	}
 	return id == f.SelectedCred && fingerprint == f.Fingerprint
-}
-
-func (f *RegionScopeFlow) setRegionRows(s *TableScreen, items []RegionItem) {
-	f.Regions = dedupeRegionItems(items)
-	f.rebuildRegionRows(s)
-}
-
-// AddResourceRegionItems merges streamed region rows into the picker (tests
-// inject batches directly).
-func (s *TableScreen) AddResourceRegionItems(id config.CredentialID, items []RegionItem) {
-	s.RegionFlow.addRegionItems(s, id, items)
-}
-
-func (f *RegionScopeFlow) addRegionItems(s *TableScreen, id config.CredentialID, items []RegionItem) {
-	for _, item := range items {
-		name := strings.TrimSpace(item.Name)
-		if name == "" {
-			continue
-		}
-		if !containsCredentialID(f.RegionSources[name], id) {
-			f.RegionSources[name] = append(f.RegionSources[name], id)
-		}
-	}
-	regions := make([]RegionItem, 0, len(f.RegionSources))
-	for name := range f.RegionSources {
-		regions = append(regions, RegionItem{Name: name})
-	}
-	f.setRegionRows(s, regions)
-}
-
-func dedupeRegionItems(items []RegionItem) []RegionItem {
-	out := make([]RegionItem, 0, len(items))
-	seen := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		item.Name = strings.TrimSpace(item.Name)
-		if item.Name == "" {
-			continue
-		}
-		if _, ok := seen[item.Name]; ok {
-			continue
-		}
-		seen[item.Name] = struct{}{}
-		out = append(out, item)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Name < out[j].Name
-	})
-	return out
-}
-
-func (f *RegionScopeFlow) rebuildRegionRows(s *TableScreen) {
-	rows := make([]table.Row, 0, len(f.Regions))
-	keys := make([]string, 0, len(f.Regions))
-	for _, item := range f.Regions {
-		key := strings.TrimSpace(item.Name)
-		mark := ""
-		if f.RegionTbl.Marked(key) {
-			mark = "*"
-		}
-		rows = append(rows, table.Row{mark, item.Name})
-		keys = append(keys, key)
-	}
-	f.RegionTbl.SetData(s.resRegionColumns(), rows, keys)
-}
-
-func (f *RegionScopeFlow) toggleCurrentRegionMark(s *TableScreen) {
-	if f.RegionTbl.ToggleMark(selectableResourceRegion) {
-		f.rebuildRegionRows(s)
-	}
-}
-
-func (f *RegionScopeFlow) markRegionRangeToCursor(s *TableScreen) {
-	if f.RegionTbl.MarkRange(selectableResourceRegion) {
-		f.rebuildRegionRows(s)
-	}
-}
-
-func (f *RegionScopeFlow) clearRegionMarks(s *TableScreen) {
-	if f.RegionTbl.ClearMarks() {
-		f.rebuildRegionRows(s)
-	}
-}
-
-func selectableResourceRegion(_ int, region string) bool {
-	return strings.TrimSpace(region) != ""
-}
-
-func (f *RegionScopeFlow) selectedRegions() []string {
-	return f.RegionTbl.MarkedOrSelected(selectableResourceRegion)
-}
-
-func (f *RegionScopeFlow) submitSelectedRegions(c *Component, h Host) tea.Cmd {
-	s := &c.Table
-	_ = s
-	regions := f.selectedRegions()
-	if len(regions) == 0 {
-		h.SetStatus("⚠ mark or select region rows to create")
-		return nil
-	}
-	return f.createRegionScopes(c, h, regions)
-}
-
-type regionScopeCreatePlan struct {
-	credentialID config.CredentialID
-	region       string
-	alias        string
-}
-
-func (f *RegionScopeFlow) createRegionScopes(c *Component, h Host, regions []string) tea.Cmd {
-	s := &c.Table
-	_ = s
-	plans := f.createPlans(c, h, regions)
-	if len(plans) == 0 {
-		h.SetStatus("⚠ no selected credential/region pairs are valid")
-		return nil
-	}
-	aliases := make([]string, 0, len(plans)+1)
-	for _, plan := range plans {
-		aliases = append(aliases, plan.alias)
-	}
-	if conflict := FirstTargetAliasConflict(c.Index, aliases); conflict != "" {
-		h.SetStatus("⚠ scope alias already exists: " + conflict)
-		return nil
-	}
-	groupAlias := ""
-	if len(plans) > 1 {
-		groupBase := f.CredentialAlias
-		if len(f.SelectedCreds) > 1 {
-			groupBase = "selected"
-		}
-		groupAlias = DefaultGroupAlias(groupBase, regions, c.Index)
-		if _, exists := c.Index.ScopeByAlias(groupAlias); exists || ContainsString(aliases, groupAlias) {
-			h.SetStatus("⚠ scope alias already exists: " + groupAlias)
-			return nil
-		}
-	}
-
-	if issues := h.ApplyConfigMutation(func(cfg *config.Config) {
-		members := make([]config.RegionScopeID, 0, len(plans))
-		for _, plan := range plans {
-			id := NewRegionScopeID(plan.alias, *cfg)
-			cfg.RegionScopes = append(cfg.RegionScopes, config.RegionScope{
-				ID:           id,
-				Alias:        plan.alias,
-				CredentialID: plan.credentialID,
-				Region:       plan.region,
-			})
-			cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
-				Alias:     plan.alias,
-				OwnerKind: config.AliasOwnerRegionScope,
-				OwnerID:   string(id),
-			})
-			members = append(members, id)
-		}
-		if groupAlias != "" {
-			groupID := NewGroupScopeID(groupAlias, *cfg)
-			cfg.GroupScopes = append(cfg.GroupScopes, config.GroupScope{
-				ID:             groupID,
-				Alias:          groupAlias,
-				RegionScopeIDs: members,
-			})
-			cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
-				Alias:     groupAlias,
-				OwnerKind: config.AliasOwnerGroupScope,
-				OwnerID:   string(groupID),
-			})
-		}
-	}); len(issues) > 0 {
-		h.SetStatus("⚠ could not create region scopes: " + strings.Join(issues, "; "))
-		return nil
-	}
-	h.PersistConfig()
-	s.Mode = TableModeTable
-	_ = c.open(h, TableResources)
-	status := fmt.Sprintf("created %d region scope(s)", len(plans))
-	if groupAlias != "" {
-		status += " and group " + groupAlias
-	}
-	h.SetStatus(status)
-	return nil
-}
-
-func (f *RegionScopeFlow) createPlans(c *Component, h Host, regions []string) []regionScopeCreatePlan {
-	plans := make([]regionScopeCreatePlan, 0)
-	for _, region := range regions {
-		for _, credentialID := range f.RegionSources[region] {
-			if !containsCredentialID(f.SelectedCreds, credentialID) {
-				continue
-			}
-			credentialAlias := credentialAlias(c, h, credentialID)
-			aliases := DefaultRegionScopeAliases(credentialAlias, []string{region})
-			if len(aliases) == 0 {
-				continue
-			}
-			plans = append(plans, regionScopeCreatePlan{
-				credentialID: credentialID,
-				region:       region,
-				alias:        aliases[0],
-			})
-		}
-	}
-	return plans
-}
-
-func resourceCredentialSelectionLabel(c *Component, h Host, ids []config.CredentialID) string {
-	if len(ids) == 0 {
-		return ""
-	}
-	if len(ids) == 1 {
-		return credentialAlias(c, h, ids[0])
-	}
-	return fmt.Sprintf("%d credentials", len(ids))
-}
-
-func containsCredentialID(ids []config.CredentialID, id config.CredentialID) bool {
-	for _, existing := range ids {
-		if existing == id {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *Component) resourceContextFlowView(h Host) string {
