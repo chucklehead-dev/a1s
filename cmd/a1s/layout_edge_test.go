@@ -23,7 +23,7 @@ import (
 )
 
 // TestLayoutWidthZeroSentinel: at width 0 the model can't know the frame width,
-// so View() short-circuits to the "starting…" sentinel (view.go) instead of
+// so View() short-circuits to the "starting…" sentinel (shell_view.go) instead of
 // laying out header/body/footer against an unknown width. newTestModel sizes to
 // 100x30; a WindowSizeMsg{Width:0} drives it back to the pre-size state because
 // the handler assigns m.width unconditionally. Both a substring assert (pins the

@@ -92,7 +92,12 @@ All `internal` caches are nil-safe and live under `os.UserCacheDir`
 - `commands.go`: `tea.Cmd` factories.
 - `detail.go`: CloudControl detail getter adapter.
 - `errors.go`: AWS error formatting and hints.
-- `view.go`: header/footer, measured layout, styles, theme application.
+- `shell_view.go`: root `View()`, shell frame composition, prompt/body routing,
+  modal compositing, and active controller dispatch.
+- `shell_status.go`: breadcrumbs, loading activity text, toast/footer help, and
+  shell text-fitting helpers.
+- `styles.go`: palette defaults, theme application, list chrome styles, and
+  package style shims.
 - `editor.go`: editor command, temp files, and error annotation helpers.
 - `screen_*.go`: one struct per screen or overlay. Large screens may have
   adjacent ownership files such as resource-list row/loading helpers,

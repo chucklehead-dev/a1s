@@ -107,7 +107,7 @@ func rootCmd() *cobra.Command {
 			}, cmd.Flags().Changed)
 
 			// Apply any persisted color-palette overrides before building the
-			// program. This reassigns the package-level palette in cmd/a1s/view.go
+			// program. This reassigns the package-level palette in cmd/a1s/styles.go
 			// once at startup (the low-risk alternative to threading a styles struct
 			// through every screen); an absent/partial theme keeps the defaults.
 			applyTheme(cfg.Theme)

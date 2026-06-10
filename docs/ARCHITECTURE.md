@@ -106,8 +106,9 @@ See `docs/screens/` for per-surface ownership and maintenance notes.
 
 ## View And Layout
 
-`View()` composes `headerView()`, body, and `footerView()` with
-`lipgloss.JoinVertical`, then wraps the full frame with `tea.NewView`.
+`shell_view.go` owns `View()`, active body dispatch, prompt/body routing, and
+modal compositing before wrapping the rendered frame with `tea.NewView`.
+`internal/tui/shell` owns the effect-free frame layout primitive.
 
 Call `propagateSize()` after any layout-affecting state change. Hotkey help is
 context-sensitive and comes from the active controller. Controllers can implement
@@ -119,8 +120,10 @@ refresh, save/export, YAML, SSO actions, and rename belong in the header.
 `ctrl+c` remains a hard quit path but is not listed as footer help; the
 user-facing quit command is `q!` from the command prompt.
 
-`footerView`, `helpBindings`, and `helpLayout` must be side-effect-free reads of
-`model`. `propagateSize()` renders the footer to measure it.
+`shell_status.go` owns breadcrumbs, right-aligned activity text, toast/footer
+help, and text-fitting helpers. `footerView`, `helpBindings`, and `helpLayout`
+must be side-effect-free reads of `model`. `propagateSize()` renders the footer
+to measure it.
 
 Layout heights are measured, not hard-coded. `bodyHeight()` reserves the footer
 with `lipgloss.Height(m.footerView())`. The only hard-coded exception is
@@ -129,9 +132,9 @@ measure with `lipgloss.Height` and `lipgloss.Width`.
 
 ## Styles
 
-`Styles` is the value form derived from `palette` and stored on `model`. Some
-render paths still use package-global shims such as `accentStyle` and `dimStyle`,
-populated by `installStyles`.
+`styles.go` owns the ANSI16 palette, `Styles` value form, theme application, and
+package-global shims such as `accentStyle` and `dimStyle`, populated by
+`installStyles`.
 
 The shell receives header label/value/logo styles plus body and prompt border
 colors from this value object. Table and modal body borders use the body border

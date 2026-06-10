@@ -3,7 +3,7 @@
 Package: `internal/tui/shell`
 
 `shell` contains pure layout helpers for the k9s-style frame used by
-`cmd/a1s/view.go`: fixed-height scope header, optional single-line prompt
+`cmd/a1s/shell_view.go`: fixed-height scope header, optional single-line prompt
 box, bordered body box, and two-line footer.
 
 ## Responsibilities
