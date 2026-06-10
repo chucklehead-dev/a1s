@@ -61,89 +61,49 @@ func (m *model) resourceRuntimeByID(id config.RegionScopeID) *resourceContextRun
 	return nil
 }
 
-func (m *model) schemaDescriberForScope(scope browseScope) (schemaDescriber, error) {
-	if m.providers.schema != nil {
-		return m.providers.schema(m.aws), nil
+// resolveForScope encodes the row-scoped client-resolution policy once: a
+// provider override wins; a RegionScope resolves through its runtime (error
+// when unavailable); a GroupScope itself is never a per-resource client origin
+// — rows carry their member RegionScope, so a group scope reaching here is a
+// routing bug surfaced as an error (the historical message says "writable"
+// because the write path hit it first; the detail lanes share it); an empty
+// scope falls back to the active-browse ladder (resolveActive).
+func resolveForScope[T any](m *model, scope browseScope, override func(*awsSession) T, fromRuntime func(*resourceContextRuntime) T, fallback func() T) (T, error) {
+	var zero T
+	if override != nil {
+		return override(m.aws), nil
 	}
 	if id := scope.resourceContextID; id != "" {
 		rt := m.resourceRuntimeByID(id)
 		if rt == nil {
-			return nil, fmt.Errorf("region scope %q is not available", id)
+			return zero, fmt.Errorf("region scope %q is not available", id)
 		}
-		return rt.schemaDescriber(), nil
+		return fromRuntime(rt), nil
 	}
 	if scope.groupContextID != "" {
-		return nil, fmt.Errorf("group scope %q is not a writable resource origin", scope.groupContextID)
+		return zero, fmt.Errorf("group scope %q is not a writable resource origin", scope.groupContextID)
 	}
-	return m.schemaDescriber(), nil
+	return fallback(), nil
+}
+
+func (m *model) schemaDescriberForScope(scope browseScope) (schemaDescriber, error) {
+	return resolveForScope(m, scope, m.providers.schema, (*resourceContextRuntime).schemaDescriber, m.schemaDescriber)
 }
 
 func (m *model) mutatorForScope(scope browseScope) (resourceMutator, error) {
-	if m.providers.mutator != nil {
-		return m.providers.mutator(m.aws), nil
-	}
-	if id := scope.resourceContextID; id != "" {
-		rt := m.resourceRuntimeByID(id)
-		if rt == nil {
-			return nil, fmt.Errorf("region scope %q is not available", id)
-		}
-		return rt.mutator(), nil
-	}
-	if scope.groupContextID != "" {
-		return nil, fmt.Errorf("group scope %q is not a writable resource origin", scope.groupContextID)
-	}
-	return m.mutator(), nil
+	return resolveForScope(m, scope, m.providers.mutator, (*resourceContextRuntime).mutator, m.mutator)
 }
 
 func (m *model) mutationWaiterForScope(scope browseScope) (mutationWaiter, error) {
-	if m.providers.waiter != nil {
-		return m.providers.waiter(m.aws), nil
-	}
-	if id := scope.resourceContextID; id != "" {
-		rt := m.resourceRuntimeByID(id)
-		if rt == nil {
-			return nil, fmt.Errorf("region scope %q is not available", id)
-		}
-		return rt.mutationWaiter(), nil
-	}
-	if scope.groupContextID != "" {
-		return nil, fmt.Errorf("group scope %q is not a writable resource origin", scope.groupContextID)
-	}
-	return m.mutationWaiter(), nil
+	return resolveForScope(m, scope, m.providers.waiter, (*resourceContextRuntime).mutationWaiter, m.mutationWaiter)
 }
 
 func (m *model) detailGetterForScope(scope browseScope) (fetch.DetailGetter, error) {
-	if m.providers.detail != nil {
-		return m.providers.detail(m.aws), nil
-	}
-	if id := scope.resourceContextID; id != "" {
-		rt := m.resourceRuntimeByID(id)
-		if rt == nil {
-			return nil, fmt.Errorf("region scope %q is not available", id)
-		}
-		return rt.detailGetter(), nil
-	}
-	if scope.groupContextID != "" {
-		return nil, fmt.Errorf("group scope %q is not a writable resource origin", scope.groupContextID)
-	}
-	return m.detailGetter(), nil
+	return resolveForScope(m, scope, m.providers.detail, (*resourceContextRuntime).detailGetter, m.detailGetter)
 }
 
 func (m *model) priorityDetailGetterForScope(scope browseScope) (fetch.DetailGetter, error) {
-	if m.providers.detail != nil {
-		return m.providers.detail(m.aws), nil
-	}
-	if id := scope.resourceContextID; id != "" {
-		rt := m.resourceRuntimeByID(id)
-		if rt == nil {
-			return nil, fmt.Errorf("region scope %q is not available", id)
-		}
-		return rt.priorityDetailGetter(), nil
-	}
-	if scope.groupContextID != "" {
-		return nil, fmt.Errorf("group scope %q is not a writable resource origin", scope.groupContextID)
-	}
-	return m.priorityDetailGetter(), nil
+	return resolveForScope(m, scope, m.providers.detail, (*resourceContextRuntime).priorityDetailGetter, m.priorityDetailGetter)
 }
 
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
