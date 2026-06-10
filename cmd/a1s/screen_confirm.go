@@ -42,10 +42,6 @@ type confirmScreen struct {
 	w, h      int
 }
 
-func (s *confirmScreen) openDelete(typeName, identifier string) {
-	s.openDeleteBatch(typeName, []deleteTarget{{Ref: resourceRef{identifier: identifier}, TypeName: typeName}})
-}
-
 func (s *confirmScreen) openDeleteBatch(typeName string, targets []deleteTarget) {
 	s.kind = confirmDelete
 	s.typeName = typeName
@@ -86,7 +82,10 @@ func (s *confirmScreen) update(m *model, msg tea.Msg) tea.Cmd {
 	case "y", "enter":
 		switch s.kind {
 		case confirmDelete:
-			return m.submitDelete()
+			// Every delete confirm — single-row or marked — is armed by
+			// beginDeleteConfirmation, so the batch state is always populated
+			// here (submitDeleteBatch no-ops defensively if it is not).
+			return m.submitDeleteBatch()
 		case confirmUpdate:
 			return m.submitUpdate()
 		default:

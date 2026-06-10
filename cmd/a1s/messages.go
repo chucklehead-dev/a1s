@@ -164,28 +164,24 @@ type schemaLoadedMsg struct {
 	columns  []string
 }
 
-// ---- resource creation & deletion -----------------------------------------
+// ---- resource creation & update ---------------------------------------------
 
-// mutationOp discriminates the three write operations in the shared
-// create/delete/update async flow, driving status text and post-success
-// behaviour.
+// mutationOp discriminates the write operations in the shared create/update
+// async flow, driving status text and post-success behaviour. (Deletes do not
+// flow through here: they run on the delete-batch machinery in
+// model_delete_batch.go.)
 type mutationOp int
 
 const (
 	mutationCreate mutationOp = iota
-	mutationDelete
 	mutationUpdate
 )
 
 func (o mutationOp) verb() string {
-	switch o {
-	case mutationDelete:
-		return "delete"
-	case mutationUpdate:
+	if o == mutationUpdate {
 		return "update"
-	default:
-		return "create"
 	}
+	return "create"
 }
 
 // createSchemaLoadedMsg delivers a resource type's description (schema +
@@ -230,12 +226,12 @@ type editorClosedMsg struct {
 	err  error
 }
 
-// mutationStartedMsg reports that the initial CreateResource/DeleteResource call
+// mutationStartedMsg reports that the initial CreateResource/UpdateResource call
 // succeeded and returned a RequestToken. gen + scopeKey + typeName attribute it
 // to the browse generation/scope at submit time so a navigation-away drops it.
 // token is empty only if the service returned no progress token (then the handler
-// treats the mutation as already done). sourcePath is the create temp file (empty
-// for delete), kept so an async failure can reopen the right document.
+// treats the mutation as already done). sourcePath is the create/edit temp file,
+// kept so an async failure can reopen the right document.
 type mutationStartedMsg struct {
 	op         mutationOp
 	gen        int
@@ -247,8 +243,9 @@ type mutationStartedMsg struct {
 }
 
 // mutationStartErrMsg reports a SYNCHRONOUS failure of the CreateResource/
-// DeleteResource call itself (bad payload, AccessDenied, …). For create the form
-// can be re-edited; for delete it surfaces in the status line.
+// UpdateResource call itself (bad payload, AccessDenied, …). When the session is
+// still current the document reopens with the error annotated; otherwise the
+// shared error modal surfaces it.
 type mutationStartErrMsg struct {
 	op         mutationOp
 	gen        int

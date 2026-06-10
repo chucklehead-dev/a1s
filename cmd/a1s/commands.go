@@ -523,20 +523,6 @@ func createResourceCmd(mut resourceMutator, gen int, typeName, scopeKey, desired
 	}
 }
 
-// deleteResourceCmd issues DeleteResource for identifier and, on success, returns
-// mutationStartedMsg to arm the completion waiter. Mirrors createResourceCmd.
-func deleteResourceCmd(mut resourceMutator, gen int, typeName, scopeKey, identifier string) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
-		defer cancel()
-		token, err := mut.DeleteResource(ctx, typeName, identifier)
-		if err != nil {
-			return mutationStartErrMsg{op: mutationDelete, gen: gen, scopeKey: scopeKey, typeName: typeName, err: err}
-		}
-		return mutationStartedMsg{op: mutationDelete, gen: gen, scopeKey: scopeKey, typeName: typeName, identifier: identifier, token: token}
-	}
-}
-
 // updateResourceCmd issues UpdateResource with an already-computed RFC-6902 patch
 // document and, on success, returns mutationStartedMsg to arm the completion
 // waiter. Mirrors createResourceCmd: gen/scopeKey/typeName attribute the result,

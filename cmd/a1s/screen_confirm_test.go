@@ -580,7 +580,7 @@ func TestCreateConfirmCancelRemovesTempFile(t *testing.T) {
 func TestMutationStartedArmsWaiter(t *testing.T) {
 	m := browsingWithRows(t)
 	next, cmd := m.Update(mutationStartedMsg{
-		op: mutationDelete, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		identifier: "id", token: "tok",
 	})
 	m = next.(model)
@@ -711,12 +711,12 @@ func TestMutationDoneSuccessRefreshes(t *testing.T) {
 	m := browsingWithRows(t)
 	gen := m.gen
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationDelete, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		identifier: "my-id",
 	})
 	m = next.(model)
-	if !strings.Contains(m.status, "deleted my-id") {
-		t.Errorf("status = %q, want 'deleted my-id'", m.status)
+	if !strings.Contains(m.status, "created my-id") {
+		t.Errorf("status = %q, want 'created my-id'", m.status)
 	}
 	if m.gen != gen+1 || cmd == nil {
 		t.Error("success should refresh the list (bump gen + command)")
@@ -746,7 +746,7 @@ func TestMutationDoneStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	m.status = "unchanged"
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationDelete, gen: m.gen - 1, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen - 1, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		identifier: "id",
 	})
 	m = next.(model)
@@ -758,18 +758,21 @@ func TestMutationDoneStaleDropped(t *testing.T) {
 	}
 }
 
-func TestMutationStartErrDeleteSurfaces(t *testing.T) {
+// TestMutationStartErrWithoutSessionSurfaces pins handleMutationStartErr's
+// error-modal fall-through: a synchronous rejection with no live create/edit
+// session (nothing to reopen) surfaces in the shared error modal.
+func TestMutationStartErrWithoutSessionSurfaces(t *testing.T) {
 	m := browsingWithRows(t)
 	next, _ := m.Update(mutationStartErrMsg{
-		op: mutationDelete, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		err: errors.New("access denied"),
 	})
 	m = next.(model)
 	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "access denied") {
 		t.Fatalf("error modal = %v/%q, want access denied", m.overlay, m.errorModal.reason)
 	}
-	if !containsErrorField(m.errorModal.fields, "operation", "DeleteResource") {
-		t.Errorf("error fields = %#v, want delete operation context", m.errorModal.fields)
+	if !containsErrorField(m.errorModal.fields, "operation", "CreateResource") {
+		t.Errorf("error fields = %#v, want create operation context", m.errorModal.fields)
 	}
 }
 

@@ -60,8 +60,9 @@ func (m *model) handleMutationStartErr(msg mutationStartErrMsg) tea.Cmd {
 		removeIfTemp(msg.sourcePath)
 		return nil
 	}
-	// A synchronous create/update rejection can be fixed by reopening the document.
-	// Delete just surfaces the error.
+	// A synchronous create/update rejection can be fixed by reopening the
+	// document. (Deletes never reach here: they run through the delete-batch
+	// machinery and fail via deleteBatchDoneMsg.)
 	if msg.op == mutationCreate && m.createSess.active && m.createSess.path == msg.sourcePath && msg.sourcePath != "" {
 		return m.reopenCreateWithError("submit rejected: " + formatAWSError(msg.err))
 	}
@@ -142,24 +143,6 @@ func (m *model) submitCreate() tea.Cmd {
 	return tea.Batch(m.spinner.Tick, createResourceCmd(mut, m.gen, typ, scope.cacheKey(), desired, m.createSess.path))
 }
 
-// submitDelete issues DeleteResource for the confirmed target. When invoked from
-// the detail view it first steps back to the list, so the post-delete refresh is
-// visible and the user isn't left on a doomed detail screen.
-func (m *model) submitDelete() tea.Cmd {
-	if len(m.deleteBatch.Targets) > 0 && m.deleteBatch.Status == deleteBatchConfirming {
-		return m.submitDeleteBatch()
-	}
-	typ, id := m.confirm.typeName, m.confirm.identifier
-	m.closeOverlay()
-	var nav tea.Cmd
-	if m.state == screenResourceDetail {
-		nav = m.goBack() // detail -> list (does not bump gen, so the result still matches)
-	}
-	m.status = "deleting " + id + "…"
-	m.spinnerActive = true
-	return tea.Batch(nav, m.spinner.Tick, deleteResourceCmd(m.mutator(), m.gen, typ, m.browseScopeKey(), id))
-}
-
 // submitUpdate issues UpdateResource for the validated patch. The session/temp
 // file are retained until the async result lands (a synchronous or async
 // rejection reopens the editor; success clears them).
@@ -225,10 +208,7 @@ func (m *model) acceptMutationResult(op mutationOp, gen int, scopeKey, typeName,
 
 func mutationErrorTitle(op mutationOp, identifier string) string {
 	title := "Create failed"
-	switch op {
-	case mutationDelete:
-		title = "Delete failed"
-	case mutationUpdate:
+	if op == mutationUpdate {
 		title = "Update failed"
 	}
 	if identifier != "" {
@@ -238,12 +218,8 @@ func mutationErrorTitle(op mutationOp, identifier string) string {
 }
 
 func mutationErrorOperation(op mutationOp) string {
-	switch op {
-	case mutationDelete:
-		return "DeleteResource"
-	case mutationUpdate:
+	if op == mutationUpdate {
 		return "UpdateResource"
-	default:
-		return "CreateResource"
 	}
+	return "CreateResource"
 }
