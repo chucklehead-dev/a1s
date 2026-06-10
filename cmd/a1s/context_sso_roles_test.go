@@ -243,7 +243,7 @@ func TestContextTableA1SSORoleAliasCanBeRenamedBeforeCreate(t *testing.T) {
 		item:              accountRoleItem{accountID: "123456789012", accountName: "Production", roleName: "Administrator Access"},
 		alias:             "production-administrator-access",
 	}}
-	m.contextTable.rebuildA1SSOAccountRoleRows()
+	m.contextTable.ssoRoleFlow.rebuildRows(&m.contextTable)
 
 	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
 
@@ -279,7 +279,7 @@ func TestContextTableA1SSORefreshMergesCachedRows(t *testing.T) {
 	m.contextTable.mode = contextTableModeA1SSSOAccountRoles
 	m.contextTable.ssoRoleFlow.fingerprints = map[config.CredentialID]string{"corp-sso": fingerprint}
 	m.contextTable.ssoRoleFlow.load.Begin(1)
-	m.contextTable.addA1SSOAccountRoleRows(&m, "corp-sso", []accountRoleItem{{
+	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{{
 		accountID: "123456789012", accountName: "Production", roleName: "Administrator Access",
 	}})
 	m.contextTable.ssoRoleFlow.rows[0].alias = "renamed-admin"
@@ -315,13 +315,13 @@ func TestContextTableA1SSOMarksFollowAccountRoleKeysAfterMerge(t *testing.T) {
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	m.contextTable.mode = contextTableModeA1SSSOAccountRoles
 
-	m.contextTable.addA1SSOAccountRoleRows(&m, "corp-sso", []accountRoleItem{{
+	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{{
 		accountID: "200000000000", accountName: "Beta", roleName: "Administrator",
 	}})
 	markedKey := m.contextTable.ssoRoleFlow.rows[0].accountRoleKey()
 	m.contextTable.ssoRoleFlow.tbl.SetMarks(map[string]struct{}{markedKey: {}})
 
-	m.contextTable.addA1SSOAccountRoleRows(&m, "corp-sso", []accountRoleItem{
+	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{
 		{accountID: "100000000000", accountName: "Alpha", roleName: "ReadOnly"},
 		{accountID: "200000000000", accountName: "Beta", roleName: "Administrator"},
 	})

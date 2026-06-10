@@ -107,10 +107,6 @@ func (s *contextTableScreen) selectedSSORegistrationIDs(m *model) []config.Crede
 	return []config.CredentialID{credential.ID}
 }
 
-func (s *contextTableScreen) openA1SSSOAccountRoles(m *model, id config.CredentialID) tea.Cmd {
-	return s.openA1SSSOAccountRolesForIDs(m, []config.CredentialID{id})
-}
-
 func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config.CredentialID) tea.Cmd {
 	return s.ssoRoleFlow.open(s, m, ids)
 }
@@ -292,10 +288,6 @@ func (f *contextSSORoleFlow) handleLoadErr(m *model, err error) {
 	}
 }
 
-func (s *contextTableScreen) openA1SSOAliasPrompt(m *model) tea.Cmd {
-	return s.ssoRoleFlow.openAliasPrompt(s, m)
-}
-
 func (f *contextSSORoleFlow) openAliasPrompt(s *contextTableScreen, m *model) tea.Cmd {
 	idx, ok := f.selectedIndex()
 	if !ok {
@@ -362,25 +354,13 @@ func (f *contextSSORoleFlow) submitAliasRename(s *contextTableScreen, m *model) 
 	return nil
 }
 
-func (s *contextTableScreen) setA1SSOAccountRoleRows(m *model, items []accountRoleItem) {
-	s.ssoRoleFlow.setRows(s, m, items)
-}
-
 func (f *contextSSORoleFlow) setRows(s *contextTableScreen, m *model, items []accountRoleItem) {
 	f.rows = nil
 	f.addRows(s, m, f.selectedSso, items)
 }
 
-func (s *contextTableScreen) addA1SSOAccountRoleRows(m *model, registrationID config.CredentialID, items []accountRoleItem) {
-	s.ssoRoleFlow.addRows(s, m, registrationID, items)
-}
-
 func (f *contextSSORoleFlow) addRows(s *contextTableScreen, m *model, registrationID config.CredentialID, items []accountRoleItem) {
 	f.mergeRows(s, m, registrationID, items, false)
-}
-
-func (s *contextTableScreen) replaceA1SSOAccountRoleRows(m *model, registrationID config.CredentialID, items []accountRoleItem) {
-	s.ssoRoleFlow.replaceRows(s, m, registrationID, items)
 }
 
 func (f *contextSSORoleFlow) replaceRows(s *contextTableScreen, m *model, registrationID config.CredentialID, items []accountRoleItem) {
@@ -459,10 +439,6 @@ func sortA1SSOAccountRoleRows(rows []a1sAccountRoleRow) {
 	})
 }
 
-func (s *contextTableScreen) a1sAccountRoleRowIndex(key string) int {
-	return s.ssoRoleFlow.rowIndex(key)
-}
-
 func (f *contextSSORoleFlow) rowIndex(key string) int {
 	for i, row := range f.rows {
 		if row.accountRoleKey() == key {
@@ -470,10 +446,6 @@ func (f *contextSSORoleFlow) rowIndex(key string) int {
 		}
 	}
 	return -1
-}
-
-func (s *contextTableScreen) rebuildA1SSOAccountRoleRows() {
-	s.ssoRoleFlow.rebuildRows(s)
 }
 
 func (f *contextSSORoleFlow) rebuildRows(s *contextTableScreen) {
