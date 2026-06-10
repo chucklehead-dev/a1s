@@ -68,16 +68,16 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 	m.browseRegionScopeID = ""
 	m.activeGroupMembers = []*resourceContextRuntime{
 		{
-			context: config.RegionScope{ID: "east", Alias: "east-prod", Region: "us-east-1"},
-			identity: credentialIdentity{
+			Context: config.RegionScope{ID: "east", Alias: "east-prod", Region: "us-east-1"},
+			Identity: credentialIdentity{
 				AccountID:   "111111111111",
 				AccountName: "East",
 				RoleName:    "Admin",
 			},
 		},
 		{
-			context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
-			identity: credentialIdentity{
+			Context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
+			Identity: credentialIdentity{
 				AccountID:   "222222222222",
 				AccountName: "West",
 				RoleName:    "ReadOnly",

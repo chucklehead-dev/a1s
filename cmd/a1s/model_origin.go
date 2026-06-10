@@ -10,12 +10,12 @@ import (
 func (m *model) originForScope(scope browseScope) groupOrigin {
 	if scope.RegionID != "" {
 		if rt := m.resourceRuntimeByID(scope.RegionID); rt != nil {
-			identity := rt.credentialIdentity()
+			identity := rt.CredentialIdentity()
 			return groupOrigin{
-				Context:   firstNonEmpty(rt.alias(), string(rt.id())),
+				Context:   firstNonEmpty(rt.Alias(), string(rt.ID())),
 				Identity:  credentialIdentityLabel(identity),
 				AccountID: identity.AccountID,
-				Region:    rt.region(),
+				Region:    rt.Region(),
 			}
 		}
 		if rc, ok := m.contextIndex.RegionScopes[scope.RegionID]; ok {
@@ -45,16 +45,16 @@ func (m *model) originForScope(scope browseScope) groupOrigin {
 }
 
 func (m *model) resourceRuntimeByID(id config.RegionScopeID) *resourceContextRuntime {
-	if m.activeRegionScope != nil && m.activeRegionScope.id() == id {
+	if m.activeRegionScope != nil && m.activeRegionScope.ID() == id {
 		return m.activeRegionScope
 	}
 	for _, member := range m.activeGroupMembers {
-		if member.id() == id {
+		if member.ID() == id {
 			return member
 		}
 	}
 	if m.contextRuntime != nil {
-		if rt, ok := m.contextRuntime.resolved[id]; ok {
+		if rt, ok := m.contextRuntime.ResolvedRegionRuntime(id); ok {
 			return rt
 		}
 	}
@@ -87,23 +87,23 @@ func resolveForScope[T any](m *model, scope browseScope, override func(*awsSessi
 }
 
 func (m *model) schemaDescriberForScope(scope browseScope) (schemaDescriber, error) {
-	return resolveForScope(m, scope, m.providers.schema, (*resourceContextRuntime).schemaDescriber, m.schemaDescriber)
+	return resolveForScope(m, scope, m.providers.schema, (*resourceContextRuntime).SchemaDescriber, m.schemaDescriber)
 }
 
 func (m *model) mutatorForScope(scope browseScope) (resourceMutator, error) {
-	return resolveForScope(m, scope, m.providers.mutator, (*resourceContextRuntime).mutator, m.mutator)
+	return resolveForScope(m, scope, m.providers.mutator, (*resourceContextRuntime).Mutator, m.mutator)
 }
 
 func (m *model) mutationWaiterForScope(scope browseScope) (mutationWaiter, error) {
-	return resolveForScope(m, scope, m.providers.waiter, (*resourceContextRuntime).mutationWaiter, m.mutationWaiter)
+	return resolveForScope(m, scope, m.providers.waiter, (*resourceContextRuntime).MutationWaiter, m.mutationWaiter)
 }
 
 func (m *model) detailGetterForScope(scope browseScope) (fetch.DetailGetter, error) {
-	return resolveForScope(m, scope, m.providers.detail, (*resourceContextRuntime).detailGetter, m.detailGetter)
+	return resolveForScope(m, scope, m.providers.detail, (*resourceContextRuntime).DetailGetter, m.detailGetter)
 }
 
 func (m *model) priorityDetailGetterForScope(scope browseScope) (fetch.DetailGetter, error) {
-	return resolveForScope(m, scope, m.providers.detail, (*resourceContextRuntime).priorityDetailGetter, m.priorityDetailGetter)
+	return resolveForScope(m, scope, m.providers.detail, (*resourceContextRuntime).PriorityDetailGetter, m.priorityDetailGetter)
 }
 
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
@@ -139,8 +139,8 @@ func (m *model) detailRateKeyForScope(scope browseScope) fetch.RateKey {
 	if id := scope.RegionID; id != "" {
 		if rt := m.resourceRuntimeByID(id); rt != nil {
 			return fetch.RateKey{
-				Credential: string(rt.context.CredentialID),
-				Region:     rt.region(),
+				Credential: string(rt.Context.CredentialID),
+				Region:     rt.Region(),
 				Scope:      scope.CacheKey(),
 			}
 		}
@@ -154,8 +154,8 @@ func (m *model) detailRateKeyForScope(scope browseScope) fetch.RateKey {
 	}
 	if m.activeRegionScope != nil {
 		return fetch.RateKey{
-			Credential: string(m.activeRegionScope.context.CredentialID),
-			Region:     m.activeRegionScope.region(),
+			Credential: string(m.activeRegionScope.Context.CredentialID),
+			Region:     m.activeRegionScope.Region(),
 			Scope:      scope.CacheKey(),
 		}
 	}

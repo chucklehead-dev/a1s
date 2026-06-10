@@ -38,12 +38,12 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 		TokenExpires:        time.Now().Add(time.Hour),
 	}
 	_ = m.contextTable.update(&m, ssoAccountRolesLoadedMsg{
-		ssoRegistrationID: "corp-sso",
-		fingerprint:       ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration),
-		creds:             refreshedCreds,
-		items: []accountRoleItem{
-			{accountID: "123456789012", accountName: "Production", roleName: "Administrator Access"},
-			{accountID: "210987654321", accountName: "Shared Services", roleName: "Read Only"},
+		SSORegistrationID: "corp-sso",
+		Fingerprint:       ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration),
+		Creds:             refreshedCreds,
+		Items: []accountRoleItem{
+			{AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access"},
+			{AccountID: "210987654321", AccountName: "Shared Services", RoleName: "Read Only"},
 		},
 	})
 	if m.contextTable.ssoRoleFlow.load.Active() || m.spinnerActive {
@@ -109,14 +109,14 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 	fingerprint := ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration)
 
 	_ = m.handleSsoAccountRolesStream(ssoAccountRolesStreamMsg{
-		event: ssoAccountRolesStreamEvent{
-			ssoRegistrationID: "corp-sso",
-			fingerprint:       fingerprint,
-			items: []accountRoleItem{{
-				accountID: "123456789012", accountName: "Production", roleName: "Administrator Access",
+		Event: ssoAccountRolesStreamEvent{
+			SSORegistrationID: "corp-sso",
+			Fingerprint:       fingerprint,
+			Items: []accountRoleItem{{
+				AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access",
 			}},
-			accountsDiscovered: 1,
-			accountsCompleted:  1,
+			AccountsDiscovered: 1,
+			AccountsCompleted:  1,
 		},
 	})
 
@@ -128,11 +128,11 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 	}
 
 	_ = m.handleSsoAccountRolesStream(ssoAccountRolesStreamMsg{
-		event: ssoAccountRolesStreamEvent{
-			ssoRegistrationID: "corp-sso",
-			fingerprint:       fingerprint,
-			creds:             config.SSOCreds{AccessToken: "fresh"},
-			done:              true,
+		Event: ssoAccountRolesStreamEvent{
+			SSORegistrationID: "corp-sso",
+			Fingerprint:       fingerprint,
+			Creds:             config.SSOCreds{AccessToken: "fresh"},
+			Done:              true,
 		},
 	})
 
@@ -175,15 +175,15 @@ func TestContextTableSSORoleFirstStreamKeepsCursorVisibleAfterScrolledTable(t *t
 	}
 	fingerprint := ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[len(m.cfg.Credentials)-1].SSORegistration)
 	_ = m.handleSsoAccountRolesStream(ssoAccountRolesStreamMsg{
-		event: ssoAccountRolesStreamEvent{
-			ssoRegistrationID: "corp-sso",
-			fingerprint:       fingerprint,
-			items: []accountRoleItem{
-				{accountID: "123456789012", accountName: "Production", roleName: "Administrator Access"},
-				{accountID: "210987654321", accountName: "Shared Services", roleName: "Read Only"},
+		Event: ssoAccountRolesStreamEvent{
+			SSORegistrationID: "corp-sso",
+			Fingerprint:       fingerprint,
+			Items: []accountRoleItem{
+				{AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access"},
+				{AccountID: "210987654321", AccountName: "Shared Services", RoleName: "Read Only"},
 			},
-			accountsDiscovered: 2,
-			accountsCompleted:  2,
+			AccountsDiscovered: 2,
+			AccountsCompleted:  2,
 		},
 	})
 
@@ -209,10 +209,10 @@ func TestContextTableA1SSOExistingRowsAreNotMarkedOrCreated(t *testing.T) {
 	m.contextTable.tbl.SetCursor(1)
 	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"})
 	_ = m.contextTable.update(&m, ssoAccountRolesLoadedMsg{
-		ssoRegistrationID: "corp-sso",
-		fingerprint:       ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration),
-		items: []accountRoleItem{{
-			accountID: "123456789012", accountName: "Production", roleName: "Administrator Access",
+		SSORegistrationID: "corp-sso",
+		Fingerprint:       ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration),
+		Items: []accountRoleItem{{
+			AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access",
 		}},
 	})
 	_ = m.contextTable.update(&m, spaceKey())
@@ -240,7 +240,7 @@ func TestContextTableA1SSORoleAliasCanBeRenamedBeforeCreate(t *testing.T) {
 	m.contextTable.ssoRoleFlow.rows = []a1sAccountRoleRow{{
 		registrationID:    "corp-sso",
 		registrationAlias: "corp",
-		item:              accountRoleItem{accountID: "123456789012", accountName: "Production", roleName: "Administrator Access"},
+		item:              accountRoleItem{AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access"},
 		alias:             "production-administrator-access",
 	}}
 	m.contextTable.ssoRoleFlow.rebuildRows(&m.contextTable)
@@ -280,16 +280,16 @@ func TestContextTableA1SSORefreshMergesCachedRows(t *testing.T) {
 	m.contextTable.ssoRoleFlow.fingerprints = map[config.CredentialID]string{"corp-sso": fingerprint}
 	m.contextTable.ssoRoleFlow.load.Begin(1)
 	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{{
-		accountID: "123456789012", accountName: "Production", roleName: "Administrator Access",
+		AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access",
 	}})
 	m.contextTable.ssoRoleFlow.rows[0].alias = "renamed-admin"
 
 	_ = m.contextTable.update(&m, ssoAccountRolesLoadedMsg{
-		ssoRegistrationID: "corp-sso",
-		fingerprint:       fingerprint,
-		items: []accountRoleItem{
-			{accountID: "123456789012", accountName: "Production", roleName: "Administrator Access"},
-			{accountID: "210987654321", accountName: "Shared Services", roleName: "Read Only"},
+		SSORegistrationID: "corp-sso",
+		Fingerprint:       fingerprint,
+		Items: []accountRoleItem{
+			{AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access"},
+			{AccountID: "210987654321", AccountName: "Shared Services", RoleName: "Read Only"},
 		},
 	})
 
@@ -298,7 +298,7 @@ func TestContextTableA1SSORefreshMergesCachedRows(t *testing.T) {
 	}
 	adminRows := 0
 	for _, row := range m.contextTable.ssoRoleFlow.rows {
-		if row.registrationID == "corp-sso" && row.item.accountID == "123456789012" && row.item.roleName == "Administrator Access" {
+		if row.registrationID == "corp-sso" && row.item.AccountID == "123456789012" && row.item.RoleName == "Administrator Access" {
 			adminRows++
 			if row.alias != "renamed-admin" {
 				t.Fatalf("merged row alias = %q, want pending rename preserved", row.alias)
@@ -316,14 +316,14 @@ func TestContextTableA1SSOMarksFollowAccountRoleKeysAfterMerge(t *testing.T) {
 	m.contextTable.mode = contextTableModeA1SSSOAccountRoles
 
 	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{{
-		accountID: "200000000000", accountName: "Beta", roleName: "Administrator",
+		AccountID: "200000000000", AccountName: "Beta", RoleName: "Administrator",
 	}})
 	markedKey := m.contextTable.ssoRoleFlow.rows[0].accountRoleKey()
 	m.contextTable.ssoRoleFlow.tbl.SetMarks(map[string]struct{}{markedKey: {}})
 
 	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{
-		{accountID: "100000000000", accountName: "Alpha", roleName: "ReadOnly"},
-		{accountID: "200000000000", accountName: "Beta", roleName: "Administrator"},
+		{AccountID: "100000000000", AccountName: "Alpha", RoleName: "ReadOnly"},
+		{AccountID: "200000000000", AccountName: "Beta", RoleName: "Administrator"},
 	})
 
 	rows := m.contextTable.ssoRoleFlow.tbl.Rows()
@@ -387,9 +387,9 @@ func TestContextTableScopeCreationFromRenamedSSORoleDoesNotPanic(t *testing.T) {
 	_ = m.contextTable.view(&m)
 	fingerprint := credentialContextFingerprint(m.cfg, "prod-admin")
 	_ = m.contextTable.update(&m, credentialRegionsLoadedMsg{
-		credentialContextID: "prod-admin",
-		fingerprint:         fingerprint,
-		items:               []regionItem{{name: "us-east-1"}},
+		CredentialContextID: "prod-admin",
+		Fingerprint:         fingerprint,
+		Items:               []regionItem{{Name: "us-east-1"}},
 	})
 
 	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})

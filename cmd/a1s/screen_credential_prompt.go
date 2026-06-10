@@ -147,12 +147,12 @@ func (m *model) submitCredentialPromptResponse(response string) tea.Cmd {
 		m.status = "⚠ credential resolver is not configured"
 		return nil
 	}
-	resolver, ok := m.contextRuntime.resolver.(*contextCredentialResolver)
+	resolver, ok := m.contextRuntime.Resolver().(*contextCredentialResolver)
 	if !ok || resolver == nil {
 		m.status = "⚠ credential resolver cannot accept challenge responses"
 		return nil
 	}
-	if err := resolver.submitCredentialChallenge(m.credentialPrompt.challenge, response); err != nil {
+	if err := resolver.SubmitChallenge(m.credentialPrompt.challenge, response); err != nil {
 		m.status = "⚠ " + err.Error()
 		return nil
 	}

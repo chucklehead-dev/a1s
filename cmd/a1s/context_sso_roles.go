@@ -24,7 +24,7 @@ type a1sAccountRoleRow struct {
 }
 
 func (r a1sAccountRoleRow) accountRoleKey() string {
-	return accountRoleKey(r.registrationID, r.item.accountID, r.item.roleName)
+	return accountRoleKey(r.registrationID, r.item.AccountID, r.item.RoleName)
 }
 
 func accountRoleKey(registrationID config.CredentialID, accountID, roleName string) string {
@@ -171,20 +171,20 @@ func (f *contextSSORoleFlow) update(s *contextTableScreen, m *model, msg tea.Msg
 	case ssoAccountRolesStreamMsg:
 		return f.updateStream(s, m, msg)
 	case ssoAccountRolesLoadedMsg:
-		if msg.fingerprint != f.fingerprints[msg.ssoRegistrationID] {
+		if msg.Fingerprint != f.fingerprints[msg.SSORegistrationID] {
 			return nil
 		}
 		f.err = ""
-		m.persistSsoCreds(msg.ssoRegistrationID, msg.creds)
-		f.beginFreshRows(s, msg.ssoRegistrationID)
-		f.mergeRows(s, m, msg.ssoRegistrationID, msg.items, false)
+		m.persistSsoCreds(msg.SSORegistrationID, msg.Creds)
+		f.beginFreshRows(s, msg.SSORegistrationID)
+		f.mergeRows(s, m, msg.SSORegistrationID, msg.Items, false)
 		f.finishLoad(m)
 		return nil
 	case ssoAccountRolesLoadErrMsg:
-		if msg.fingerprint != f.fingerprints[msg.ssoRegistrationID] {
+		if msg.Fingerprint != f.fingerprints[msg.SSORegistrationID] {
 			return nil
 		}
-		f.handleLoadErr(m, msg.err)
+		f.handleLoadErr(m, msg.Err)
 		return nil
 	case tea.KeyPressMsg:
 		switch {
@@ -220,26 +220,26 @@ func (s *contextTableScreen) updateA1SSOAccountRolesStream(m *model, msg ssoAcco
 }
 
 func (f *contextSSORoleFlow) updateStream(s *contextTableScreen, m *model, msg ssoAccountRolesStreamMsg) tea.Cmd {
-	event := msg.event
-	terminal := event.done || event.err != nil
-	if event.fingerprint == f.fingerprints[event.ssoRegistrationID] {
-		f.accountsKnown += event.accountsDiscovered
-		f.accountsDone += event.accountsCompleted
+	event := msg.Event
+	terminal := event.Done || event.Err != nil
+	if event.Fingerprint == f.fingerprints[event.SSORegistrationID] {
+		f.accountsKnown += event.AccountsDiscovered
+		f.accountsDone += event.AccountsCompleted
 		switch {
-		case event.err != nil:
-			f.handleLoadErr(m, event.err)
-		case event.done:
-			f.beginFreshRows(s, event.ssoRegistrationID)
-			m.persistSsoCreds(event.ssoRegistrationID, event.creds)
+		case event.Err != nil:
+			f.handleLoadErr(m, event.Err)
+		case event.Done:
+			f.beginFreshRows(s, event.SSORegistrationID)
+			m.persistSsoCreds(event.SSORegistrationID, event.Creds)
 			f.finishLoad(m)
 		default:
 			f.err = ""
-			f.beginFreshRows(s, event.ssoRegistrationID)
-			f.mergeRows(s, m, event.ssoRegistrationID, event.items, false)
+			f.beginFreshRows(s, event.SSORegistrationID)
+			f.mergeRows(s, m, event.SSORegistrationID, event.Items, false)
 		}
 	}
 	if !terminal {
-		return waitForSsoAccountRolesStream(msg.events)
+		return waitForSsoAccountRolesStream(msg.Events)
 	}
 	return nil
 }
@@ -395,7 +395,7 @@ func (f *contextSSORoleFlow) mergeRows(s *contextTableScreen, m *model, registra
 	}
 	seen := make(map[string]struct{}, len(items))
 	for _, item := range items {
-		row := prior[accountRoleKey(registrationID, item.accountID, item.roleName)]
+		row := prior[accountRoleKey(registrationID, item.AccountID, item.RoleName)]
 		row.registrationID = registrationID
 		row.registrationAlias = credentialAlias(m, registrationID)
 		row.item = item
@@ -404,7 +404,7 @@ func (f *contextSSORoleFlow) mergeRows(s *contextTableScreen, m *model, registra
 			continue
 		}
 		seen[key] = struct{}{}
-		if alias, ok := existingSSORoleCredentialAlias(m.cfg, registrationID, item.accountID, item.roleName); ok {
+		if alias, ok := existingSSORoleCredentialAlias(m.cfg, registrationID, item.AccountID, item.RoleName); ok {
 			row.alias = alias
 			row.exists = true
 		} else {
@@ -432,13 +432,13 @@ func sortA1SSOAccountRoleRows(rows []a1sAccountRoleRow) {
 		if cmp := strings.Compare(left.registrationAlias, right.registrationAlias); cmp != 0 {
 			return cmp < 0
 		}
-		if cmp := strings.Compare(firstNonEmpty(left.item.accountName, left.item.accountID), firstNonEmpty(right.item.accountName, right.item.accountID)); cmp != 0 {
+		if cmp := strings.Compare(firstNonEmpty(left.item.AccountName, left.item.AccountID), firstNonEmpty(right.item.AccountName, right.item.AccountID)); cmp != 0 {
 			return cmp < 0
 		}
-		if cmp := strings.Compare(left.item.accountID, right.item.accountID); cmp != 0 {
+		if cmp := strings.Compare(left.item.AccountID, right.item.AccountID); cmp != 0 {
 			return cmp < 0
 		}
-		return strings.Compare(left.item.roleName, right.item.roleName) < 0
+		return strings.Compare(left.item.RoleName, right.item.RoleName) < 0
 	})
 }
 
@@ -468,9 +468,9 @@ func (f *contextSSORoleFlow) rebuildRows(s *contextTableScreen) {
 			mark,
 			row.alias,
 			row.registrationAlias,
-			firstNonEmpty(row.item.accountName, row.item.accountID),
-			row.item.accountID,
-			row.item.roleName,
+			firstNonEmpty(row.item.AccountName, row.item.AccountID),
+			row.item.AccountID,
+			row.item.RoleName,
 			state,
 		})
 		keys = append(keys, key)
@@ -541,9 +541,9 @@ func (f *contextSSORoleFlow) submit(s *contextTableScreen, m *model) tea.Cmd {
 			Provider: config.CredentialProviderSSORole,
 			SSORole: &config.SSORoleCredentialProvider{
 				RegistrationCredentialID: row.registrationID,
-				AccountID:                row.item.accountID,
-				AccountName:              row.item.accountName,
-				RoleName:                 row.item.roleName,
+				AccountID:                row.item.AccountID,
+				AccountName:              row.item.AccountName,
+				RoleName:                 row.item.RoleName,
 			},
 		}
 		toCreate = append(toCreate, credential)

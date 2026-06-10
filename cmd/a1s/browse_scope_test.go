@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"reflect"
 	"strings"
 	"sync"
@@ -43,7 +45,7 @@ func TestDetailRateKeyUsesCredentialAndRegion(t *testing.T) {
 
 	m.activeGroupScopeID = "both"
 	m.activeGroupMembers = []*resourceContextRuntime{{
-		context: config.RegionScope{ID: "west", Alias: "west", CredentialID: "role-west", Region: "us-west-2"},
+		Context: config.RegionScope{ID: "west", Alias: "west", CredentialID: "role-west", Region: "us-west-2"},
 	}}
 	got = m.detailRateKeyForScope(resourceContextBrowseScope("west"))
 	want = fetch.RateKey{Credential: "role-west", Region: "us-west-2", Scope: "resourceContext:west"}
@@ -173,16 +175,16 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	m.activeGroupScopeID = config.GroupScopeID("both")
 	m.activeGroupMembers = []*resourceContextRuntime{
 		{
-			context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
-			identity: credentialIdentity{
+			Context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
+			Identity: credentialIdentity{
 				AccountID:   "222222222222",
 				AccountName: "West",
 				RoleName:    "ReadOnly",
 			},
 		},
 		{
-			context: config.RegionScope{ID: "east", Alias: "east-prod", Region: "us-east-1"},
-			identity: credentialIdentity{
+			Context: config.RegionScope{ID: "east", Alias: "east-prod", Region: "us-east-1"},
+			Identity: credentialIdentity{
 				AccountID:   "111111111111",
 				AccountName: "East",
 				RoleName:    "Admin",
@@ -257,15 +259,21 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	}
 }
 
+func staticProvider(accessKey string) aws.CredentialsProvider {
+	return aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		return aws.Credentials{AccessKeyID: accessKey, SecretAccessKey: "secret", Source: "test"}, nil
+	})
+}
+
 func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
 	m.gen = 1
 	m.activeGroupScopeID = config.GroupScopeID("both")
-	m.activeGroupMembers = []*resourceContextRuntime{{
-		context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
-		creds:   staticProvider("west-key"),
-	}}
+	m.activeGroupMembers = []*resourceContextRuntime{contexts.NewRegionRuntime(
+		config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
+		staticProvider("west-key"), credentialIdentity{},
+	)}
 	m.groupBrowse.pageLoads = 1
 	m.browse.List.Cols = []string{"Name"}
 	m.browse.List.ShowGroupOrigins = true

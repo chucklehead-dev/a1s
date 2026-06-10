@@ -728,8 +728,8 @@ func groupedExportModel(t *testing.T) model {
 	t.Helper()
 	m := withSession(newTestModel(t))
 	westMember := &resourceContextRuntime{
-		context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
-		identity: credentialIdentity{
+		Context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
+		Identity: credentialIdentity{
 			AccountID:   "222222222222",
 			AccountName: "West",
 			RoleName:    "ReadOnly",

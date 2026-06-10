@@ -87,13 +87,13 @@ func TestContextTableSSOModalDeviceAuthStartedPersistsRegistrationAndStatus(t *t
 	expires := time.Now().Add(time.Hour)
 
 	m = step(m, deviceAuthStartedMsg{
-		clientID:                "client-id",
-		clientSecret:            "secret-value",
-		deviceCode:              "device-code",
-		verificationURIComplete: "https://device.example/verify",
-		interval:                1,
-		expiresIn:               600,
-		registrationExpires:     expires,
+		ClientID:                "client-id",
+		ClientSecret:            "secret-value",
+		DeviceCode:              "device-code",
+		VerificationURIComplete: "https://device.example/verify",
+		Interval:                1,
+		ExpiresIn:               600,
+		RegistrationExpires:     expires,
 	})
 
 	got := m.creds.SSORegistrations["corp-sso"]
@@ -107,7 +107,7 @@ func TestContextTableSSOModalDeviceAuthStartedPersistsRegistrationAndStatus(t *t
 	if stored.SSORegistrations["corp-sso"].ClientSecret != "secret-value" {
 		t.Fatalf("stored SSO registration creds = %#v", stored.SSORegistrations["corp-sso"])
 	}
-	if m.contextTable.ssoRegistration == nil || m.contextTable.ssoRegistration.clientID != "client-id" {
+	if m.contextTable.ssoRegistration == nil || m.contextTable.ssoRegistration.CredsSnapshot().ClientID != "client-id" {
 		t.Fatalf("modal SSO client was not updated: %#v", m.contextTable.ssoRegistration)
 	}
 	if !m.contextTable.ssoAuthWaiting || m.contextTable.ssoAuthURI != "https://device.example/verify" {
@@ -140,16 +140,16 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 	m.contextTable.ssoAuthURI = "https://device.example/verify"
 	m.contextTable.ssoAuthWaiting = true
 	m.contextTable.ssoAuthParams = deviceAuthParams{
-		clientID:     "client-id",
-		clientSecret: "secret-value",
-		deviceCode:   "device-code",
-		interval:     time.Second,
-		deadline:     time.Now().Add(time.Minute),
+		ClientID:     "client-id",
+		ClientSecret: "secret-value",
+		DeviceCode:   "device-code",
+		Interval:     time.Second,
+		Deadline:     time.Now().Add(time.Minute),
 	}
 	m.spinnerActive = true
 	tokenExpires := time.Now().Add(time.Hour)
 
-	m = step(m, authCompleteMsg{accessToken: "access-token", refreshToken: "refresh-token", tokenExpires: tokenExpires})
+	m = step(m, authCompleteMsg{AccessToken: "access-token", RefreshToken: "refresh-token", TokenExpires: tokenExpires})
 
 	got := m.creds.SSORegistrations["corp-sso"]
 	if got.AccessToken != "access-token" || got.RefreshToken != "refresh-token" {

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"time"
 
@@ -34,7 +35,7 @@ func (s *contextTableScreen) updateSSORegistrationModal(m *model, msg tea.Msg) t
 		if s.ssoRegistration == nil || s.ssoRegistrationID == "" {
 			return nil
 		}
-		s.ssoRegistration.setRegistration(msg.clientID, msg.clientSecret, msg.registrationExpires)
+		s.ssoRegistration.SetRegistration(msg.ClientID, msg.ClientSecret, msg.RegistrationExpires)
 		if err := m.persistSSORegistrationClient(s.ssoRegistrationID, msg); err != nil {
 			s.ssoAuthErr = err.Error()
 			m.status = "⚠ " + err.Error()
@@ -49,8 +50,8 @@ func (s *contextTableScreen) updateSSORegistrationModal(m *model, msg tea.Msg) t
 		if s.ssoRegistration == nil || s.ssoRegistrationID == "" {
 			return nil
 		}
-		s.ssoRegistration.setRegistration(msg.clientID, msg.clientSecret, msg.registrationExpires)
-		if err := m.persistSSORegistrationClientMaterial(s.ssoRegistrationID, msg.clientID, msg.clientSecret, msg.registrationExpires); err != nil {
+		s.ssoRegistration.SetRegistration(msg.ClientID, msg.ClientSecret, msg.RegistrationExpires)
+		if err := m.persistSSORegistrationClientMaterial(s.ssoRegistrationID, msg.ClientID, msg.ClientSecret, msg.RegistrationExpires); err != nil {
 			s.ssoRegistration = nil
 			s.ssoAuthURI = ""
 			s.ssoAuthParams = deviceAuthParams{}
@@ -61,29 +62,29 @@ func (s *contextTableScreen) updateSSORegistrationModal(m *model, msg tea.Msg) t
 			return nil
 		}
 		m.syncContextResolverCreds()
-		s.ssoAuthURI = msg.verificationURIComplete
+		s.ssoAuthURI = msg.VerificationURIComplete
 		s.ssoAuthParams = deviceAuthParams{
-			region:       s.ssoRegistration.region,
-			clientID:     msg.clientID,
-			clientSecret: msg.clientSecret,
-			deviceCode:   msg.deviceCode,
-			interval:     time.Duration(max(msg.interval, 1)) * time.Second,
-			deadline:     deviceDeadline(msg.expiresIn),
+			Region:       s.ssoRegistration.Region(),
+			ClientID:     msg.ClientID,
+			ClientSecret: msg.ClientSecret,
+			DeviceCode:   msg.DeviceCode,
+			Interval:     time.Duration(max(msg.Interval, 1)) * time.Second,
+			Deadline:     deviceDeadline(msg.ExpiresIn),
 		}
 		s.ssoAuthWaiting = true
 		s.ssoAuthErr = ""
 		m.spinnerActive = true
-		return pollTokenCmd(s.ssoAuthParams, s.ssoRegistration.oidc)
+		return contexts.PollTokenCmd(s.ssoAuthParams, s.ssoRegistration)
 	case authPollMsg:
 		if s.ssoAuthWaiting && s.ssoRegistration != nil {
-			return pollTokenCmd(s.ssoAuthParams, s.ssoRegistration.oidc)
+			return contexts.PollTokenCmd(s.ssoAuthParams, s.ssoRegistration)
 		}
 		return nil
 	case authCompleteMsg:
 		if s.ssoRegistration == nil || s.ssoRegistrationID == "" {
 			return nil
 		}
-		s.ssoRegistration.setToken(msg.accessToken, msg.refreshToken, msg.tokenExpires)
+		s.ssoRegistration.SetToken(msg.AccessToken, msg.RefreshToken, msg.TokenExpires)
 		if err := m.persistSSORegistrationToken(s.ssoRegistrationID, msg); err != nil {
 			s.ssoAuthErr = err.Error()
 			m.status = "⚠ " + err.Error()
@@ -173,7 +174,7 @@ func (s *contextTableScreen) authorizeSSORegistration(m *model) tea.Cmd {
 	if client == nil {
 		return nil
 	}
-	if !client.clientRegistrationValidAt(time.Now()) {
+	if !client.ClientRegistrationValidAt(time.Now()) {
 		s.ssoAuthErr = "register this SSO registration before authorizing it"
 		m.status = "⚠ register this SSO registration before authorizing it"
 		return nil
@@ -199,20 +200,8 @@ func (s *contextTableScreen) ensureSSORegistrationClient(m *model) *ssoClient {
 	return s.ssoRegistration
 }
 
-func (c *ssoClient) clientRegistrationValidAt(now time.Time) bool {
-	if c == nil {
-		return false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.clientID != "" &&
-		c.clientSecret != "" &&
-		!c.registrationExpires.IsZero() &&
-		now.Before(c.registrationExpires)
-}
-
 func (m *model) persistSSORegistrationClient(id config.CredentialID, msg ssoRegistrationRegisteredMsg) error {
-	return m.persistSSORegistrationClientMaterial(id, msg.clientID, msg.clientSecret, msg.registrationExpires)
+	return m.persistSSORegistrationClientMaterial(id, msg.ClientID, msg.ClientSecret, msg.RegistrationExpires)
 }
 
 func (m *model) persistSSORegistrationClientMaterial(id config.CredentialID, clientID, clientSecret string, registrationExpires time.Time) error {
@@ -234,9 +223,9 @@ func (m *model) persistSSORegistrationToken(id config.CredentialID, msg authComp
 			c.SSORegistrations = make(map[config.CredentialID]config.SSOCreds)
 		}
 		sso := c.SSORegistrations[id]
-		sso.AccessToken = msg.accessToken
-		sso.RefreshToken = msg.refreshToken
-		sso.TokenExpires = msg.tokenExpires
+		sso.AccessToken = msg.AccessToken
+		sso.RefreshToken = msg.RefreshToken
+		sso.TokenExpires = msg.TokenExpires
 		c.SSORegistrations[id] = sso
 	})
 }
@@ -307,9 +296,9 @@ func (m *model) syncContextResolverCreds() {
 	if m.contextRuntime == nil {
 		return
 	}
-	m.contextRuntime.resolved = map[config.RegionScopeID]*resourceContextRuntime{}
-	if resolver, ok := m.contextRuntime.resolver.(*contextCredentialResolver); ok {
-		resolver.syncCreds(m.creds)
+	m.contextRuntime.ResetResolved()
+	if resolver, ok := m.contextRuntime.Resolver().(*contextCredentialResolver); ok {
+		resolver.SyncCreds(m.creds)
 	}
 }
 

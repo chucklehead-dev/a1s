@@ -137,7 +137,7 @@ func resourceTargetRows(m *model) ([]table.Row, []config.ScopeRef) {
 
 func regionScopeAccountID(m *model, rc config.RegionScope) string {
 	if rt := m.resourceRuntimeByID(rc.ID); rt != nil {
-		if id := strings.TrimSpace(rt.credentialIdentity().AccountID); id != "" {
+		if id := strings.TrimSpace(rt.CredentialIdentity().AccountID); id != "" {
 			return id
 		}
 	}
@@ -158,14 +158,6 @@ func credentialAccountID(m *model, id config.CredentialID) string {
 		if cc.AssumeRole != nil {
 			return accountIDFromRoleARN(cc.AssumeRole.RoleARN)
 		}
-	}
-	return ""
-}
-
-func accountIDFromRoleARN(arn string) string {
-	parts := strings.Split(arn, ":")
-	if len(parts) >= 5 && parts[0] == "arn" && parts[2] == "iam" {
-		return parts[4]
 	}
 	return ""
 }

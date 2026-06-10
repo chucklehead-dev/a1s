@@ -8,7 +8,6 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
 	"github.com/chucklehead-dev/a1s/internal/fetch"
-	"github.com/chucklehead-dev/a1s/internal/scopecache"
 )
 
 type accountLister = awsclient.AccountLister
@@ -23,66 +22,6 @@ func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
 	items := make([]list.Item, 0, len(types))
 	for _, t := range types {
 		items = append(items, resourceTypeItem{typeName: t.TypeName})
-	}
-	return items
-}
-
-func accountRoleItems(roles []awsclient.AccountRole) []accountRoleItem {
-	items := make([]accountRoleItem, 0, len(roles))
-	for _, r := range roles {
-		items = append(items, accountRoleItem{
-			accountID:   r.AccountID,
-			accountName: r.AccountName,
-			roleName:    r.RoleName,
-		})
-	}
-	return items
-}
-
-func accountRolesFromItems(items []accountRoleItem) []scopecache.AccountRole {
-	roles := make([]scopecache.AccountRole, 0, len(items))
-	for _, item := range items {
-		roles = append(roles, scopecache.AccountRole{
-			AccountID:   item.accountID,
-			AccountName: item.accountName,
-			RoleName:    item.roleName,
-		})
-	}
-	return roles
-}
-
-func accountRoleItemsFromCache(roles []scopecache.AccountRole) []accountRoleItem {
-	items := make([]accountRoleItem, 0, len(roles))
-	for _, role := range roles {
-		items = append(items, accountRoleItem{
-			accountID:   role.AccountID,
-			accountName: role.AccountName,
-			roleName:    role.RoleName,
-		})
-	}
-	return items
-}
-
-func regionItems(regions []awsclient.Region) []regionItem {
-	items := make([]regionItem, 0, len(regions))
-	for _, r := range regions {
-		items = append(items, regionItem{name: r.Name, optStatus: r.OptStatus})
-	}
-	return items
-}
-
-func regionsFromItems(items []regionItem) []scopecache.Region {
-	regions := make([]scopecache.Region, 0, len(items))
-	for _, item := range items {
-		regions = append(regions, scopecache.Region{Name: item.name, OptStatus: item.optStatus})
-	}
-	return regions
-}
-
-func regionItemsFromCache(regions []scopecache.Region) []regionItem {
-	items := make([]regionItem, 0, len(regions))
-	for _, region := range regions {
-		items = append(items, regionItem{name: region.Name, optStatus: region.OptStatus})
 	}
 	return items
 }
@@ -125,7 +64,7 @@ func (m *model) accountLister(c *ssoClient) accountLister {
 	if m.providers.accounts != nil {
 		return m.providers.accounts(c)
 	}
-	return awsclient.SSOAccountLister{SSO: c.sso}
+	return c.AccountLister()
 }
 
 func (m *model) regionListerForCredential(resolved credentialResolution) regionLister {
@@ -163,32 +102,32 @@ func resolveActive[T any](m *model, override func(*awsSession) T, fromRuntime fu
 }
 
 func (m *model) typeLister() typeLister {
-	return resolveActive(m, m.providers.types, (*resourceContextRuntime).typeLister, (*awsSession).typeLister, true)
+	return resolveActive(m, m.providers.types, (*resourceContextRuntime).TypeLister, (*awsSession).typeLister, true)
 }
 
 func (m *model) resourceLister() resourceLister {
-	return resolveActive(m, m.providers.resources, (*resourceContextRuntime).resourceLister, (*awsSession).resourceLister, false)
+	return resolveActive(m, m.providers.resources, (*resourceContextRuntime).ResourceLister, (*awsSession).resourceLister, false)
 }
 
 func (m *model) schemaDescriber() schemaDescriber {
-	return resolveActive(m, m.providers.schema, (*resourceContextRuntime).schemaDescriber, (*awsSession).schemaDescriber, true)
+	return resolveActive(m, m.providers.schema, (*resourceContextRuntime).SchemaDescriber, (*awsSession).schemaDescriber, true)
 }
 
 func (m *model) mutator() resourceMutator {
-	return resolveActive(m, m.providers.mutator, (*resourceContextRuntime).mutator, (*awsSession).mutator, false)
+	return resolveActive(m, m.providers.mutator, (*resourceContextRuntime).Mutator, (*awsSession).mutator, false)
 }
 
 func (m *model) mutationWaiter() mutationWaiter {
-	return resolveActive(m, m.providers.waiter, (*resourceContextRuntime).mutationWaiter, (*awsSession).mutationWaiter, false)
+	return resolveActive(m, m.providers.waiter, (*resourceContextRuntime).MutationWaiter, (*awsSession).mutationWaiter, false)
 }
 
 func (m *model) detailGetter() fetch.DetailGetter {
-	return resolveActive(m, m.providers.detail, (*resourceContextRuntime).detailGetter, (*awsSession).detailGetter, false)
+	return resolveActive(m, m.providers.detail, (*resourceContextRuntime).DetailGetter, (*awsSession).detailGetter, false)
 }
 
 // priorityDetailGetter resolves the foreground (priority) detail lane's getter.
 func (m *model) priorityDetailGetter() fetch.DetailGetter {
-	return resolveActive(m, m.providers.detail, (*resourceContextRuntime).priorityDetailGetter, (*awsSession).priorityDetailGetter, false)
+	return resolveActive(m, m.providers.detail, (*resourceContextRuntime).PriorityDetailGetter, (*awsSession).priorityDetailGetter, false)
 }
 
 func (m *model) primaryGroupMember() *resourceContextRuntime {

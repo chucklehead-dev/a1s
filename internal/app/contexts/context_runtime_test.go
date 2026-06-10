@@ -1,4 +1,4 @@
-package main
+package contexts
 
 import (
 	"context"
@@ -16,18 +16,18 @@ type fakeCredentialResolver struct {
 	err       error
 }
 
-func (r *fakeCredentialResolver) ResolveCredential(_ context.Context, id config.CredentialID) (credentialResolution, error) {
+func (r *fakeCredentialResolver) ResolveCredential(_ context.Context, id config.CredentialID) (CredentialResolution, error) {
 	if r.calls == nil {
 		r.calls = map[config.CredentialID]int{}
 	}
 	r.calls[id]++
 	if r.err != nil {
-		return credentialResolution{}, r.err
+		return CredentialResolution{}, r.err
 	}
 	provider := r.providers[id]
-	return credentialResolution{
+	return CredentialResolution{
 		Provider: provider,
-		Identity: credentialIdentity{
+		Identity: CredentialIdentity{
 			CredentialID: id,
 			Provider:     config.CredentialProviderSDKProfile,
 			AccountID:    "123456789012",
@@ -78,13 +78,13 @@ func contextRuntimeFixture(t *testing.T) (config.ScopeIndex, *fakeCredentialReso
 
 func TestContextRuntimeCachesRegionScopeResolution(t *testing.T) {
 	idx, resolver := contextRuntimeFixture(t)
-	rt := newContextRuntime(idx, resolver)
+	rt := NewRuntime(idx, resolver)
 
-	first, err := rt.resourceContext(context.Background(), "east")
+	first, err := rt.ResourceContext(context.Background(), "east")
 	if err != nil {
 		t.Fatalf("resourceContext first: %v", err)
 	}
-	second, err := rt.resourceContext(context.Background(), "east")
+	second, err := rt.ResourceContext(context.Background(), "east")
 	if err != nil {
 		t.Fatalf("resourceContext second: %v", err)
 	}
@@ -94,32 +94,32 @@ func TestContextRuntimeCachesRegionScopeResolution(t *testing.T) {
 	if resolver.calls["east-creds"] != 1 {
 		t.Fatalf("credential resolver calls = %d, want 1", resolver.calls["east-creds"])
 	}
-	if first.scopeKey() != "east" {
-		t.Fatalf("scopeKey = %q, want RegionScopeID", first.scopeKey())
+	if first.ScopeKey() != "east" {
+		t.Fatalf("scopeKey = %q, want RegionScopeID", first.ScopeKey())
 	}
-	if first.region() != "us-east-1" || first.alias() != "east" {
-		t.Fatalf("runtime metadata = alias %q region %q", first.alias(), first.region())
+	if first.Region() != "us-east-1" || first.Alias() != "east" {
+		t.Fatalf("runtime metadata = alias %q region %q", first.Alias(), first.Region())
 	}
-	if got := first.credentialIdentity(); got.CredentialID != "east-creds" || got.AccountID != "123456789012" {
+	if got := first.CredentialIdentity(); got.CredentialID != "east-creds" || got.AccountID != "123456789012" {
 		t.Fatalf("credential identity = %#v", got)
 	}
 }
 
 func TestContextRuntimeGroupResolutionPreservesMemberOrder(t *testing.T) {
 	idx, resolver := contextRuntimeFixture(t)
-	rt := newContextRuntime(idx, resolver)
+	rt := NewRuntime(idx, resolver)
 
-	members, err := rt.resourceContextsForTarget(context.Background(), config.ScopeRef{Kind: config.ScopeKindGroup, ID: "both"})
+	members, err := rt.ResourceContextsForTarget(context.Background(), config.ScopeRef{Kind: config.ScopeKindGroup, ID: "both"})
 	if err != nil {
 		t.Fatalf("resourceContextsForTarget: %v", err)
 	}
-	if got, want := []config.RegionScopeID{members[0].id(), members[1].id()}, []config.RegionScopeID{"west", "east"}; got[0] != want[0] || got[1] != want[1] {
+	if got, want := []config.RegionScopeID{members[0].ID(), members[1].ID()}, []config.RegionScopeID{"west", "east"}; got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("member order = %v, want %v", got, want)
 	}
 	if resolver.calls["west-creds"] != 1 || resolver.calls["east-creds"] != 1 {
 		t.Fatalf("resolver calls = %#v, want one per member credential context", resolver.calls)
 	}
-	again, err := rt.resourceContextsForTarget(context.Background(), config.ScopeRef{Kind: config.ScopeKindGroup, ID: "both"})
+	again, err := rt.ResourceContextsForTarget(context.Background(), config.ScopeRef{Kind: config.ScopeKindGroup, ID: "both"})
 	if err != nil {
 		t.Fatalf("resourceContextsForTarget again: %v", err)
 	}
@@ -133,18 +133,18 @@ func TestContextRuntimeGroupResolutionPreservesMemberOrder(t *testing.T) {
 
 func TestContextRuntimeResolutionErrors(t *testing.T) {
 	idx, resolver := contextRuntimeFixture(t)
-	rt := newContextRuntime(idx, nil)
-	if _, err := rt.resourceContext(context.Background(), "east"); err == nil {
+	rt := NewRuntime(idx, nil)
+	if _, err := rt.ResourceContext(context.Background(), "east"); err == nil {
 		t.Fatal("nil resolver should fail")
 	}
 
-	rt = newContextRuntime(idx, resolver)
-	if _, err := rt.resourceContext(context.Background(), "missing"); err == nil {
+	rt = NewRuntime(idx, resolver)
+	if _, err := rt.ResourceContext(context.Background(), "missing"); err == nil {
 		t.Fatal("missing resource context should fail")
 	}
 
 	resolver.err = errors.New("denied")
-	if _, err := rt.resourceContext(context.Background(), "east"); err == nil {
+	if _, err := rt.ResourceContext(context.Background(), "east"); err == nil {
 		t.Fatal("resolver error should fail")
 	}
 }

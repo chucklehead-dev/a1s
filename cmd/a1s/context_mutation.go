@@ -69,8 +69,8 @@ func usedCredentialAliases(cfg config.Config) map[string]struct{} {
 }
 
 func defaultSSORoleCredentialAlias(item accountRoleItem) string {
-	account := firstNonEmpty(item.accountName, item.accountID)
-	base := mutate.ExportSlug(account + "-" + item.roleName)
+	account := firstNonEmpty(item.AccountName, item.AccountID)
+	base := mutate.ExportSlug(account + "-" + item.RoleName)
 	if base == "resources" {
 		return "credential"
 	}

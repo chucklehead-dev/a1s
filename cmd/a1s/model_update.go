@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 
@@ -33,6 +34,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case errMsg:
 		m.handleErrMsg(msg)
+		return m, nil
+
+	case contexts.ErrMsg:
+		m.showErrorModal("Operation failed", msg.Err)
 		return m, nil
 
 	case ssoAccountRolesStreamMsg:
@@ -113,8 +118,8 @@ func (m *model) handleSsoAccountRolesStream(msg ssoAccountRolesStreamMsg) tea.Cm
 	if m.state == screenContextTable && m.contextTable.mode == contextTableModeA1SSSOAccountRoles {
 		return m.contextTable.updateA1SSOAccountRolesStream(m, msg)
 	}
-	if !msg.event.done && msg.event.err == nil {
-		return waitForSsoAccountRolesStream(msg.events)
+	if !msg.Event.Done && msg.Event.Err == nil {
+		return waitForSsoAccountRolesStream(msg.Events)
 	}
 	return nil
 }

@@ -15,9 +15,9 @@ import (
 // sampleAccounts / sampleTypes / sampleRows give the pickers and table a fixed,
 // representative data set so frames are stable.
 var sampleAccounts = []list.Item{
-	accountRoleItem{accountID: "111111111111", accountName: "Production", roleName: "AdministratorAccess"},
-	accountRoleItem{accountID: "222222222222", accountName: "Staging", roleName: "ReadOnly"},
-	accountRoleItem{accountID: "333333333333", accountName: "Sandbox", roleName: "Developer"},
+	accountRoleItem{AccountID: "111111111111", AccountName: "Production", RoleName: "AdministratorAccess"},
+	accountRoleItem{AccountID: "222222222222", AccountName: "Staging", RoleName: "ReadOnly"},
+	accountRoleItem{AccountID: "333333333333", AccountName: "Sandbox", RoleName: "Developer"},
 }
 
 var sampleTypes = []list.Item{

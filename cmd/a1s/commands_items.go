@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 
 	"charm.land/bubbles/v2/list"
@@ -10,34 +9,6 @@ import (
 // List item adapters shared by the scope/type pickers.
 
 // ---- list item types -------------------------------------------------------
-
-// accountRoleItem is a selectable account+role pair.
-type accountRoleItem struct {
-	accountID   string
-	accountName string
-	roleName    string
-}
-
-func (i accountRoleItem) Title() string {
-	account := firstNonEmpty(i.accountName, i.accountID)
-	if account == "" {
-		return i.roleName
-	}
-	return fmt.Sprintf("%s @ %s", i.roleName, account)
-}
-func (i accountRoleItem) Description() string { return i.accountID }
-func (i accountRoleItem) FilterValue() string {
-	return i.roleName + " " + i.accountName + " " + i.accountID
-}
-
-type regionItem struct {
-	name      string
-	optStatus string
-}
-
-func (i regionItem) Title() string       { return i.name }
-func (i regionItem) Description() string { return i.optStatus }
-func (i regionItem) FilterValue() string { return i.name + " " + i.optStatus }
 
 // resourceTypeItem is a selectable CloudFormation resource type name.
 type resourceTypeItem struct {

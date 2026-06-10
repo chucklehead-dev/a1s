@@ -219,7 +219,7 @@ func (f *contextRegionScopeFlow) openRegionPicker(s *contextTableScreen, m *mode
 			f.addRegionItems(s, id, regionItemsFromCache(cached))
 		}
 		f.load.Begin(1)
-		cmds = append(cmds, loadCredentialRegionsCmd(id, fingerprint, m.contextRuntime.resolver, m.regionListerForCredential, m.scopeStore))
+		cmds = append(cmds, loadCredentialRegionsCmd(id, fingerprint, m.contextRuntime.Resolver(), m.regionListerForCredential, m.scopeStore))
 	}
 	f.regionTbl.SetCursor(0)
 	m.status = ""
@@ -230,25 +230,25 @@ func (f *contextRegionScopeFlow) openRegionPicker(s *contextTableScreen, m *mode
 func (f *contextRegionScopeFlow) updateRegionPicker(s *contextTableScreen, m *model, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case credentialRegionsLoadedMsg:
-		if !f.fingerprintMatches(msg.credentialContextID, msg.fingerprint) {
+		if !f.fingerprintMatches(msg.CredentialContextID, msg.Fingerprint) {
 			return nil
 		}
 		f.finishLoad(m)
 		f.err = ""
-		f.addRegionItems(s, msg.credentialContextID, msg.items)
+		f.addRegionItems(s, msg.CredentialContextID, msg.Items)
 		return nil
 	case credentialRegionsLoadErrMsg:
-		if !f.fingerprintMatches(msg.credentialContextID, msg.fingerprint) {
+		if !f.fingerprintMatches(msg.CredentialContextID, msg.Fingerprint) {
 			return nil
 		}
 		f.finishLoad(m)
-		if m.openCredentialChallengePrompt(msg.err, credentialChallengeRetry{
+		if m.openCredentialChallengePrompt(msg.Err, credentialChallengeRetry{
 			kind:         credentialRetryResourceRegions,
-			credentialID: msg.credentialContextID,
+			credentialID: msg.CredentialContextID,
 		}) {
 			return nil
 		}
-		f.err = awserror.Format(msg.err)
+		f.err = awserror.Format(msg.Err)
 		if len(f.regions) > 0 {
 			m.status = "⚠ could not refresh regions; using cached regions"
 		}
@@ -300,7 +300,7 @@ func (s *contextTableScreen) addResourceRegionItems(id config.CredentialID, item
 
 func (f *contextRegionScopeFlow) addRegionItems(s *contextTableScreen, id config.CredentialID, items []regionItem) {
 	for _, item := range items {
-		name := strings.TrimSpace(item.name)
+		name := strings.TrimSpace(item.Name)
 		if name == "" {
 			continue
 		}
@@ -310,7 +310,7 @@ func (f *contextRegionScopeFlow) addRegionItems(s *contextTableScreen, id config
 	}
 	regions := make([]regionItem, 0, len(f.regionSources))
 	for name := range f.regionSources {
-		regions = append(regions, regionItem{name: name})
+		regions = append(regions, regionItem{Name: name})
 	}
 	f.setRegionRows(s, regions)
 }
@@ -319,18 +319,18 @@ func dedupeRegionItems(items []regionItem) []regionItem {
 	out := make([]regionItem, 0, len(items))
 	seen := make(map[string]struct{}, len(items))
 	for _, item := range items {
-		item.name = strings.TrimSpace(item.name)
-		if item.name == "" {
+		item.Name = strings.TrimSpace(item.Name)
+		if item.Name == "" {
 			continue
 		}
-		if _, ok := seen[item.name]; ok {
+		if _, ok := seen[item.Name]; ok {
 			continue
 		}
-		seen[item.name] = struct{}{}
+		seen[item.Name] = struct{}{}
 		out = append(out, item)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].name < out[j].name
+		return out[i].Name < out[j].Name
 	})
 	return out
 }
@@ -339,12 +339,12 @@ func (f *contextRegionScopeFlow) rebuildRegionRows(s *contextTableScreen) {
 	rows := make([]table.Row, 0, len(f.regions))
 	keys := make([]string, 0, len(f.regions))
 	for _, item := range f.regions {
-		key := strings.TrimSpace(item.name)
+		key := strings.TrimSpace(item.Name)
 		mark := ""
 		if f.regionTbl.Marked(key) {
 			mark = "*"
 		}
-		rows = append(rows, table.Row{mark, item.name})
+		rows = append(rows, table.Row{mark, item.Name})
 		keys = append(keys, key)
 	}
 	f.regionTbl.SetData(s.resRegionColumns(), rows, keys)

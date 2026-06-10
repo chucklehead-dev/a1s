@@ -250,7 +250,7 @@ func TestResourceCommandCanTargetRegionScopeAlias(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("targeted resource command should start a resource list load")
 	}
-	if m.activeRegionScope == nil || m.activeRegionScope.id() != "east" {
+	if m.activeRegionScope == nil || m.activeRegionScope.ID() != "east" {
 		t.Fatalf("activeRegionScope = %#v, want east", m.activeRegionScope)
 	}
 	if m.activeGroupScopeID != "" {
@@ -431,7 +431,7 @@ func TestPromptSubmitsTargetedResourceCommand(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("targeted resource command should start a resource list load")
 	}
-	if m.activeRegionScope == nil || m.activeRegionScope.id() != "east" {
+	if m.activeRegionScope == nil || m.activeRegionScope.ID() != "east" {
 		t.Fatalf("activeRegionScope = %#v, want east", m.activeRegionScope)
 	}
 	if got := m.aws.typeName; got != "AWS::S3::Bucket" {

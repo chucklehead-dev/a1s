@@ -221,22 +221,22 @@ func TestGroupHeaderShowsDistinctCredentialAccountRegionCounts(t *testing.T) {
 	m.activeGroupScopeID = "both"
 	m.activeGroupMembers = []*resourceContextRuntime{
 		{
-			context: config.RegionScope{ID: "east-a", CredentialID: "prod", Region: "us-east-1"},
-			identity: credentialIdentity{
+			Context: config.RegionScope{ID: "east-a", CredentialID: "prod", Region: "us-east-1"},
+			Identity: credentialIdentity{
 				CredentialID: "prod",
 				AccountID:    "111111111111",
 			},
 		},
 		{
-			context: config.RegionScope{ID: "east-b", CredentialID: "prod", Region: "us-east-1"},
-			identity: credentialIdentity{
+			Context: config.RegionScope{ID: "east-b", CredentialID: "prod", Region: "us-east-1"},
+			Identity: credentialIdentity{
 				CredentialID: "prod",
 				AccountID:    "111111111111",
 			},
 		},
 		{
-			context: config.RegionScope{ID: "west", CredentialID: "shared", Region: "us-west-2"},
-			identity: credentialIdentity{
+			Context: config.RegionScope{ID: "west", CredentialID: "shared", Region: "us-west-2"},
+			Identity: credentialIdentity{
 				CredentialID: "shared",
 				AccountID:    "222222222222",
 			},
@@ -351,7 +351,7 @@ func TestContextTableCredentialChallengeForTypeSelectionRetriesPicker(t *testing
 	if m.state != screenResourceType || m.overlay != overlayNone {
 		t.Fatalf("state=%v overlay=%v, want resource-type screen", m.state, m.overlay)
 	}
-	if m.activeRegionScope == nil || m.activeRegionScope.id() != "east" {
+	if m.activeRegionScope == nil || m.activeRegionScope.ID() != "east" {
 		t.Fatalf("activeRegionScope = %#v, want east", m.activeRegionScope)
 	}
 	if m.aws == nil || m.aws.typeName != "" {

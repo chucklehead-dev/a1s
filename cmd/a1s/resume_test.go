@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"reflect"
 	"testing"
 	"time"
@@ -137,7 +138,7 @@ func TestResume_ActiveA1SSSOResourceTarget(t *testing.T) {
 	if got, want := m.aws.typeName, "AWS::S3::Bucket"; got != want {
 		t.Errorf("aws.typeName = %q, want %q", got, want)
 	}
-	if m.activeRegionScope == nil || m.activeRegionScope.creds == nil {
+	if m.activeRegionScope == nil || m.activeRegionScope.Credentials() == nil {
 		t.Error("resource context credentials provider not built on resume")
 	}
 	if got, want := m.browseScopeKey(), "resourceContext:prod-west"; got != want {
@@ -237,7 +238,7 @@ func TestResume_ActiveRegionScopeTarget(t *testing.T) {
 	if m.state != screenResourceList {
 		t.Fatalf("state = %v, want screenResourceList", m.state)
 	}
-	if m.activeRegionScope == nil || m.activeRegionScope.id() != "east" {
+	if m.activeRegionScope == nil || m.activeRegionScope.ID() != "east" {
 		t.Fatalf("activeRegionScope = %#v, want east", m.activeRegionScope)
 	}
 	if m.browseRegionScopeID != "east" {
@@ -288,7 +289,7 @@ func TestResume_ActiveGroupScopeTarget(t *testing.T) {
 	if got := m.browseScopeKey(); got != "groupContext:both" {
 		t.Fatalf("browseScopeKey = %q, want groupContext:both", got)
 	}
-	if got := []config.RegionScopeID{m.activeGroupMembers[0].id(), m.activeGroupMembers[1].id()}; !reflect.DeepEqual(got, []config.RegionScopeID{"west", "east"}) {
+	if got := []config.RegionScopeID{m.activeGroupMembers[0].ID(), m.activeGroupMembers[1].ID()}; !reflect.DeepEqual(got, []config.RegionScopeID{"west", "east"}) {
 		t.Fatalf("activeGroupMembers = %v, want [west east]", got)
 	}
 	if m.groupBrowse.pageLoads != 2 {
@@ -313,13 +314,13 @@ func TestResume_ActiveGroupScopeSDKProfileUsesSTSAccountForHeader(t *testing.T) 
 		t.Fatalf("ScopeIndex issues: %v", issues)
 	}
 	resolver := newContextCredentialResolver(idx, config.Creds{})
-	resolver.sdkConfigLoader = func(context.Context, string) (aws.Config, error) {
+	resolver.SetSDKConfigLoader(func(context.Context, string) (aws.Config, error) {
 		return aws.Config{Region: "us-west-2", Credentials: staticProvider("sdk-key")}, nil
-	}
+	})
 	stsClient := &fakeAssumeRoleClient{accountID: "123456789012"}
-	resolver.stsClientFactory = func(aws.Config) stsAPI {
+	resolver.SetSTSClientFactory(func(aws.Config) contexts.STSAPI {
 		return stsClient
-	}
+	})
 	m := newModel(st, cfg, config.Creds{})
 	m.contextIndex = idx
 	m.contextRuntime = newContextRuntime(idx, resolver)

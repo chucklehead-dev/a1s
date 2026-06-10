@@ -71,7 +71,7 @@ func (m *model) GroupMembers() []browse.Scope {
 		if member == nil {
 			continue
 		}
-		scopes = append(scopes, browse.RegionScope(member.id()))
+		scopes = append(scopes, browse.RegionScope(member.ID()))
 	}
 	return scopes
 }
