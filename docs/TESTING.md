@@ -48,6 +48,15 @@ Default tests are appropriate for:
 Default view tests treat `View()` as a pure function of model state. Build the
 model in a known state, render once, and compare output.
 
+## Browse Package Unit Tests
+
+The carved browse cluster (`internal/app/browse`) takes a `browse.Host`
+facade instead of `*model`, so its pure logic — scope/stamp staleness, column
+projection, row building, the picker's choice list — has real unit tests in
+the package itself. Whole-model behavior (routing, golden frames, property
+machines, the harness) stays in `cmd/a1s`, which implements `browse.Host` on
+the root model; the import direction only works that way.
+
 ## Hegel Property Tests
 
 Hegel property-based tests run in the default `go test ./...` tier. Use them

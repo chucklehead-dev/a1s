@@ -192,7 +192,7 @@ func (m *model) exportDetailRequest(ref resourceRef) (fetch.DetailRequest, error
 	return m.detailRequestForRef(ref, true)
 }
 
-func (m *model) handleExportDetailReady(msg resourceDetailReadyMsg, ref resourceRef) {
+func (m *model) handleExportDetailReady(msg browse.DetailReadyMsg, ref resourceRef) {
 	job := &m.saveExport.job
 	if !job.active {
 		return

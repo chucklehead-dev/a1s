@@ -188,7 +188,7 @@ func (m *model) loadNextGroupResourcePage(rowScope browseScope, nextToken *strin
 }
 
 func (m *model) loadGroupResourcePageCmd(member *resourceContextRuntime, targetScope, rowScope browseScope, nextToken *string) tea.Cmd {
-	return loadResourcesForTargetScopeCmd(
+	return browse.LoadPageForTarget(
 		member.resourceLister(),
 		m.gen,
 		m.aws.typeName,
@@ -272,7 +272,7 @@ func (m *model) groupAlias() string {
 	return string(m.activeGroupScopeID)
 }
 
-func (m *model) recordGroupListingError(msg resourcesPageErrMsg) {
+func (m *model) recordGroupListingError(msg browse.PageErrMsg) {
 	member := m.groupMemberByScope(msg.RowScope)
 	err := listingError{
 		GroupScopeID:  m.activeGroupScopeID,
@@ -307,7 +307,7 @@ func (m *model) loadGroupResourceDetail(ref resourceRef) tea.Cmd {
 	if member == nil {
 		return nil
 	}
-	return loadResourceDetailForRefCmd(member.priorityDetailGetter(), m.gen, m.aws.typeName, ref)
+	return browse.LoadDetail(member.priorityDetailGetter(), m.gen, m.aws.typeName, ref)
 }
 
 func targetRefForRegionScope(id config.RegionScopeID) config.ScopeRef {

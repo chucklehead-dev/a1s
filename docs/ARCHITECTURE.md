@@ -9,12 +9,23 @@ write-path handling, or stale-result guards.
 The dependency direction is:
 
 ```text
+cmd/a1s -> internal/app/{browse, keys, theme, awserror, editbuf, progress}
+internal/app/browse -> {awsclient, fetch, config, props, typecache,
+                        prefetchstate, app/keys, app/theme, tui/tableview, ...}
 runtime -> {config, fetch, prefetchstate, scopecache, typecache}
 config -> fetch
 fetch -> props
 awsclient -> AWS SDK + typecache
 props/typecache/scopecache/prefetchstate -> no project packages
 ```
+
+`internal/app/*` is the importable app layer carved out of `cmd/a1s`:
+`keys` (the key-binding vocabulary and rebinding contract), `theme` (palette
+and style-set types), `awserror` (error classification), `editbuf` (the pure
+$EDITOR helpers), `progress` (load tracking), and `browse` — the resource
+browsing cluster (see Model Shape). `awsSession` and the context runtime never
+leave `cmd/a1s`; carved packages reach AWS only through the resolver-backed
+facade methods below.
 
 Two edges are deliberate and easy to guess backwards: `config` imports `fetch`
 because persisted `FetchSettings` resolve into the consumed `fetch.Config`,
@@ -50,9 +61,31 @@ view(m *model) string
 setSize(w, h int)
 ```
 
-Screen methods mutate the root model through `*model`. Do not split screens into
-independent Bubble Tea models unless the whole architecture is intentionally
-revisited.
+Screen methods in `cmd/a1s` mutate the root model through `*model`. Screens are
+still not independent Bubble Tea models — but the browse cluster (resource
+list, detail, filter, column picker) now lives in `internal/app/browse` behind
+a deliberate facade instead of `*model`:
+
+- `browse.Host` is the root model's 14-method facade (implemented in
+  `cmd/a1s/browse_host.go`, compile-asserted). Every method is a one-line
+  delegation to an existing model method; growth beyond that is facade leak
+  and a signal the boundary is wrong.
+- `browse.Session` owns the cluster's construction-stable dependencies and is
+  the SINGLE source for them: the shared fetcher pointer (the model owns its
+  lifecycle), `FetchCfg`, `Prefetch`, `Keys`, `Styles`, and the session caches
+  (`SchemaCols`, `ListCache`). The model holds no duplicate copies.
+- `browse.Snapshot` is the staleness seam: built on the Update goroutine by
+  `m.browseSnapshot()` while COMMANDS are constructed, never read from a
+  command goroutine. `Stamp.StaleFor(Snapshot)` is the single stale-guard.
+- Thin adapters in `cmd/a1s/browse_adapters.go` — not the carved screens —
+  satisfy `screenController`, constructed per-lookup from the passed model.
+- Group fan-out bookkeeping stays app-side: `handleResourcesPage` passes a
+  `browse.PageFlow` descriptor into `Component.ApplyPage`, so the list screen
+  never learns about group runtimes.
+
+Do not split the remaining `cmd/a1s` screens into independent Bubble Tea
+models; carve further clusters only with the same Host-facade pattern (mutate
+next, then contexts — see the phase-3 plan in the branch history).
 
 Reusable `internal/tui` components are embedded inside these screen structs.
 They own local interaction state only; screen methods remain responsible for

@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_columns.go`
 
-`columnPickerScreen` is the single-table column picker overlay. Marked rows are
+`browse.ColumnPicker` (internal/app/browse) is the single-table column picker overlay. Marked rows are
 visible columns; row order is display order.
 
 ## Ownership
@@ -29,7 +29,7 @@ and uses `internal/tui/tableview.ReplaceData` for safe row/column replacement.
 The visible overlay is framed through the shared modal adapter in
 `cmd/a1s/modal_view.go`, which delegates border rendering to
 `internal/tui/modal`. Column state and save/cancel behavior remain local to
-`columnPickerScreen`.
+`browse.ColumnPicker` (internal/app/browse).
 
 Group browsing forces `AccountID` and `Region` into the live selection, even if
 the working copy omits them, so grouped rows keep their origin columns. The

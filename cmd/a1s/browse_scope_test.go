@@ -144,7 +144,7 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 	m.browse.List.Reset()
 
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: west},
 		RowScope: west,
 		IDs:      []string{"wrong-context"},
@@ -155,7 +155,7 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 	}
 
 	east := m.browseScope()
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: east},
 		RowScope: east,
 		IDs:      []string{"right-context"},
@@ -197,7 +197,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
 	m.browse.List.Reset()
 
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
 		RowScope: west,
 		IDs:      []string{"shared-id"},
@@ -229,7 +229,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 		t.Fatalf("after first group page: loads=%d spinner=%v, want loads=1 spinner=true", m.groupBrowse.pageLoads, m.spinnerActive)
 	}
 
-	m = step(m, resourcesPageErrMsg{
+	m = step(m, browse.PageErrMsg{
 		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
 		RowScope: east,
 		Err:      errStub("denied"),
@@ -274,7 +274,7 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 	m.browse.List.Reset()
 
 	next := "page-2"
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:     browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
 		RowScope:  west,
 		IDs:       []string{"west-1"},
@@ -288,7 +288,7 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 		t.Fatalf("loading flags after queued next page: spinner=%v list=%v, want both true", m.spinnerActive, m.browse.List.Loading)
 	}
 
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
 		RowScope: west,
 		IDs:      []string{"west-2"},
@@ -360,7 +360,7 @@ func TestGroupedResourcePageStaleGuardUsesGroupScopeID(t *testing.T) {
 
 	otherGroup := groupContextBrowseScope(config.GroupScopeID("other"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: otherGroup},
 		RowScope: west,
 		IDs:      []string{"wrong-group"},
@@ -380,7 +380,7 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
 	m.browse.Detail.ResetRef(resourceRef{Scope: east, Identifier: "shared-id"})
 
-	m = step(m, resourceDetailReadyMsg{
+	m = step(m, browse.DetailReadyMsg{
 		Stamp:      browseStamp{Gen: m.gen, TypeName: m.aws.typeName},
 		Scope:      west,
 		Identifier: "shared-id",
@@ -393,7 +393,7 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 		t.Fatalf("west detail rendered into east view:\n%s", got)
 	}
 
-	m = step(m, resourceDetailReadyMsg{
+	m = step(m, browse.DetailReadyMsg{
 		Stamp:      browseStamp{Gen: m.gen, TypeName: m.aws.typeName},
 		Scope:      east,
 		Identifier: "shared-id",

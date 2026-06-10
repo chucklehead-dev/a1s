@@ -20,7 +20,7 @@ func (m *model) openResourceFilter() tea.Cmd {
 	return cmd
 }
 
-func (m *model) handleResourceFilterDebounced(msg resourceFilterDebouncedMsg) tea.Cmd {
+func (m *model) handleResourceFilterDebounced(msg browse.FilterDebouncedMsg) tea.Cmd {
 	if msg.Seq != m.browse.Filter.Seq() || m.state != screenResourceList {
 		return nil
 	}

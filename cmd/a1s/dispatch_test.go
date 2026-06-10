@@ -8,6 +8,7 @@ package main
 // rendered frames, so they live here rather than in the golden suite.
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"strings"
 	"testing"
 
@@ -72,7 +73,7 @@ func TestResourceFilterPromptDebouncesTypedQuery(t *testing.T) {
 		t.Fatalf("filter applied before debounce: %q", got)
 	}
 
-	m = step(m, resourceFilterDebouncedMsg{Seq: m.browse.Filter.Seq(), Query: "bucket-beta"})
+	m = step(m, browse.FilterDebouncedMsg{Seq: m.browse.Filter.Seq(), Query: "bucket-beta"})
 
 	if got := m.browse.List.FilterQuery; got != "bucket-beta" {
 		t.Fatalf("filter query = %q, want bucket-beta", got)
@@ -89,7 +90,7 @@ func TestResourceFilterIgnoresStaleDebounce(t *testing.T) {
 	m = drive(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	cur := m.browse.Filter.Seq()
 
-	m = step(m, resourceFilterDebouncedMsg{Seq: cur - 1, Query: "bucket-beta"})
+	m = step(m, browse.FilterDebouncedMsg{Seq: cur - 1, Query: "bucket-beta"})
 	if got := m.browse.List.FilterQuery; got != "" {
 		t.Fatalf("stale debounce applied filter %q", got)
 	}
@@ -97,7 +98,7 @@ func TestResourceFilterIgnoresStaleDebounce(t *testing.T) {
 		t.Fatalf("rows after stale debounce = %d, want %d", got, len(sampleIDs))
 	}
 
-	m = step(m, resourceFilterDebouncedMsg{Seq: cur, Query: "bucket-beta"})
+	m = step(m, browse.FilterDebouncedMsg{Seq: cur, Query: "bucket-beta"})
 	if got := m.browse.List.FilterQuery; got != "bucket-beta" {
 		t.Fatalf("latest debounce filter = %q, want bucket-beta", got)
 	}
@@ -263,9 +264,9 @@ func TestCommandAndContextTableBreadcrumbsAreIsolated(t *testing.T) {
 	}
 }
 
-// TestStaleDetailResultDropped: a resourceDetailReadyMsg from a superseded
+// TestStaleDetailResultDropped: a browse.DetailReadyMsg from a superseded
 // generation must be dropped — neither the open detail view nor the list row may
-// change. This is the gen guard in Update's resourceDetailReadyMsg handler,
+// change. This is the gen guard in Update's browse.DetailReadyMsg handler,
 // exercised here through the detail screen (TestStaleGenerationDropped covers the
 // list-row side; this asserts the open viewport is untouched).
 func TestStaleDetailResultDropped(t *testing.T) {
@@ -277,7 +278,7 @@ func TestStaleDetailResultDropped(t *testing.T) {
 
 	// A successful result tagged with an OLD generation: had it not been dropped,
 	// the !loaded detail view would have rendered the fresh JSON.
-	m = drive(m, resourceDetailReadyMsg{
+	m = drive(m, browse.DetailReadyMsg{
 		Stamp:      browseStamp{Gen: m.gen - 1},
 		Identifier: "bucket-gamma",
 		JSON:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
@@ -291,11 +292,11 @@ func TestStaleDetailResultDropped(t *testing.T) {
 	}
 }
 
-// TestStalePageResultDroppedViaUpdate: a resourcesPageMsg from a superseded
+// TestStalePageResultDroppedViaUpdate: a browse.PageMsg from a superseded
 // generation (same type/scope, older gen — the in-flight page-fill that 'r'
 // refresh leaves running) must be dropped. The list screen's gen guard is already
 // unit-tested directly (TestStalePageGenerationDropped_List); the distinct value
-// here is that it survives top-level routing — Update dispatches resourcesPageMsg
+// here is that it survives top-level routing — Update dispatches browse.PageMsg
 // to the screen handler even with no overlay, and the stale page is dropped end
 // to end through drive(), not just when the screen.update is called by hand.
 func TestStalePageResultDroppedViaUpdate(t *testing.T) {

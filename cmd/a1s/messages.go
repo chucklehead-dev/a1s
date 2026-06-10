@@ -5,7 +5,6 @@ import (
 
 	"charm.land/bubbles/v2/list"
 
-	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
@@ -92,18 +91,6 @@ type credentialRegionsLoadErrMsg struct {
 	err                 error
 }
 
-// The browse cluster's async messages live in internal/app/browse; these
-// aliases keep the package-local names while the cluster migrates.
-type resourcesPageMsg = browse.PageMsg
-
-type resourcesPageErrMsg = browse.PageErrMsg
-
-type resourceDetailReadyMsg = browse.DetailReadyMsg
-
-type resourceFilterDebouncedMsg = browse.FilterDebouncedMsg
-
-type schemaLoadedMsg = browse.SchemaColumnsMsg
-
 // resourceTypesLoadedMsg delivers resource-type list items for a scope. scopeKey
 // is the current browse-scope cache key and is used to populate the session type
 // cache.
@@ -134,7 +121,7 @@ func (o mutationOp) verb() string {
 
 // createSchemaLoadedMsg delivers a resource type's description (schema +
 // provisioning type) so the create flow can build a YAML skeleton, validate the
-// document, and gate NON_PROVISIONABLE types. Like schemaLoadedMsg it carries no
+// document, and gate NON_PROVISIONABLE types. Like browse.SchemaColumnsMsg it carries no
 // gen — the description is a pure function of (scope, type) — and self-identifies
 // by scopeKey + typeName for stale-guarding. schema/provisioning are empty when
 // the type's description was unavailable (create still proceeds with a free-form

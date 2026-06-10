@@ -6,6 +6,7 @@ package main
 // synchronous Update/View panics and table-shape regressions.
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"slices"
 	"strconv"
 	"testing"
@@ -62,7 +63,7 @@ func newResourceListMachine(t *testing.T) *resourceListMachine {
 	return &resourceListMachine{m: mm, columns: slices.Clone(resourceListColumns)}
 }
 
-func (rm *resourceListMachine) currentPageMsg(n int) resourcesPageMsg {
+func (rm *resourceListMachine) currentPageMsg(n int) browse.PageMsg {
 	ids := make([]string, 0, n)
 	raw := make([]string, 0, n)
 	for range n {
@@ -71,7 +72,7 @@ func (rm *resourceListMachine) currentPageMsg(n int) resourcesPageMsg {
 		ids = append(ids, id)
 		raw = append(raw, resourceListRaw(id, rm.nextID))
 	}
-	return resourcesPageMsg{
+	return browse.PageMsg{
 		Stamp:    rm.m.currentStamp(),
 		RowScope: rm.m.browseScope(),
 		IDs:      ids,
@@ -179,7 +180,7 @@ func (rm *resourceListMachine) RuleDetailResult(tc hegel.TestCase) {
 	if stale {
 		gen--
 	}
-	rm.step(resourceDetailReadyMsg{
+	rm.step(browse.DetailReadyMsg{
 		Stamp:      browseStamp{Gen: gen},
 		Identifier: id,
 		JSON:       resourceListRaw(id, 7),

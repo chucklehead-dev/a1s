@@ -7,7 +7,7 @@ Code:
 - `cmd/a1s/resource_list_projection.go`
 - `cmd/a1s/resource_list_loading.go`
 
-`resourceListScreen` is the main resource browser table. It shows paged
+`browse.ListScreen` (internal/app/browse) is the main resource browser table. It shows paged
 `ListResources` rows, patches sparse rows with fetched detail, caches raw page
 data for session restores, and tracks row origins for grouped browsing.
 

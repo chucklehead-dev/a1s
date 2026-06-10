@@ -173,7 +173,7 @@ func (cm *columnPickerMachine) RuleApplyMatchingSchema(tc hegel.TestCase) {
 		{"DefaultVersionId", "Path", "Tags"},
 		nil,
 	}))
-	cm.step(schemaLoadedMsg{
+	cm.step(browse.SchemaColumnsMsg{
 		TypeName: cm.m.aws.typeName,
 		ScopeKey: cm.m.browseScopeKey(),
 		Columns:  slices.Clone(columns),
@@ -183,7 +183,7 @@ func (cm *columnPickerMachine) RuleApplyMatchingSchema(tc hegel.TestCase) {
 func (cm *columnPickerMachine) RuleDropStaleSchema(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
 	before := availableColumnChoiceNames(cm.m.browse.Columns.Choices)
-	cm.step(schemaLoadedMsg{
+	cm.step(browse.SchemaColumnsMsg{
 		TypeName: "AWS::S3::Bucket",
 		ScopeKey: cm.m.browseScopeKey(),
 		Columns:  []string{"BucketName", "Tags"},

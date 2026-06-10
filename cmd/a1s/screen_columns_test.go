@@ -145,7 +145,7 @@ func TestColumnPicker_SaveAfterRemovingColumnDoesNotPanic(t *testing.T) {
 	m.fetch.Reset(1, newFakeGetter(), m.browseScopeKey(), m.aws.typeName)
 	m.browse.List.Cols = current
 	m.propagateSize()
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp: m.currentStamp(),
 		IDs:   []string{"policy-1"},
 		Props: []string{`{
@@ -255,7 +255,7 @@ func TestColumnPicker_DropsStaleSchema(t *testing.T) {
 	before := availNames(m) // [State]
 
 	// A schema for a DIFFERENT type lands late (user switched types meanwhile).
-	m = step(m, schemaLoadedMsg{
+	m = step(m, browse.SchemaColumnsMsg{
 		TypeName: "AWS::S3::Bucket",
 		ScopeKey: m.browseScopeKey(),
 		Columns:  []string{"BucketName", "Tags"},
@@ -271,7 +271,7 @@ func TestColumnPicker_DropsStaleSchema(t *testing.T) {
 func TestColumnPicker_AppliesMatchingSchema(t *testing.T) {
 	m := openPicker(t, []string{"Arn"}, []string{"Arn"}) // Available starts empty (Arn selected)
 
-	m = step(m, schemaLoadedMsg{
+	m = step(m, browse.SchemaColumnsMsg{
 		TypeName: m.aws.typeName,
 		ScopeKey: m.browseScopeKey(),
 		Columns:  []string{"Arn", "State", "InstanceType"},

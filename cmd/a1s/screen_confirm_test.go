@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
@@ -44,7 +45,7 @@ func TestDeleteOverlayOpensSeeded(t *testing.T) {
 func TestDeleteOverlayNoOpWhenEmpty(t *testing.T) {
 	m := browsing(t)
 	m.browse.List.Reset()
-	m = step(m, resourcesPageMsg{Stamp: m.currentStamp()})
+	m = step(m, browse.PageMsg{Stamp: m.currentStamp()})
 	cmd := m.openDeleteOverlay()
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone on an empty list", m.overlay)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"strings"
 	"testing"
 
@@ -61,7 +62,7 @@ func TestArnPopulatedFromDetail(t *testing.T) {
 	// Cache a detail for bucket-gamma and deliver the ready message.
 	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "bucket-gamma",
 		`{"BucketName":"bucket-gamma","Arn":"arn:aws:s3:::bucket-gamma"}`)
-	m = step(m, resourceDetailReadyMsg{
+	m = step(m, browse.DetailReadyMsg{
 		Stamp:      browseStamp{Gen: m.gen},
 		Identifier: "bucket-gamma",
 		JSON:       `{"BucketName":"bucket-gamma","Arn":"arn:aws:s3:::bucket-gamma"}`,
@@ -82,7 +83,7 @@ func TestStaleGenerationDropped(t *testing.T) {
 	// Cache a detail but deliver it tagged with an old generation.
 	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "bucket-gamma",
 		`{"Arn":"arn:aws:s3:::bucket-gamma"}`)
-	m = step(m, resourceDetailReadyMsg{
+	m = step(m, browse.DetailReadyMsg{
 		Stamp:      browseStamp{Gen: m.gen - 1}, // stale
 		Identifier: "bucket-gamma",
 		JSON:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
@@ -235,15 +236,15 @@ func newListFillModel(t *testing.T, frl resourceLister) model {
 	return m
 }
 
-// pageWithToken builds a resourcesPageMsg with a next-page token for the model's
+// pageWithToken builds a browse.PageMsg with a next-page token for the model's
 // scope, so the page-fill logic sees that more pages exist.
-func pageWithToken(m model, ids []string) resourcesPageMsg {
+func pageWithToken(m model, ids []string) browse.PageMsg {
 	props := make([]string, len(ids))
 	for i := range ids {
 		props[i] = "{}"
 	}
 	tok := "next-page-token"
-	return resourcesPageMsg{
+	return browse.PageMsg{
 		Stamp:     m.currentStamp(),
 		IDs:       ids,
 		Props:     props,
@@ -318,7 +319,7 @@ func TestDetailFetchErrorSurfaced(t *testing.T) {
 		t.Fatalf("state = %v, want screenResourceDetail", m.state)
 	}
 
-	m = step(m, resourceDetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("access denied")})
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("access denied")})
 
 	out := frame(m)
 	if !strings.Contains(out, "could not load") || !strings.Contains(out, "access denied") {
@@ -337,14 +338,14 @@ func TestDetailLateErrorDoesNotClobberSuccess(t *testing.T) {
 	m := listWithPage(t, []string{"Arn"})
 	m, _ = enterOnRow(m, "bucket-gamma") // cache miss -> detail screen, loading
 
-	m = step(m, resourceDetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma",
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma",
 		JSON: `{"BucketName":"bucket-gamma","Arn":"arn:ok"}`})
 	if out := frame(m); !strings.Contains(out, "arn:ok") {
 		t.Fatalf("expected the successful detail shown, got:\n%s", out)
 	}
 
 	// A late duplicate result errors — the already-shown success must survive.
-	m = step(m, resourceDetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("throttled")})
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("throttled")})
 	out := frame(m)
 	if strings.Contains(out, "could not load") || strings.Contains(out, "throttled") {
 		t.Errorf("a late error clobbered the successfully-shown detail:\n%s", out)
@@ -360,12 +361,12 @@ func TestDetailSuccessReplacesEarlierError(t *testing.T) {
 	m := listWithPage(t, []string{"Arn"})
 	m, _ = enterOnRow(m, "bucket-gamma")
 
-	m = step(m, resourceDetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("temporary")})
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("temporary")})
 	if out := frame(m); !strings.Contains(out, "could not load") {
 		t.Fatalf("expected the error shown first, got:\n%s", out)
 	}
 
-	m = step(m, resourceDetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma",
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma",
 		JSON: `{"Arn":"arn:ok"}`})
 	out := frame(m)
 	if !strings.Contains(out, "arn:ok") || strings.Contains(out, "could not load") {
@@ -388,7 +389,7 @@ func TestStalePageGenerationDropped_List(t *testing.T) {
 	m.browse.List.Reset()
 
 	// A page from the prior generation (same type/scope) arrives late.
-	stale := resourcesPageMsg{
+	stale := browse.PageMsg{
 		Stamp: browseStamp{Gen: 1, TypeName: m.aws.typeName, Scope: m.browseScope()},
 		IDs:   []string{"x", "y"}, Props: []string{"{}", "{}"},
 	}
@@ -408,7 +409,7 @@ func TestPageErrClearsLoadingOnlyForCurrentGen(t *testing.T) {
 	m.gen = 5
 	m.browse.List.Loading = true
 
-	m = step(m, resourcesPageErrMsg{Stamp: browseStamp{Gen: 4}, Err: errStub("stale page load")})
+	m = step(m, browse.PageErrMsg{Stamp: browseStamp{Gen: 4}, Err: errStub("stale page load")})
 	if !m.browse.List.Loading {
 		t.Error("a stale-generation page error cleared loading")
 	}
@@ -421,7 +422,7 @@ func TestPageErrClearsLoadingOnlyForCurrentGen(t *testing.T) {
 		t.Fatalf("generic errMsg overlay = %v reason = %q, want error modal", m.overlay, m.errorModal.reason)
 	}
 
-	m = step(m, resourcesPageErrMsg{Stamp: browseStamp{Gen: 5}, Err: errStub("not listable")})
+	m = step(m, browse.PageErrMsg{Stamp: browseStamp{Gen: 5}, Err: errStub("not listable")})
 	if m.browse.List.Loading {
 		t.Error("the current-generation page error did not clear loading")
 	}

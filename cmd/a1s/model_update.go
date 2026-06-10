@@ -37,17 +37,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ssoAccountRolesStreamMsg:
 		return m, m.handleSsoAccountRolesStream(msg)
 
-	case resourcesPageMsg:
+	case browse.PageMsg:
 		return m, m.handleResourcesPage(msg)
 
-	case resourcesPageErrMsg:
+	case browse.PageErrMsg:
 		m.handleResourcesPageErr(msg)
 		return m, nil
 
-	case resourceDetailReadyMsg:
+	case browse.DetailReadyMsg:
 		return m, m.handleResourceDetailReady(msg)
 
-	case resourceFilterDebouncedMsg:
+	case browse.FilterDebouncedMsg:
 		return m, m.handleResourceFilterDebounced(msg)
 
 	case createSchemaLoadedMsg:
@@ -118,7 +118,7 @@ func (m *model) handleSsoAccountRolesStream(msg ssoAccountRolesStreamMsg) tea.Cm
 	return nil
 }
 
-func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
+func (m *model) handleResourcesPage(msg browse.PageMsg) tea.Cmd {
 	// List data is handled at the top level so an in-flight page that lands while
 	// a picker overlay is open is still applied. The app owns the stale-guard and
 	// the group fan-out bookkeeping (PageFlow); the screen owns row building.
@@ -139,7 +139,7 @@ func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
 	return m.browse.ApplyPage(m, msg, flow)
 }
 
-func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
+func (m *model) handleResourcesPageErr(msg browse.PageErrMsg) {
 	// Clear the list loading flag only for the current generation's page load.
 	if msg.Stamp.StaleFor(m.browseSnapshot()) {
 		return
@@ -156,7 +156,7 @@ func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	m.showErrorModal("Could not load resources", msg.Err, m.resourceErrorFields("ListResources", msg.Stamp.TypeName, msg.Stamp.TargetScope(m.browseSnapshot()))...)
 }
 
-func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
+func (m *model) handleResourceDetailReady(msg browse.DetailReadyMsg) tea.Cmd {
 	// Always re-arm the waiter so streamed results never back up.
 	wait := browse.WaitForDetail(m.fetch.Results())
 	// Drop stale results (superseded generation or a different type). The stamp

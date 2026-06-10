@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"path/filepath"
 	"testing"
 
@@ -61,10 +62,10 @@ func buildSamplePage() ([]string, []string) {
 	return ids, props
 }
 
-// samplePageMsg builds a resourcesPageMsg for the given session scope. gen is
+// samplePageMsg builds a browse.PageMsg for the given session scope. gen is
 // taken from the model so the page passes the handler's generation guard.
-func samplePageMsg(m model) resourcesPageMsg {
-	return resourcesPageMsg{
+func samplePageMsg(m model) browse.PageMsg {
+	return browse.PageMsg{
 		Stamp:    m.currentStamp(),
 		IDs:      sampleIDs,
 		Props:    sampleProps,
@@ -72,11 +73,11 @@ func samplePageMsg(m model) resourcesPageMsg {
 	}
 }
 
-// pageMsg builds a resourcesPageMsg from explicit id/prop pairs for the given
+// pageMsg builds a browse.PageMsg from explicit id/prop pairs for the given
 // session scope. Used by scenarios that need a tailored page (extra columns,
 // long values) without mutating the shared sample set.
-func pageMsg(m model, ids, props []string) resourcesPageMsg {
-	return resourcesPageMsg{
+func pageMsg(m model, ids, props []string) browse.PageMsg {
+	return browse.PageMsg{
 		Stamp:    m.currentStamp(),
 		IDs:      ids,
 		Props:    props,
@@ -178,7 +179,7 @@ var viewCases = []viewCase{
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.browse.List.Reset()
-		return step(m, resourcesPageMsg{
+		return step(m, browse.PageMsg{
 			Stamp: m.currentStamp(),
 			IDs:   nil,
 			Props: nil,
@@ -249,12 +250,12 @@ var viewCases = []viewCase{
 	}},
 	{"list", "error", func(t *testing.T) model {
 		// A failed page load opens the error modal (via the discriminated
-		// resourcesPageErrMsg, which also clears the list loading flag) over the
+		// browse.PageErrMsg, which also clears the list loading flag) over the
 		// current screen.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.browse.List.Reset()
-		return step(m, resourcesPageErrMsg{Stamp: browseStamp{Gen: m.gen}, Err: errStub("AWS::Foo::Bar does not support listing")})
+		return step(m, browse.PageErrMsg{Stamp: browseStamp{Gen: m.gen}, Err: errStub("AWS::Foo::Bar does not support listing")})
 	}},
 
 	// ---- resource detail ----

@@ -131,7 +131,7 @@ func TestSaveExportHotkeyOpensOverlay(t *testing.T) {
 func TestPrefetchHotkeyFillsRemainingPages(t *testing.T) {
 	m := browsing(t)
 	next := "more"
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:     m.currentStamp(),
 		IDs:       []string{"bucket-a"},
 		Props:     []string{`{"Arn":"arn:a"}`},
@@ -161,7 +161,7 @@ func TestPrefetchHotkeyCanBeRebound(t *testing.T) {
 	setup := func() model {
 		m := browsing(t)
 		m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"prefetch": {"x"}})
-		m = step(m, resourcesPageMsg{
+		m = step(m, browse.PageMsg{
 			Stamp:     m.currentStamp(),
 			IDs:       []string{"bucket-a"},
 			Props:     []string{`{"Arn":"arn:a"}`},
@@ -189,7 +189,7 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	next := "more"
 	m := browsing(t)
 	m.cfg.BulkWarnings = config.BulkWarningSettings{InitialThreshold: 1}
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:     m.currentStamp(),
 		IDs:       []string{"bucket-a"},
 		Props:     []string{`{"Arn":"arn:a"}`},
@@ -274,7 +274,7 @@ func TestPrefetchBulkWarningDefaultSkipsPrompt(t *testing.T) {
 	next := "more"
 	m := browsing(t)
 	m.cfg.BulkWarnings = config.BulkWarningSettings{DismissedDefault: true, InitialThreshold: 1}
-	m = step(m, resourcesPageMsg{
+	m = step(m, browse.PageMsg{
 		Stamp:     m.currentStamp(),
 		IDs:       []string{"bucket-a"},
 		Props:     []string{`{"Arn":"arn:a"}`},

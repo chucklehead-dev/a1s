@@ -69,7 +69,7 @@ func (s *resourceTypeScreen) update(m *model, msg tea.Msg) tea.Cmd {
 		// user opened the palette in account A (slow fetch), closed it, switched
 		// to B, and reopened before A's fetch returned. The type fetch carries no
 		// generation, so without this scope guard A's types would paint into B's
-		// picker and clear the spinner. Mirrors the schemaLoadedMsg guard.
+		// picker and clear the spinner. Mirrors the browse.SchemaColumnsMsg guard.
 		m.typeCache[msg.scopeKey] = msg.items
 		if msg.scopeKey != m.browseScopeKey() {
 			return nil

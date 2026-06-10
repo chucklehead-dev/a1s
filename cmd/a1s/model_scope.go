@@ -42,7 +42,7 @@ func (m *model) openColumnPicker() tea.Cmd {
 		return cmd
 	}
 	m.spinnerActive = true
-	return tea.Batch(cmd, m.spinner.Tick, loadResourceSchemaCmd(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey()))
+	return tea.Batch(cmd, m.spinner.Tick, browse.LoadSchemaColumns(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey()))
 }
 
 func (m *model) openGroupedErrors() tea.Cmd {
@@ -111,7 +111,7 @@ func (m *model) reloadResourceList() tea.Cmd {
 	if m.activeGroupScopeID != "" {
 		return tea.Batch(m.spinner.Tick, m.loadGroupResourcePages(nil))
 	}
-	return tea.Batch(m.spinner.Tick, loadResourcesForScopeCmd(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.browse.Session.FetchCfg.PageSize))
+	return tea.Batch(m.spinner.Tick, browse.LoadPage(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.browse.Session.FetchCfg.PageSize))
 }
 
 // applyColumns commits a column selection: it updates the live table columns,
@@ -244,7 +244,7 @@ func (m *model) startResourceList() tea.Cmd {
 	if m.activeGroupScopeID != "" {
 		return tea.Batch(m.spinner.Tick, prewarm, m.loadGroupResourcePages(nil))
 	}
-	return tea.Batch(m.spinner.Tick, prewarm, loadResourcesForScopeCmd(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.browse.Session.FetchCfg.PageSize))
+	return tea.Batch(m.spinner.Tick, prewarm, browse.LoadPage(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.browse.Session.FetchCfg.PageSize))
 }
 
 // refreshDetail re-fetches the single resource currently shown in the detail
