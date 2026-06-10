@@ -89,20 +89,20 @@ func (m model) loadingStatusText() string {
 func (s contextTableScreen) loadingStatusText() string {
 	switch s.mode {
 	case contextTableModeA1SSSOAccountRoles:
-		if !s.a1sLoad.Active() {
+		if !s.ssoRoleFlow.load.Active() {
 			return ""
 		}
-		status := s.a1sLoad.Summary("SSO roles")
-		accountsKnown := s.a1sAccountsKnown
-		accountsDone := s.a1sAccountsDone
+		status := s.ssoRoleFlow.load.Summary("SSO roles")
+		accountsKnown := s.ssoRoleFlow.accountsKnown
+		accountsDone := s.ssoRoleFlow.accountsDone
 		if accountsDone > accountsKnown {
 			accountsDone = accountsKnown
 		}
 		if accountsKnown > 0 {
 			status += fmt.Sprintf(", accounts %d/%d", accountsDone, accountsKnown)
 		}
-		if len(s.a1sRows) > 0 {
-			status += fmt.Sprintf(", %d rows", len(s.a1sRows))
+		if len(s.ssoRoleFlow.rows) > 0 {
+			status += fmt.Sprintf(", %d rows", len(s.ssoRoleFlow.rows))
 		}
 		return status
 	case contextTableModeResourceRegionPicker:

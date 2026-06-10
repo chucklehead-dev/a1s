@@ -200,22 +200,22 @@ func (s *contextTableScreen) promptView(m *model) (string, bool) {
 		return modal(s.resourceContextFlowView(m))
 	}
 	if s.mode == contextTableModeA1SSSOAccountRoles {
-		if s.a1sLoad.Active() && len(s.a1sRows) == 0 {
+		if s.ssoRoleFlow.load.Active() && len(s.ssoRoleFlow.rows) == 0 {
 			return modal(dimStyle.Render("loading account/role combinations…"))
 		}
-		if s.a1sErr != "" && len(s.a1sRows) == 0 {
-			return modal(errStyle.Render("⚠ could not load account/role combinations:\n\n" + s.a1sErr))
+		if s.ssoRoleFlow.err != "" && len(s.ssoRoleFlow.rows) == 0 {
+			return modal(errStyle.Render("⚠ could not load account/role combinations:\n\n" + s.ssoRoleFlow.err))
 		}
-		if len(s.a1sRows) == 0 {
+		if len(s.ssoRoleFlow.rows) == 0 {
 			return modal(dimStyle.Render("no account/role combinations available"))
 		}
 		lines := []string{
 			accentStyle.Render("Create SSO Role Credentials"),
 		}
-		if s.a1sLoad.Active() {
+		if s.ssoRoleFlow.load.Active() {
 			lines = append(lines, dimStyle.Render("refreshing account/role combinations..."))
 		}
-		lines = append(lines, "", s.a1sTbl.View())
+		lines = append(lines, "", s.ssoRoleFlow.tbl.View())
 		return modal(lipgloss.JoinVertical(lipgloss.Left, lines...))
 	}
 	if s.mode == contextTableModeA1SSOAliasPrompt {

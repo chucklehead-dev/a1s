@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
 type a1sAccountRoleRow struct {
@@ -25,6 +26,32 @@ func (r a1sAccountRoleRow) accountRoleKey() string {
 
 func accountRoleKey(registrationID config.CredentialID, accountID, roleName string) string {
 	return string(registrationID) + "\x00" + strings.TrimSpace(accountID) + "\x00" + strings.TrimSpace(roleName)
+}
+
+type contextSSORoleFlow struct {
+	ssoIDs        []config.CredentialID
+	selectedSso   config.CredentialID
+	fingerprints  map[config.CredentialID]string
+	load          loadProgress
+	accountsKnown int
+	accountsDone  int
+	freshStarted  map[config.CredentialID]bool
+	freshPrior    map[string]a1sAccountRoleRow
+	rows          []a1sAccountRoleRow
+	tbl           tableview.Model[string]
+	renameIndex   int
+	err           string
+}
+
+func newContextSSORoleFlow() contextSSORoleFlow {
+	return contextSSORoleFlow{
+		tbl:         newAppTableView[string](),
+		renameIndex: -1,
+	}
+}
+
+func (f *contextSSORoleFlow) reset() {
+	*f = newContextSSORoleFlow()
 }
 
 func (s *contextTableScreen) a1sAccountRoleColumns() []table.Column {
@@ -44,8 +71,8 @@ func (s *contextTableScreen) a1sAccountRoleColumns() []table.Column {
 }
 
 func (s *contextTableScreen) a1sAliasWidth() int {
-	rows := make([]table.Row, 0, len(s.a1sRows))
-	for _, row := range s.a1sRows {
+	rows := make([]table.Row, 0, len(s.ssoRoleFlow.rows))
+	for _, row := range s.ssoRoleFlow.rows {
 		rows = append(rows, table.Row{row.alias})
 	}
 	return fitColumnWidth("Alias", rows, 0, 8, 32)
@@ -86,27 +113,27 @@ func (s *contextTableScreen) openA1SSSOAccountRoles(m *model, id config.Credenti
 
 func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config.CredentialID) tea.Cmd {
 	s.mode = contextTableModeA1SSSOAccountRoles
-	s.a1sSsoIDs = append([]config.CredentialID(nil), ids...)
-	s.a1sSelectedSso = ""
+	s.ssoRoleFlow.ssoIDs = append([]config.CredentialID(nil), ids...)
+	s.ssoRoleFlow.selectedSso = ""
 	if len(ids) == 1 {
-		s.a1sSelectedSso = ids[0]
+		s.ssoRoleFlow.selectedSso = ids[0]
 	}
-	s.a1sFingerprints = make(map[config.CredentialID]string, len(ids))
-	s.a1sLoad.Reset()
-	s.a1sAccountsKnown = 0
-	s.a1sAccountsDone = 0
-	s.a1sFreshStarted = make(map[config.CredentialID]bool, len(ids))
-	s.a1sFreshPrior = make(map[string]a1sAccountRoleRow)
-	s.a1sRows = nil
-	s.a1sErr = ""
+	s.ssoRoleFlow.fingerprints = make(map[config.CredentialID]string, len(ids))
+	s.ssoRoleFlow.load.Reset()
+	s.ssoRoleFlow.accountsKnown = 0
+	s.ssoRoleFlow.accountsDone = 0
+	s.ssoRoleFlow.freshStarted = make(map[config.CredentialID]bool, len(ids))
+	s.ssoRoleFlow.freshPrior = make(map[string]a1sAccountRoleRow)
+	s.ssoRoleFlow.rows = nil
+	s.ssoRoleFlow.err = ""
 	if s.h < 1 {
-		s.a1sTbl.SetSize(s.w, 1)
+		s.ssoRoleFlow.tbl.SetSize(s.w, 1)
 	} else {
-		s.a1sTbl.SetSize(s.w, s.h)
+		s.ssoRoleFlow.tbl.SetSize(s.w, s.h)
 	}
-	s.a1sTbl.ClearMarks()
-	s.a1sTbl.SetData(s.a1sAccountRoleColumns(), nil, nil)
-	s.a1sTbl.SetCursor(0)
+	s.ssoRoleFlow.tbl.ClearMarks()
+	s.ssoRoleFlow.tbl.SetData(s.a1sAccountRoleColumns(), nil, nil)
+	s.ssoRoleFlow.tbl.SetCursor(0)
 	cmds := []tea.Cmd{m.spinner.Tick}
 	for _, id := range ids {
 		credential, ok := m.contextIndex.Credentials[id]
@@ -115,14 +142,14 @@ func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config
 		}
 		client := newSSORegistrationClient(*credential.SSORegistration, m.creds.SSORegistrations[id])
 		fingerprint := ssoRegistrationFingerprint(id, *credential.SSORegistration)
-		s.a1sFingerprints[id] = fingerprint
+		s.ssoRoleFlow.fingerprints[id] = fingerprint
 		if cached, ok := m.scopeStore.GetAccountRoles(string(id), fingerprint); ok {
 			s.addA1SSOAccountRoleRows(m, id, accountRoleItemsFromCache(cached))
 		}
-		s.a1sLoad.Begin(1)
+		s.ssoRoleFlow.load.Begin(1)
 		cmds = append(cmds, streamSsoAccountRolesCmd(id, fingerprint, client, m.accountLister(client), m.scopeStore))
 	}
-	if !s.a1sLoad.Active() {
+	if !s.ssoRoleFlow.load.Active() {
 		m.spinnerActive = false
 		m.status = "⚠ no valid SSO registration credentials selected"
 		return nil
@@ -137,17 +164,17 @@ func (s *contextTableScreen) updateA1SSSOAccountRoles(m *model, msg tea.Msg) tea
 	case ssoAccountRolesStreamMsg:
 		return s.updateA1SSOAccountRolesStream(m, msg)
 	case ssoAccountRolesLoadedMsg:
-		if msg.fingerprint != s.a1sFingerprints[msg.ssoRegistrationID] {
+		if msg.fingerprint != s.ssoRoleFlow.fingerprints[msg.ssoRegistrationID] {
 			return nil
 		}
-		s.a1sErr = ""
+		s.ssoRoleFlow.err = ""
 		m.persistSsoCreds(msg.ssoRegistrationID, msg.creds)
 		s.beginFreshA1SSOAccountRoleRows(msg.ssoRegistrationID)
 		s.mergeA1SSOAccountRoleRows(m, msg.ssoRegistrationID, msg.items, false)
 		s.finishA1SSOAccountRoleLoad(m)
 		return nil
 	case ssoAccountRolesLoadErrMsg:
-		if msg.fingerprint != s.a1sFingerprints[msg.ssoRegistrationID] {
+		if msg.fingerprint != s.ssoRoleFlow.fingerprints[msg.ssoRegistrationID] {
 			return nil
 		}
 		s.handleA1SSOAccountRoleLoadErr(m, msg.err)
@@ -177,16 +204,16 @@ func (s *contextTableScreen) updateA1SSSOAccountRoles(m *model, msg tea.Msg) tea
 		}
 	}
 	var cmd tea.Cmd
-	cmd = s.a1sTbl.Update(msg)
+	cmd = s.ssoRoleFlow.tbl.Update(msg)
 	return cmd
 }
 
 func (s *contextTableScreen) updateA1SSOAccountRolesStream(m *model, msg ssoAccountRolesStreamMsg) tea.Cmd {
 	event := msg.event
 	terminal := event.done || event.err != nil
-	if event.fingerprint == s.a1sFingerprints[event.ssoRegistrationID] {
-		s.a1sAccountsKnown += event.accountsDiscovered
-		s.a1sAccountsDone += event.accountsCompleted
+	if event.fingerprint == s.ssoRoleFlow.fingerprints[event.ssoRegistrationID] {
+		s.ssoRoleFlow.accountsKnown += event.accountsDiscovered
+		s.ssoRoleFlow.accountsDone += event.accountsCompleted
 		switch {
 		case event.err != nil:
 			s.handleA1SSOAccountRoleLoadErr(m, event.err)
@@ -195,7 +222,7 @@ func (s *contextTableScreen) updateA1SSOAccountRolesStream(m *model, msg ssoAcco
 			m.persistSsoCreds(event.ssoRegistrationID, event.creds)
 			s.finishA1SSOAccountRoleLoad(m)
 		default:
-			s.a1sErr = ""
+			s.ssoRoleFlow.err = ""
 			s.beginFreshA1SSOAccountRoleRows(event.ssoRegistrationID)
 			s.mergeA1SSOAccountRoleRows(m, event.ssoRegistrationID, event.items, false)
 		}
@@ -207,48 +234,48 @@ func (s *contextTableScreen) updateA1SSOAccountRolesStream(m *model, msg ssoAcco
 }
 
 func (s *contextTableScreen) beginFreshA1SSOAccountRoleRows(registrationID config.CredentialID) {
-	if s.a1sFreshStarted == nil {
-		s.a1sFreshStarted = make(map[config.CredentialID]bool)
+	if s.ssoRoleFlow.freshStarted == nil {
+		s.ssoRoleFlow.freshStarted = make(map[config.CredentialID]bool)
 	}
-	if s.a1sFreshStarted[registrationID] {
+	if s.ssoRoleFlow.freshStarted[registrationID] {
 		return
 	}
-	s.a1sFreshStarted[registrationID] = true
-	if s.a1sFreshPrior == nil {
-		s.a1sFreshPrior = make(map[string]a1sAccountRoleRow)
+	s.ssoRoleFlow.freshStarted[registrationID] = true
+	if s.ssoRoleFlow.freshPrior == nil {
+		s.ssoRoleFlow.freshPrior = make(map[string]a1sAccountRoleRow)
 	}
-	for _, row := range s.a1sRows {
+	for _, row := range s.ssoRoleFlow.rows {
 		if row.registrationID == registrationID {
-			s.a1sFreshPrior[row.accountRoleKey()] = row
+			s.ssoRoleFlow.freshPrior[row.accountRoleKey()] = row
 		}
 	}
 	s.removeA1SSOAccountRoleRows(registrationID)
-	s.a1sTbl.ClearMarks()
+	s.ssoRoleFlow.tbl.ClearMarks()
 	s.rebuildA1SSOAccountRoleRows()
 }
 
 func (s *contextTableScreen) removeA1SSOAccountRoleRows(registrationID config.CredentialID) {
-	rows := s.a1sRows[:0]
-	for _, row := range s.a1sRows {
+	rows := s.ssoRoleFlow.rows[:0]
+	for _, row := range s.ssoRoleFlow.rows {
 		if row.registrationID == registrationID {
 			continue
 		}
 		rows = append(rows, row)
 	}
-	s.a1sRows = rows
+	s.ssoRoleFlow.rows = rows
 }
 
 func (s *contextTableScreen) finishA1SSOAccountRoleLoad(m *model) {
-	s.a1sLoad.Finish()
-	m.spinnerActive = s.a1sLoad.Active()
+	s.ssoRoleFlow.load.Finish()
+	m.spinnerActive = s.ssoRoleFlow.load.Active()
 }
 
 func (s *contextTableScreen) handleA1SSOAccountRoleLoadErr(m *model, err error) {
 	s.finishA1SSOAccountRoleLoad(m)
-	if len(s.a1sRows) == 0 {
-		s.a1sErr = formatAWSError(err)
+	if len(s.ssoRoleFlow.rows) == 0 {
+		s.ssoRoleFlow.err = formatAWSError(err)
 	} else {
-		s.a1sErr = ""
+		s.ssoRoleFlow.err = ""
 		m.status = "⚠ could not refresh account/role rows; using cached rows"
 	}
 }
@@ -258,13 +285,13 @@ func (s *contextTableScreen) openA1SSOAliasPrompt(m *model) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	if s.a1sRows[idx].exists {
+	if s.ssoRoleFlow.rows[idx].exists {
 		m.status = "⚠ existing SSO role credentials cannot be renamed here"
 		return nil
 	}
 	s.mode = contextTableModeA1SSOAliasPrompt
-	s.a1sRenameIndex = idx
-	s.forms.rename.SetValue(contextRenameAliasField, s.a1sRows[idx].alias)
+	s.ssoRoleFlow.renameIndex = idx
+	s.forms.rename.SetValue(contextRenameAliasField, s.ssoRoleFlow.rows[idx].alias)
 	return s.forms.rename.Focus(contextRenameAliasField)
 }
 
@@ -275,7 +302,7 @@ func (s *contextTableScreen) updateA1SSOAliasPrompt(m *model, msg tea.Msg) tea.C
 			return s.submitA1SSOAliasRename(m)
 		case "esc":
 			s.mode = contextTableModeA1SSSOAccountRoles
-			s.a1sRenameIndex = -1
+			s.ssoRoleFlow.renameIndex = -1
 			s.forms.rename.Blur()
 			m.status = "SSO role alias rename cancelled"
 			return nil
@@ -285,8 +312,8 @@ func (s *contextTableScreen) updateA1SSOAliasPrompt(m *model, msg tea.Msg) tea.C
 }
 
 func (s *contextTableScreen) submitA1SSOAliasRename(m *model) tea.Cmd {
-	idx := s.a1sRenameIndex
-	if idx < 0 || idx >= len(s.a1sRows) {
+	idx := s.ssoRoleFlow.renameIndex
+	if idx < 0 || idx >= len(s.ssoRoleFlow.rows) {
 		return nil
 	}
 	alias := strings.TrimSpace(s.forms.rename.Value(contextRenameAliasField))
@@ -298,7 +325,7 @@ func (s *contextTableScreen) submitA1SSOAliasRename(m *model) tea.Cmd {
 		m.status = "⚠ credential alias already exists: " + conflict
 		return nil
 	}
-	for i, row := range s.a1sRows {
+	for i, row := range s.ssoRoleFlow.rows {
 		if i == idx {
 			continue
 		}
@@ -307,9 +334,9 @@ func (s *contextTableScreen) submitA1SSOAliasRename(m *model) tea.Cmd {
 			return nil
 		}
 	}
-	s.a1sRows[idx].alias = alias
+	s.ssoRoleFlow.rows[idx].alias = alias
 	s.mode = contextTableModeA1SSSOAccountRoles
-	s.a1sRenameIndex = -1
+	s.ssoRoleFlow.renameIndex = -1
 	s.forms.rename.Blur()
 	s.rebuildA1SSOAccountRoleRows()
 	m.status = "renamed SSO role alias to " + alias
@@ -317,8 +344,8 @@ func (s *contextTableScreen) submitA1SSOAliasRename(m *model) tea.Cmd {
 }
 
 func (s *contextTableScreen) setA1SSOAccountRoleRows(m *model, items []accountRoleItem) {
-	s.a1sRows = nil
-	s.addA1SSOAccountRoleRows(m, s.a1sSelectedSso, items)
+	s.ssoRoleFlow.rows = nil
+	s.addA1SSOAccountRoleRows(m, s.ssoRoleFlow.selectedSso, items)
 }
 
 func (s *contextTableScreen) addA1SSOAccountRoleRows(m *model, registrationID config.CredentialID, items []accountRoleItem) {
@@ -331,23 +358,23 @@ func (s *contextTableScreen) replaceA1SSOAccountRoleRows(m *model, registrationI
 
 func (s *contextTableScreen) mergeA1SSOAccountRoleRows(m *model, registrationID config.CredentialID, items []accountRoleItem, replace bool) {
 	prior := make(map[string]a1sAccountRoleRow)
-	for key, row := range s.a1sFreshPrior {
+	for key, row := range s.ssoRoleFlow.freshPrior {
 		prior[key] = row
 	}
 	if replace {
-		rows := s.a1sRows[:0]
-		for _, row := range s.a1sRows {
+		rows := s.ssoRoleFlow.rows[:0]
+		for _, row := range s.ssoRoleFlow.rows {
 			if row.registrationID == registrationID {
 				prior[row.accountRoleKey()] = row
 				continue
 			}
 			rows = append(rows, row)
 		}
-		s.a1sRows = rows
+		s.ssoRoleFlow.rows = rows
 	}
 
 	used := usedCredentialAliases(m.cfg)
-	for _, row := range s.a1sRows {
+	for _, row := range s.ssoRoleFlow.rows {
 		if row.alias != "" {
 			used[row.alias] = struct{}{}
 		}
@@ -375,12 +402,12 @@ func (s *contextTableScreen) mergeA1SSOAccountRoleRows(m *model, registrationID 
 			}
 		}
 		if idx := s.a1sAccountRoleRowIndex(key); idx >= 0 {
-			s.a1sRows[idx] = row
+			s.ssoRoleFlow.rows[idx] = row
 		} else {
-			s.a1sRows = append(s.a1sRows, row)
+			s.ssoRoleFlow.rows = append(s.ssoRoleFlow.rows, row)
 		}
 	}
-	sortA1SSOAccountRoleRows(s.a1sRows)
+	sortA1SSOAccountRoleRows(s.ssoRoleFlow.rows)
 	s.rebuildA1SSOAccountRoleRows()
 }
 
@@ -402,7 +429,7 @@ func sortA1SSOAccountRoleRows(rows []a1sAccountRoleRow) {
 }
 
 func (s *contextTableScreen) a1sAccountRoleRowIndex(key string) int {
-	for i, row := range s.a1sRows {
+	for i, row := range s.ssoRoleFlow.rows {
 		if row.accountRoleKey() == key {
 			return i
 		}
@@ -411,12 +438,12 @@ func (s *contextTableScreen) a1sAccountRoleRowIndex(key string) int {
 }
 
 func (s *contextTableScreen) rebuildA1SSOAccountRoleRows() {
-	rows := make([]table.Row, 0, len(s.a1sRows))
-	keys := make([]string, 0, len(s.a1sRows))
-	for _, row := range s.a1sRows {
+	rows := make([]table.Row, 0, len(s.ssoRoleFlow.rows))
+	keys := make([]string, 0, len(s.ssoRoleFlow.rows))
+	for _, row := range s.ssoRoleFlow.rows {
 		key := row.accountRoleKey()
 		mark := ""
-		if s.a1sTbl.Marked(key) {
+		if s.ssoRoleFlow.tbl.Marked(key) {
 			mark = "*"
 		}
 		state := ""
@@ -434,34 +461,34 @@ func (s *contextTableScreen) rebuildA1SSOAccountRoleRows() {
 		})
 		keys = append(keys, key)
 	}
-	s.a1sTbl.SetData(s.a1sAccountRoleColumns(), rows, keys)
+	s.ssoRoleFlow.tbl.SetData(s.a1sAccountRoleColumns(), rows, keys)
 }
 
 func (s *contextTableScreen) toggleCurrentA1SSOMark() {
-	if s.a1sTbl.ToggleMark(s.selectableA1SSORow) {
+	if s.ssoRoleFlow.tbl.ToggleMark(s.selectableA1SSORow) {
 		s.rebuildA1SSOAccountRoleRows()
 	}
 }
 
 func (s *contextTableScreen) markA1SSORangeToCursor() {
-	if s.a1sTbl.MarkRange(s.selectableA1SSORow) {
+	if s.ssoRoleFlow.tbl.MarkRange(s.selectableA1SSORow) {
 		s.rebuildA1SSOAccountRoleRows()
 	}
 }
 
 func (s *contextTableScreen) clearA1SSOMarks() {
-	if s.a1sTbl.ClearMarks() {
+	if s.ssoRoleFlow.tbl.ClearMarks() {
 		s.rebuildA1SSOAccountRoleRows()
 	}
 }
 
 func (s *contextTableScreen) selectableA1SSORow(_ int, key string) bool {
 	idx := s.a1sAccountRoleRowIndex(key)
-	return idx >= 0 && !s.a1sRows[idx].exists
+	return idx >= 0 && !s.ssoRoleFlow.rows[idx].exists
 }
 
 func (s *contextTableScreen) selectedA1SSOAccountRoleIndex() (int, bool) {
-	key, ok := s.a1sTbl.SelectedKey()
+	key, ok := s.ssoRoleFlow.tbl.SelectedKey()
 	if !ok {
 		return -1, false
 	}
@@ -470,7 +497,7 @@ func (s *contextTableScreen) selectedA1SSOAccountRoleIndex() (int, bool) {
 }
 
 func (s *contextTableScreen) selectedA1SSOAccountRoleKeys() []string {
-	return s.a1sTbl.MarkedOrSelected(s.selectableA1SSORow)
+	return s.ssoRoleFlow.tbl.MarkedOrSelected(s.selectableA1SSORow)
 }
 
 func (s *contextTableScreen) submitA1SSOAccountRoles(m *model) tea.Cmd {
@@ -485,7 +512,7 @@ func (s *contextTableScreen) submitA1SSOAccountRoles(m *model) tea.Cmd {
 		if idx < 0 {
 			continue
 		}
-		row := s.a1sRows[idx]
+		row := s.ssoRoleFlow.rows[idx]
 		if row.exists {
 			continue
 		}

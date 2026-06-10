@@ -54,18 +54,7 @@ type contextTableScreen struct {
 	groupIDs          []config.RegionScopeID
 	credentialIDs     []config.CredentialID
 	credentialMarks   selection.Model[config.CredentialID]
-	a1sSsoIDs         []config.CredentialID
-	a1sSelectedSso    config.CredentialID
-	a1sFingerprints   map[config.CredentialID]string
-	a1sLoad           loadProgress
-	a1sAccountsKnown  int
-	a1sAccountsDone   int
-	a1sFreshStarted   map[config.CredentialID]bool
-	a1sFreshPrior     map[string]a1sAccountRoleRow
-	a1sRows           []a1sAccountRoleRow
-	a1sTbl            tableview.Model[string]
-	a1sRenameIndex    int
-	a1sErr            string
+	ssoRoleFlow       contextSSORoleFlow
 	renameTarget      config.ScopeRef
 	renameCredID      config.CredentialID
 	ssoRegistrationID config.CredentialID
@@ -81,10 +70,10 @@ type contextTableScreen struct {
 
 func newContextTableScreen() contextTableScreen {
 	return contextTableScreen{
-		tbl:        table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
-		a1sTbl:     newAppTableView[string](),
-		regionFlow: newContextRegionScopeFlow(),
-		forms:      newContextTableForms(),
+		tbl:         table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
+		ssoRoleFlow: newContextSSORoleFlow(),
+		regionFlow:  newContextRegionScopeFlow(),
+		forms:       newContextTableForms(),
 	}
 }
 
@@ -112,18 +101,7 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.groupIDs = nil
 	s.credentialIDs = credentialContextIDs(m.cfg)
 	s.credentialMarks = selection.New[config.CredentialID]()
-	s.a1sSsoIDs = nil
-	s.a1sSelectedSso = ""
-	s.a1sFingerprints = nil
-	s.a1sLoad.Reset()
-	s.a1sAccountsKnown = 0
-	s.a1sAccountsDone = 0
-	s.a1sFreshStarted = nil
-	s.a1sFreshPrior = nil
-	s.a1sRows = nil
-	s.a1sTbl = newAppTableView[string]()
-	s.a1sRenameIndex = -1
-	s.a1sErr = ""
+	s.ssoRoleFlow.reset()
 	s.renameTarget = config.ScopeRef{}
 	s.renameCredID = ""
 	s.ssoRegistrationID = ""
@@ -155,8 +133,8 @@ func (s *contextTableScreen) setSize(w, h int) {
 	s.tbl.SetHeight(h)
 	switch s.mode {
 	case contextTableModeA1SSSOAccountRoles:
-		s.a1sTbl.SetSize(w, h)
-		s.a1sTbl.SetColumns(s.a1sAccountRoleColumns())
+		s.ssoRoleFlow.tbl.SetSize(w, h)
+		s.ssoRoleFlow.tbl.SetColumns(s.a1sAccountRoleColumns())
 	case contextTableModeSSORegistrationModal:
 		s.tbl.SetColumns(s.columns())
 	case contextTableModeResourceCredentialSelect:
