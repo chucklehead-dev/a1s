@@ -146,6 +146,7 @@ type firstTokenMatch struct {
 	valueKey string
 }
 
+//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (s *resourceTypeScreen) firstTokenMatches(prefix string) []firstTokenMatch {
 	prefix = strings.TrimSpace(prefix)
 	if prefix == "" {

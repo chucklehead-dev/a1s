@@ -1,3 +1,7 @@
+// Package form is a reusable named text-input collection for small modal
+// forms: ordered field specs, focus traversal, and value access by field
+// name. It owns local interaction state only; callers own validation,
+// submission semantics, and modal chrome. Contract: docs/components/form.md.
 package form
 
 import (

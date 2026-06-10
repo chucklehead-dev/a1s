@@ -1,3 +1,6 @@
+// Package modal renders bounded, bordered modal frames: width clamping,
+// title/body splitting, and box composition. It is a pure rendering helper
+// with no interaction state. Contract: docs/components/modal.md.
 package modal
 
 import (

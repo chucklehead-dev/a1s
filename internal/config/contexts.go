@@ -37,6 +37,7 @@ type ScopeIndex struct {
 	ResourceTypeAliases map[string]string
 }
 
+//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (c Config) ScopeIndex(builtinCommandAliases []string) (ScopeIndex, []string) {
 	idx := ScopeIndex{
 		Credentials:         map[CredentialID]Credential{},
@@ -124,6 +125,7 @@ func (c Config) ScopeIndex(builtinCommandAliases []string) (ScopeIndex, []string
 	return idx, issues
 }
 
+//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (c Config) validateCredential(issues *[]string, idx ScopeIndex, i int, cc Credential) {
 	where := fmt.Sprintf("credentials[%d]", i)
 	switch cc.Provider {

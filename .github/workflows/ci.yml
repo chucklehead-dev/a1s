@@ -52,6 +52,25 @@ jobs:
       - name: Type-check Bombadil specs
         run: npm run test:bombadil:types
 
+  lint:
+    name: Structural budgets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+
   release-snapshot:
     name: Release snapshot
     runs-on: ubuntu-latest

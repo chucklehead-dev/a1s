@@ -1,3 +1,6 @@
+// Package selection tracks generic marked-row state for ordered key sets:
+// toggle, range-mark, and clear, with selectability predicates supplied by
+// the caller. Contract: docs/components/selection.md.
 package selection
 
 // Model tracks marked rows for an ordered key set. It owns only selection

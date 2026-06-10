@@ -1,0 +1,43 @@
+# Structural budgets only — a ratchet so the ownership seams documented in
+# docs/ARCHITECTURE.md don't silently regrow into mixed-concern monoliths
+# (the 850-line config.go / 681-line fetch.go shape this repo refactored away
+# in 2026-06). Correctness linting stays with go vet in CI; add linters here
+# deliberately, not by default.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - funlen
+    - gocognit
+    - revive
+  settings:
+    funlen:
+      # Headroom over the largest deliberate functions (the contexts mode
+      # registry table, the cobra root in main.go). If a new function trips
+      # this, split it or justify it with an inline nolint + reason.
+      lines: 150
+      statements: 80
+      ignore-comments: true
+    gocognit:
+      min-complexity: 35
+    revive:
+      rules:
+        - name: file-length-limit
+          arguments:
+            - max: 500
+  exclusions:
+    rules:
+      # Tests favour long table/golden functions; the budgets target
+      # production structure.
+      - path: _test\.go
+        linters:
+          - funlen
+          - gocognit
+          - revive
+      # Test-support world builder; not production structure.
+      - path: ^internal/testworld/
+        linters:
+          - funlen
+          - gocognit
+          - revive

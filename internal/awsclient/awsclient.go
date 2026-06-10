@@ -1,3 +1,10 @@
+// Package awsclient holds the AWS SDK-backed implementations of the app's
+// loader, mutator, and waiter seams: SSO account/role listing, region and
+// CloudFormation type discovery, CloudControl resource paging, schema
+// description, and resource mutation with completion waiters. All
+// aws-sdk-go-v2 usage is isolated here; the UI consumes these only through
+// the interfaces defined alongside them. The package imports typecache only
+// for the shared TypeDescription alias.
 package awsclient
 
 import (
@@ -108,6 +115,7 @@ type ssoAccountRoleBatch struct {
 	err    error
 }
 
+//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string, emit func(AccountRoleUpdate) bool) ([]AccountRole, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

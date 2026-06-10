@@ -1,3 +1,7 @@
+// Package shell owns the effect-free frame layout primitive: fixed-height
+// header, bordered prompt/body boxes, and footer composition. Frame heights
+// are fixed contracts shared with cmd/a1s bodyHeight(); change the constants
+// and that helper together. Contract: docs/components/shell.md.
 package shell
 
 import (

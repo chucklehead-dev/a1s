@@ -1,3 +1,7 @@
+// Package palette is a compact filtered list for command/candidate pickers.
+// It wraps bubbles/list with app-owned selection semantics: the component
+// owns filtering and cursor state; callers interpret the selected item and
+// produce app commands. Contract: docs/components/palette.md.
 package palette
 
 import (
