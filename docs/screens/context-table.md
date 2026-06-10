@@ -110,9 +110,9 @@ surface after the initial component extraction.
 - `context_sso_registration.go`: SSO registration modal update/view logic,
   device authorization, credential material persistence, and
   registration/token expiry formatting.
-- `context_sso_roles.go`: SSO registration selection, account/role discovery,
-  cached/fresh row merging, pending alias rename, marking, and SSO role
-  credential creation.
+- `context_sso_roles.go`: SSO registration selection plus
+  `contextSSORoleFlow`, which owns account/role discovery, cached/fresh row
+  merging, pending alias rename, marking, and SSO role credential creation.
 - `context_resource_workflow.go`: `contextRegionScopeFlow`, which owns
   credential selection, enabled-region loading, region marking, and region/group
   scope creation after region selection.
@@ -128,15 +128,17 @@ surface after the initial component extraction.
 - `table_selection.go`: app-local marked-row-or-cursor fallback selection
   helper shared by table workflows.
 
-The SSO account/role picker uses `internal/tui/tableview.Model` keyed by
-registration/account/role identity. Region-scope creation is grouped under
-`contextRegionScopeFlow`, which uses keyed `tableview.Model` instances for both
-stages: credential rows are keyed by credential ID and enabled-region rows are
-keyed by region name. These table models own cursor, viewport, and mark state.
-The flow owns row construction, loader progress, AWS discovery commands, status
-text, config mutation, and the convention that marked rows define action scope
-when present, otherwise the cursor row is used. `contextTableScreen` keeps the
-workflow mode, sizing, and top-level table ownership.
+The SSO account/role picker is grouped under `contextSSORoleFlow`, which uses
+`internal/tui/tableview.Model` keyed by registration/account/role identity so
+streamed row merges and resorting preserve marks on the intended role. Region
+scope creation is grouped under `contextRegionScopeFlow`, which uses keyed
+`tableview.Model` instances for both stages: credential rows are keyed by
+credential ID and enabled-region rows are keyed by region name. These table
+models own cursor, viewport, and mark state. The flows own row construction,
+loader progress, AWS discovery commands, status text, config mutation, and the
+convention that marked rows define action scope when present, otherwise the
+cursor row is used. `contextTableScreen` keeps the workflow mode, sizing, and
+top-level table ownership.
 
 ## Boundaries
 

@@ -47,7 +47,9 @@ returned keys, persistence, AWS calls, status messages, and screen transitions.
   browser table, selected resource keys, and marked-row delete targets.
 - `cmd/a1s/context_sso_roles.go` uses `tableview.Model[string]` for the SSO
   account/role picker, keyed by registration/account/role identity so streamed
-  merges and resorting preserve marks on the intended role.
+  merges and resorting preserve marks on the intended role. The app-specific
+  `contextSSORoleFlow` owns row construction, account/role discovery, alias
+  edits, credential creation, and status messages.
 - `cmd/a1s/context_resource_workflow.go` uses
   `tableview.Model[config.CredentialID]` for the resource credential selector
   and `tableview.Model[string]` for the enabled-region picker. The
