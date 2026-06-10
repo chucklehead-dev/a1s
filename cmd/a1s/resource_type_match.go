@@ -146,12 +146,21 @@ type firstTokenMatch struct {
 	valueKey string
 }
 
-//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (s *resourceTypeScreen) firstTokenMatches(prefix string) []firstTokenMatch {
 	prefix = strings.TrimSpace(prefix)
 	if prefix == "" {
 		return s.emptyFirstTokenMatches()
 	}
+	matches := commandFirstTokenMatches(prefix)
+	matches = append(matches, s.aliasFirstTokenMatches(prefix)...)
+	matches = append(matches, s.segmentFirstTokenMatches(prefix)...)
+	matches = append(matches, s.fullTypeFirstTokenMatches(prefix)...)
+	sortFirstTokenMatches(matches)
+	return matches
+}
+
+// commandFirstTokenMatches matches built-in command titles and aliases.
+func commandFirstTokenMatches(prefix string) []firstTokenMatch {
 	var matches []firstTokenMatch
 	for _, item := range commandPaletteItems(nil) {
 		cmd, ok := item.(commandPaletteItem)
@@ -167,6 +176,12 @@ func (s *resourceTypeScreen) firstTokenMatches(prefix string) []firstTokenMatch 
 			}
 		}
 	}
+	return matches
+}
+
+// aliasFirstTokenMatches matches configured resource-type aliases.
+func (s *resourceTypeScreen) aliasFirstTokenMatches(prefix string) []firstTokenMatch {
+	var matches []firstTokenMatch
 	for _, item := range s.items {
 		rt, ok := item.(resourceTypeItem)
 		if !ok {
@@ -178,6 +193,13 @@ func (s *resourceTypeScreen) firstTokenMatches(prefix string) []firstTokenMatch 
 			}
 		}
 	}
+	return matches
+}
+
+// segmentFirstTokenMatches matches the rightmost segment of each type name
+// (e.g. "Bucket" for AWS::S3::Bucket).
+func (s *resourceTypeScreen) segmentFirstTokenMatches(prefix string) []firstTokenMatch {
+	var matches []firstTokenMatch
 	for _, item := range s.items {
 		rt, ok := item.(resourceTypeItem)
 		if !ok {
@@ -188,6 +210,12 @@ func (s *resourceTypeScreen) firstTokenMatches(prefix string) []firstTokenMatch 
 			matches = append(matches, newFirstTokenMatch(item, rt.typeName, firstTokenSegmentRank, segment, rt.typeName))
 		}
 	}
+	return matches
+}
+
+// fullTypeFirstTokenMatches matches the full CloudFormation type name.
+func (s *resourceTypeScreen) fullTypeFirstTokenMatches(prefix string) []firstTokenMatch {
+	var matches []firstTokenMatch
 	for _, item := range s.items {
 		rt, ok := item.(resourceTypeItem)
 		if !ok {
@@ -197,26 +225,32 @@ func (s *resourceTypeScreen) firstTokenMatches(prefix string) []firstTokenMatch 
 			matches = append(matches, newFirstTokenMatch(item, rt.typeName, firstTokenFullTypeRank, rt.typeName, rt.typeName))
 		}
 	}
-	sort.SliceStable(matches, func(i, j int) bool {
-		a, b := matches[i], matches[j]
-		if a.rank != b.rank {
-			return a.rank < b.rank
-		}
-		if a.shortest != b.shortest {
-			return a.shortest < b.shortest
-		}
-		if a.sortKey != b.sortKey {
-			return a.sortKey < b.sortKey
-		}
-		if a.sortKey2 != b.sortKey2 {
-			return a.sortKey2 < b.sortKey2
-		}
-		if a.itemKey != b.itemKey {
-			return a.itemKey < b.itemKey
-		}
-		return a.valueKey < b.valueKey
-	})
 	return matches
+}
+
+func sortFirstTokenMatches(matches []firstTokenMatch) {
+	sort.SliceStable(matches, func(i, j int) bool {
+		return firstTokenMatchLess(matches[i], matches[j])
+	})
+}
+
+func firstTokenMatchLess(a, b firstTokenMatch) bool {
+	if a.rank != b.rank {
+		return a.rank < b.rank
+	}
+	if a.shortest != b.shortest {
+		return a.shortest < b.shortest
+	}
+	if a.sortKey != b.sortKey {
+		return a.sortKey < b.sortKey
+	}
+	if a.sortKey2 != b.sortKey2 {
+		return a.sortKey2 < b.sortKey2
+	}
+	if a.itemKey != b.itemKey {
+		return a.itemKey < b.itemKey
+	}
+	return a.valueKey < b.valueKey
 }
 
 func (s *resourceTypeScreen) emptyFirstTokenMatches() []firstTokenMatch {
