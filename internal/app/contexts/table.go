@@ -349,7 +349,7 @@ func (c *Component) activateSelectedTarget(h Host) tea.Cmd {
 		if credential.Provider != config.CredentialProviderSSORegistration {
 			return nil
 		}
-		return c.openSSORegistrationModalSeam(h, credential.ID)
+		return c.OpenSSORegistrationModal(h, credential.ID)
 	}
 	if s.Kind != TableResources {
 		return nil

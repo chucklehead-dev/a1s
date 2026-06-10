@@ -259,7 +259,10 @@ func (f *RegionScopeFlow) updateRegionPicker(c *Component, h Host, msg tea.Msg) 
 			return nil
 		}
 		f.finishLoad(c, h)
-		if c.OpenRegionLoadChallengeHook != nil && c.OpenRegionLoadChallengeHook(h, msg.Err, msg.CredentialContextID) {
+		if c.OpenCredentialChallenge(h, msg.Err, ChallengeRetry{
+			Kind:         RetryResourceRegions,
+			CredentialID: msg.CredentialContextID,
+		}) {
 			return nil
 		}
 		f.Err = awserror.Format(msg.Err)

@@ -27,10 +27,10 @@ func ssoChallengeModel(t *testing.T) model {
 		SSORegistrationCredentialID: "corp-sso",
 		Kind:                        credentialChallengeExpiredSSO,
 	}
-	if !m.openCredentialChallengePrompt(challenge, credentialChallengeRetry{
-		kind:     credentialRetryActivateTarget,
-		target:   config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"},
-		typeName: "AWS::S3::Bucket",
+	if !m.contexts.OpenCredentialChallenge(&m, challenge, credentialChallengeRetry{
+		Kind:     credentialRetryActivateTarget,
+		Target:   config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"},
+		TypeName: "AWS::S3::Bucket",
 	}) {
 		t.Fatal("expired-SSO challenge should open the credential prompt")
 	}
@@ -48,9 +48,9 @@ func ssoChallengeModel(t *testing.T) model {
 func TestCredentialPromptSsoAuthorizationCompletes(t *testing.T) {
 	m := ssoChallengeModel(t)
 
-	_ = m.credentialPrompt.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateCredentialPrompt(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if !m.credentialPrompt.awaitingSsoAuth {
+	if !m.contexts.CredPrompt.AwaitingSsoAuth {
 		t.Fatal("enter should mark the prompt as awaiting SSO authorization")
 	}
 	if m.overlay != overlayContextTable || m.contexts.Table.Mode != contextTableModeSSORegistrationModal {
@@ -63,7 +63,7 @@ func TestCredentialPromptSsoAuthorizationCompletes(t *testing.T) {
 		TokenExpires: time.Now().Add(time.Hour),
 	})
 
-	if m.credentialPrompt.awaitingSsoAuth {
+	if m.contexts.CredPrompt.AwaitingSsoAuth {
 		t.Fatal("authorization completion should reset the credential prompt")
 	}
 	if m.state != screenResourceList || m.overlay != overlayNone {
@@ -80,11 +80,11 @@ func TestCredentialPromptSsoAuthorizationCompletes(t *testing.T) {
 // without retrying.
 func TestCredentialPromptSsoAuthorizationCancels(t *testing.T) {
 	m := ssoChallengeModel(t)
-	_ = m.credentialPrompt.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateCredentialPrompt(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	m = step(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 
-	if m.credentialPrompt.awaitingSsoAuth {
+	if m.contexts.CredPrompt.AwaitingSsoAuth {
 		t.Fatal("cancel should reset the credential prompt")
 	}
 	if m.state != screenResourceList || m.overlay != overlayNone {

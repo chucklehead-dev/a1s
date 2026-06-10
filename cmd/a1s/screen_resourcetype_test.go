@@ -289,8 +289,8 @@ func TestResourceCommandCredentialChallengeOpensPromptForTargetRetry(t *testing.
 	if m.status != "" {
 		t.Fatalf("status = %q, want prompt to remain the active feedback", m.status)
 	}
-	retry := m.credentialPrompt.retry
-	if retry.kind != credentialRetryActivateTarget || retry.target != (config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) || retry.typeName != "AWS::S3::Bucket" || !retry.persist {
+	retry := m.contexts.CredPrompt.Retry
+	if retry.Kind != credentialRetryActivateTarget || retry.Target != (config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) || retry.TypeName != "AWS::S3::Bucket" || !retry.Persist {
 		t.Fatalf("retry = %#v, want persisted target activation", retry)
 	}
 }

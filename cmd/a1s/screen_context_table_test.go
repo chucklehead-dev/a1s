@@ -335,15 +335,15 @@ func TestContextTableCredentialChallengeForTypeSelectionRetriesPicker(t *testing
 	if m.status != "" {
 		t.Fatalf("status = %q, want prompt to remain the active feedback", m.status)
 	}
-	retry := m.credentialPrompt.retry
-	if retry.kind != credentialRetryActivateTargetForTypeSelection || retry.target != (config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) {
+	retry := m.contexts.CredPrompt.Retry
+	if retry.Kind != credentialRetryActivateTargetForTypeSelection || retry.Target != (config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) {
 		t.Fatalf("retry = %#v, want type-selection activation", retry)
 	}
 
 	m.contexts.Runtime = newContextRuntime(m.contexts.Index, &fakeCredentialResolver{providers: map[config.CredentialID]aws.CredentialsProvider{
 		"sdk": staticProvider("sdk-key"),
 	}})
-	cmd = m.retryCredentialChallenge(retry)
+	cmd = m.contexts.RetryCredentialChallenge(&m, retry)
 
 	if cmd == nil {
 		t.Fatal("retry should enter the resource-type picker and load types")

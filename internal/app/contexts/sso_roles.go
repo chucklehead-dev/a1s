@@ -189,7 +189,7 @@ func (f *SSORoleFlow) update(c *Component, h Host, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		f.Err = ""
-		c.persistSsoCredsSeam(h, msg.SSORegistrationID, msg.Creds)
+		c.PersistSsoCreds(h, msg.SSORegistrationID, msg.Creds)
 		f.beginFreshRows(s, msg.SSORegistrationID)
 		f.mergeRows(c, h, msg.SSORegistrationID, msg.Items, false)
 		f.finishLoad(c, h)
@@ -250,7 +250,7 @@ func (f *SSORoleFlow) updateStream(c *Component, h Host, msg SSOAccountRolesStre
 			f.handleLoadErr(c, h, event.Err)
 		case event.Done:
 			f.beginFreshRows(s, event.SSORegistrationID)
-			c.persistSsoCredsSeam(h, event.SSORegistrationID, event.Creds)
+			c.PersistSsoCreds(h, event.SSORegistrationID, event.Creds)
 			f.finishLoad(c, h)
 		default:
 			f.Err = ""

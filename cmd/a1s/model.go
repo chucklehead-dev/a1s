@@ -91,11 +91,9 @@ type model struct {
 	spinner       spinner.Model
 	spinnerActive bool
 
-	resourceType     resourceTypeScreen
-	groupedErrs      groupedErrorsScreen
-	errorModal       errorModalScreen
-	credentialPrompt credentialPromptScreen
-	encryptionPrompt credentialEncryptionScreen
+	resourceType resourceTypeScreen
+	groupedErrs  groupedErrorsScreen
+	errorModal   errorModalScreen
 }
 
 type listingError struct {
@@ -162,12 +160,9 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		ReservedAliases: builtinCommandAliases(),
 	})
 	m.contexts.Init(cfg, rt.Creds)
-	m.installContextsHooks()
 	m.resourceType = newResourceTypeScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
-	m.credentialPrompt = newCredentialPromptScreen()
 	m.errorModal = newErrorModalScreen()
-	m.encryptionPrompt = newCredentialEncryptionScreen()
 	m.resourceType.showCommands(&m)
 	if p, ok := rt.Dependencies.ModelProviders.(providers); ok {
 		m.providers = p

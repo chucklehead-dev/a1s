@@ -328,8 +328,8 @@ func TestContextTableRegionCredentialChallengeOpensPrompt(t *testing.T) {
 	if m.overlay != overlayCredentialPrompt {
 		t.Fatalf("overlay = %v, want credential prompt", m.overlay)
 	}
-	if m.credentialPrompt.challenge.Kind != credentialChallengeMFA || m.credentialPrompt.retry.kind != credentialRetryResourceRegions {
-		t.Fatalf("credential prompt = %#v retry=%#v", m.credentialPrompt.challenge, m.credentialPrompt.retry)
+	if m.contexts.CredPrompt.Challenge.Kind != credentialChallengeMFA || m.contexts.CredPrompt.Retry.Kind != credentialRetryResourceRegions {
+		t.Fatalf("credential prompt = %#v retry=%#v", m.contexts.CredPrompt.Challenge, m.contexts.CredPrompt.Retry)
 	}
 	if m.contexts.Table.RegionFlow.Load.Active() || m.spinnerActive {
 		t.Fatal("credential challenge should clear region loading state")

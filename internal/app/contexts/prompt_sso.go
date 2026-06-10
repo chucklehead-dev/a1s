@@ -88,10 +88,10 @@ func (c *Component) submitSSOContext(h Host) tea.Cmd {
 	s.Forms.SSO.Blur()
 	_ = c.open(h, TableCredentials)
 	h.SetStatus("created SSO registration credential " + alias)
-	if cmd := c.openSSORegistrationModalSeam(h, id); cmd != nil {
+	if cmd := c.OpenSSORegistrationModal(h, id); cmd != nil {
 		return cmd
 	}
-	return c.registerAndAuthorizeSeam(h)
+	return c.RegisterAndAuthorizeSSORegistration(h)
 }
 
 func validStartURL(raw string) bool {

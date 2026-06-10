@@ -34,7 +34,9 @@ func (m *model) SaveCreds(creds config.Creds) error {
 	return m.store.Creds.Save(creds)
 }
 
-func (m *model) CredentialEncryptionReady() bool { return m.credentialEncryptionReady() }
+func (m *model) CredentialEncryptionReady() bool {
+	return m.store == nil || m.store.Creds == nil || m.store.Creds.HasPassphrase()
+}
 
 func (m *model) SetCredentialPassphrase(passphrase string) error {
 	if m.store == nil || m.store.Creds == nil {
@@ -47,8 +49,9 @@ func (m *model) OpenSurface(o contexts.Overlay) contexts.SurfaceToken {
 	token := contexts.NewSurfaceToken(int(m.state), int(m.overlay))
 	switch o {
 	case contexts.OverlayContextTable:
-		m.state = screenContextTable
-		m.overlay = overlayNone
+		// The scope table interposes as an overlay over the current screen
+		// (the SSO authorization path); the screen itself is untouched.
+		m.overlay = overlayContextTable
 	case contexts.OverlayCredentialPrompt:
 		m.overlay = overlayCredentialPrompt
 	case contexts.OverlayCredentialEncryption:
@@ -105,4 +108,8 @@ func (m *model) FinishScopeDelete(removedActive, modifiedActiveGroup bool) tea.C
 		return cmd
 	}
 	return nil
+}
+
+func (m *model) credentialPromptOpen() bool {
+	return m.overlay == overlayCredentialPrompt
 }

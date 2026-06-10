@@ -164,6 +164,26 @@ func init() {
 			},
 			LoadingStatus: (*Component).regionPickerLoadingStatus,
 		},
+		TableModeSSORegistrationModal: {
+			Update:     (*Component).updateSSORegistrationModal,
+			PromptView: (*Component).ssoRegistrationModalView,
+			HelpBindings: func(c *Component, _ Host) []key.Binding {
+				return []key.Binding{
+					key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
+					key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
+					c.Session.Keys.Back,
+				}
+			},
+			HelpLayout: func(c *Component, _ Host) appkeys.HelpLayout {
+				return appkeys.HelpLayout{
+					Header: []key.Binding{
+						key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
+						key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
+					},
+					Footer: []key.Binding{c.Session.Keys.Back},
+				}
+			},
+		},
 		TableModeDeletePrompt: {
 			Update: (*Component).updateDeletePrompt,
 			PromptView: func(c *Component, _ Host) string {

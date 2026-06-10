@@ -83,7 +83,7 @@ func TestContextTableSSOModalDeviceAuthStartedPersistsRegistrationAndStatus(t *t
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	_ = m.openContextTable(contextTableCredentials)
-	_ = openSSORegistrationModal(&m, "corp-sso")
+	_ = m.contexts.OpenSSORegistrationModal(&m, "corp-sso")
 	expires := time.Now().Add(time.Hour)
 
 	m = step(m, deviceAuthStartedMsg{
@@ -113,7 +113,7 @@ func TestContextTableSSOModalDeviceAuthStartedPersistsRegistrationAndStatus(t *t
 	if !m.contexts.Table.SSOAuthWaiting || m.contexts.Table.SSOAuthURI != "https://device.example/verify" {
 		t.Fatalf("auth waiting=%v uri=%q", m.contexts.Table.SSOAuthWaiting, m.contexts.Table.SSOAuthURI)
 	}
-	view := ssoRegistrationModalView(&m)
+	view := m.contexts.TableView(&m)
 	if strings.Contains(view, "unregistered") || !strings.Contains(view, "client-id") || !strings.Contains(view, expires.Format(time.RFC3339)) {
 		t.Fatalf("modal status did not reflect persisted registration:\n%s", view)
 	}
@@ -136,7 +136,7 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	_ = m.openContextTable(contextTableCredentials)
-	_ = openSSORegistrationModal(&m, "corp-sso")
+	_ = m.contexts.OpenSSORegistrationModal(&m, "corp-sso")
 	m.contexts.Table.SSOAuthURI = "https://device.example/verify"
 	m.contexts.Table.SSOAuthWaiting = true
 	m.contexts.Table.SSOAuthParams = deviceAuthParams{
@@ -168,7 +168,7 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 	if m.contexts.Table.SSOAuthWaiting || m.contexts.Table.SSOAuthURI != "" || m.spinnerActive {
 		t.Fatalf("auth prompt still visible: waiting=%v uri=%q spinner=%v", m.contexts.Table.SSOAuthWaiting, m.contexts.Table.SSOAuthURI, m.spinnerActive)
 	}
-	view := ssoRegistrationModalView(&m)
+	view := m.contexts.TableView(&m)
 	if strings.Contains(view, "Authorization URL") || !strings.Contains(view, tokenExpires.Format(time.RFC3339)) {
 		t.Fatalf("modal status did not reflect completed authorization:\n%s", view)
 	}

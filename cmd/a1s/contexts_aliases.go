@@ -166,3 +166,18 @@ const (
 )
 
 var CredentialContextByID = contexts.CredentialContextByID
+
+type credentialChallengeRetryKind = contexts.ChallengeRetryKind
+
+const (
+	credentialRetryNone                           = contexts.RetryNone
+	credentialRetryActivateTarget                 = contexts.RetryActivateTarget
+	credentialRetryActivateTargetForTypeSelection = contexts.RetryActivateTargetForTypeSelection
+	credentialRetryResourceRegions                = contexts.RetryResourceRegions
+)
+
+type credentialChallengeRetry = contexts.ChallengeRetry
+
+type credentialPromptScreen = contexts.CredentialPromptScreen
+
+type credentialEncryptionScreen = contexts.EncryptionScreen

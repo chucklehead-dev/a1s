@@ -3,8 +3,6 @@ package contexts
 import (
 	"github.com/aws/aws-sdk-go-v2/service/account"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
@@ -38,18 +36,9 @@ type Session struct {
 type Component struct {
 	Session Session
 
-	Table TableScreen
-
-	// TRANSITIONAL hooks to the auth family (credential prompt, encryption,
-	// SSO registration modal), which moves in the next slice; cmd/a1s installs
-	// them at construction and the final slice deletes them.
-	OpenSSORegistrationModalHook func(h Host, id config.CredentialID) tea.Cmd
-	PersistSsoCredsHook          func(h Host, id config.CredentialID, creds config.SSOCreds)
-	RegisterAndAuthorizeHook     func(h Host) tea.Cmd
-	// OpenRegionLoadChallengeHook opens the credential challenge prompt for a
-	// failed region listing, with a retry that reopens the region picker.
-	// Reports whether the error was a challenge (and the prompt opened).
-	OpenRegionLoadChallengeHook func(h Host, err error, credentialID config.CredentialID) bool
+	Table      TableScreen
+	CredPrompt CredentialPromptScreen
+	Encryption EncryptionScreen
 
 	Index  config.ScopeIndex
 	Issues []string
@@ -69,7 +58,9 @@ type Options struct {
 
 func New(opts Options) Component {
 	return Component{
-		Table: NewTableScreen(),
+		Table:      NewTableScreen(),
+		CredPrompt: NewCredentialPromptScreen(),
+		Encryption: NewEncryptionScreen(),
 		Session: Session{
 			Keys:            opts.Keys,
 			Styles:          opts.Styles,
@@ -146,26 +137,6 @@ func (c *Component) UpdateCreds(h Host, mutate func(*config.Creds)) error {
 		return err
 	}
 	return nil
-}
-
-func (c *Component) openSSORegistrationModalSeam(h Host, id config.CredentialID) tea.Cmd {
-	if c.OpenSSORegistrationModalHook == nil {
-		return nil
-	}
-	return c.OpenSSORegistrationModalHook(h, id)
-}
-
-func (c *Component) registerAndAuthorizeSeam(h Host) tea.Cmd {
-	if c.RegisterAndAuthorizeHook == nil {
-		return nil
-	}
-	return c.RegisterAndAuthorizeHook(h)
-}
-
-func (c *Component) persistSsoCredsSeam(h Host, id config.CredentialID, creds config.SSOCreds) {
-	if c.PersistSsoCredsHook != nil {
-		c.PersistSsoCredsHook(h, id, creds)
-	}
 }
 
 // accountLister builds the account/role lister for an SSO client through the

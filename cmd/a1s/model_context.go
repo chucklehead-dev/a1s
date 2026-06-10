@@ -55,11 +55,11 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 	if ok {
 		resolved, err := m.contexts.Runtime.ResourceContext(context.Background(), resourceContextID)
 		if err != nil {
-			if m.openCredentialChallengePrompt(err, credentialChallengeRetry{
-				kind:     retryKind,
-				target:   ref,
-				typeName: typeName,
-				persist:  persist,
+			if m.contexts.OpenCredentialChallenge(m, err, credentialChallengeRetry{
+				Kind:     retryKind,
+				Target:   ref,
+				TypeName: typeName,
+				Persist:  persist,
 			}) {
 				return false
 			}
@@ -78,11 +78,11 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 	if ok {
 		members, err := m.contexts.Runtime.ResourceContextsForTarget(context.Background(), ref)
 		if err != nil {
-			if m.openCredentialChallengePrompt(err, credentialChallengeRetry{
-				kind:     retryKind,
-				target:   ref,
-				typeName: typeName,
-				persist:  persist,
+			if m.contexts.OpenCredentialChallenge(m, err, credentialChallengeRetry{
+				Kind:     retryKind,
+				Target:   ref,
+				TypeName: typeName,
+				Persist:  persist,
 			}) {
 				return false
 			}
