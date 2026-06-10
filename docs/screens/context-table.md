@@ -7,6 +7,7 @@ Code:
 - `cmd/a1s/context_forms.go`
 - `cmd/a1s/context_assume_role_prompt.go`
 - `cmd/a1s/context_sdk_prompt.go`
+- `cmd/a1s/context_sso_prompt.go`
 - `cmd/a1s/context_workflows.go`
 - `cmd/a1s/context_sso_registration.go`
 - `cmd/a1s/context_sso_roles.go`
@@ -95,11 +96,14 @@ surface after the initial component extraction.
   open/update routing, source defaulting, and submission side effects.
 - `context_sdk_prompt.go`: SDK credential prompt spec, open/update routing, and
   submission side effects.
+- `context_sso_prompt.go`: SSO registration prompt spec, open/update routing,
+  start URL validation, credential creation, and handoff to registration and
+  authorization.
 - `context_workflows.go`: group scope submissions, alias rename submission, and
   runtime refresh after config mutation.
-- `context_sso_registration.go`: SSO registration credential creation,
-  registration modal update/view logic, device authorization, credential
-  material persistence, and registration/token expiry formatting.
+- `context_sso_registration.go`: SSO registration modal update/view logic,
+  device authorization, credential material persistence, and
+  registration/token expiry formatting.
 - `context_sso_roles.go`: SSO registration selection, account/role discovery,
   cached/fresh row merging, pending alias rename, marking, and SSO role
   credential creation.
