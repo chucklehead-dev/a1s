@@ -27,3 +27,5 @@ crash.*.log
 
 
 .vscode/
+# per-package go build outputs
+cmd/a1s/a1s
