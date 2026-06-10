@@ -18,14 +18,34 @@ import (
 // (allowed values, numeric range, string length/pattern) when the schema
 // declares them. Output is deterministic (names sorted within each group) so
 // the editor seed is stable.
-//
-//nolint:funlen // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func BuildCreateSkeleton(s CreateSchema) string {
-	readOnly := setOf(s.ReadOnly)
 	required := setOf(s.Required)
 	createOnly := setOf(s.CreateOnly)
+	reqNames, coNames, defNames, optNames := classifyCreateProperties(s, required, createOnly)
 
-	var reqNames, coNames, defNames, optNames []string
+	w := skeletonWriter{schema: s, required: required, createOnly: createOnly}
+	for _, name := range reqNames {
+		w.emitActive(name)
+	}
+	for _, name := range coNames {
+		w.emitActive(name)
+	}
+	for _, name := range defNames {
+		w.emitActive(name)
+	}
+	w.emitOptionalBlock(optNames)
+	if w.b.Len() == 0 {
+		return "# enter the resource properties as YAML\n"
+	}
+	return w.b.String()
+}
+
+// classifyCreateProperties buckets the writable property names by how the
+// skeleton presents them — required, create-only, and defaulted are active;
+// the rest are commented-out optionals. Read-only properties are dropped.
+// Each bucket is sorted so the editor seed stays deterministic.
+func classifyCreateProperties(s CreateSchema, required, createOnly map[string]bool) (reqNames, coNames, defNames, optNames []string) {
+	readOnly := setOf(s.ReadOnly)
 	for name, p := range s.Properties {
 		switch {
 		case readOnly[name]:
@@ -44,96 +64,100 @@ func BuildCreateSkeleton(s CreateSchema) string {
 	slices.Sort(coNames)
 	slices.Sort(defNames)
 	slices.Sort(optNames)
+	return reqNames, coNames, defNames, optNames
+}
 
-	tagFor := func(name string, p SchemaProp) string {
-		req, co := required[name], createOnly[name]
-		switch {
-		case req && co:
-			return "required, create-only"
-		case req:
-			return "required"
-		case co:
-			// Surfaced active so it's discoverable (create-only can't be set later),
-			// but optional — comment it out to take the service default.
-			return "create-only, optional, comment out for default value"
-		case p.Default != nil:
-			return "default"
-		default:
-			return ""
-		}
-	}
+// skeletonWriter accumulates the create-skeleton YAML document.
+type skeletonWriter struct {
+	b          strings.Builder
+	schema     CreateSchema
+	required   map[string]bool
+	createOnly map[string]bool
+}
 
-	var b strings.Builder
-	writeHints := func(p SchemaProp) {
-		for _, h := range constraintHints(p) {
-			b.WriteString("# ")
-			b.WriteString(h)
-			b.WriteByte('\n')
-		}
+// tag labels an active property with why it is active.
+func (w *skeletonWriter) tag(name string, p SchemaProp) string {
+	req, co := w.required[name], w.createOnly[name]
+	switch {
+	case req && co:
+		return "required, create-only"
+	case req:
+		return "required"
+	case co:
+		// Surfaced active so it's discoverable (create-only can't be set later),
+		// but optional — comment it out to take the service default.
+		return "create-only, optional, comment out for default value"
+	case p.Default != nil:
+		return "default"
+	default:
+		return ""
 	}
-	emitActive := func(name string) {
-		p := s.Properties[name]
-		writeHints(p)
-		v := p.Default
-		if v == nil {
-			v = placeholderForType(p.Type)
-		}
-		text, inline := marshalValueYAML(v)
-		tag := tagFor(name, p)
-		if inline {
-			b.WriteString(name)
-			b.WriteString(": ")
-			b.WriteString(text)
-			if tag != "" {
-				b.WriteString("  # ")
-				b.WriteString(tag)
-			}
-			b.WriteByte('\n')
-			return
-		}
-		b.WriteString(name)
-		b.WriteString(":")
+}
+
+func (w *skeletonWriter) writeHints(p SchemaProp) {
+	for _, h := range constraintHints(p) {
+		w.b.WriteString("# ")
+		w.b.WriteString(h)
+		w.b.WriteByte('\n')
+	}
+}
+
+// emitActive writes one uncommented property, filled with its schema default
+// or a typed placeholder and tagged with its category.
+func (w *skeletonWriter) emitActive(name string) {
+	p := w.schema.Properties[name]
+	w.writeHints(p)
+	v := p.Default
+	if v == nil {
+		v = placeholderForType(p.Type)
+	}
+	text, inline := marshalValueYAML(v)
+	tag := w.tag(name, p)
+	if inline {
+		w.b.WriteString(name)
+		w.b.WriteString(": ")
+		w.b.WriteString(text)
 		if tag != "" {
-			b.WriteString("  # ")
-			b.WriteString(tag)
+			w.b.WriteString("  # ")
+			w.b.WriteString(tag)
 		}
-		b.WriteByte('\n')
-		for _, line := range strings.Split(text, "\n") {
-			b.WriteString("  ")
-			b.WriteString(line)
-			b.WriteByte('\n')
-		}
+		w.b.WriteByte('\n')
+		return
 	}
+	w.b.WriteString(name)
+	w.b.WriteString(":")
+	if tag != "" {
+		w.b.WriteString("  # ")
+		w.b.WriteString(tag)
+	}
+	w.b.WriteByte('\n')
+	for _, line := range strings.Split(text, "\n") {
+		w.b.WriteString("  ")
+		w.b.WriteString(line)
+		w.b.WriteByte('\n')
+	}
+}
 
-	for _, name := range reqNames {
-		emitActive(name)
+// emitOptionalBlock writes the remaining optional writable properties as
+// commented-out lines under a separator.
+func (w *skeletonWriter) emitOptionalBlock(optNames []string) {
+	if len(optNames) == 0 {
+		return
 	}
-	for _, name := range coNames {
-		emitActive(name)
+	if w.b.Len() > 0 {
+		w.b.WriteByte('\n')
 	}
-	for _, name := range defNames {
-		emitActive(name)
+	w.b.WriteString("# --- optional (uncomment to set) ---\n")
+	for _, name := range optNames {
+		p := w.schema.Properties[name]
+		w.writeHints(p)
+		text, _ := marshalValueYAML(placeholderForType(p.Type))
+		w.b.WriteString("# ")
+		w.b.WriteString(name)
+		w.b.WriteString(": ")
+		w.b.WriteString(text)
+		w.b.WriteByte('\n')
 	}
-	if len(optNames) > 0 {
-		if b.Len() > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString("# --- optional (uncomment to set) ---\n")
-		for _, name := range optNames {
-			p := s.Properties[name]
-			writeHints(p)
-			text, _ := marshalValueYAML(placeholderForType(p.Type))
-			b.WriteString("# ")
-			b.WriteString(name)
-			b.WriteString(": ")
-			b.WriteString(text)
-			b.WriteByte('\n')
-		}
-	}
-	if b.Len() == 0 {
-		return "# enter the resource properties as YAML\n"
-	}
-	return b.String()
 }
 
 // constraintHints renders the editing hints for a property as comment lines, in
