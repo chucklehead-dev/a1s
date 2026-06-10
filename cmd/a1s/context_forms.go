@@ -95,21 +95,6 @@ func newContextTableForms() contextTableForms {
 	}
 }
 
-func (s *contextTableScreen) ssoPromptSpec() contextFormPrompt {
-	return contextFormPrompt{
-		form:         &s.forms.sso,
-		title:        "Create SSO Registration Credential",
-		footer:       "enter create | tab switch | esc cancel",
-		cancelStatus: "SSO registration creation cancelled",
-		fields: []contextFormPromptField{
-			{name: contextSSOAliasField, label: "Alias"},
-			{name: contextSSOStartURLField, label: "Start URL"},
-			{name: contextSSORegionField, label: "Region"},
-		},
-		submit: s.submitSSOContext,
-	}
-}
-
 func (f *contextTableForms) setWidth(width int) {
 	f.group.SetWidth(width)
 	f.sdk.SetWidth(width)
@@ -171,22 +156,6 @@ func (s *contextTableScreen) updateRegionScopePrompt(m *model, msg tea.Msg) tea.
 
 func (s *contextTableScreen) openRegionScopePrompt(m *model) tea.Cmd {
 	return s.openResourceCredentialSelect(m)
-}
-
-func (s *contextTableScreen) updateSSOPrompt(m *model, msg tea.Msg) tea.Cmd {
-	return s.updateFormPrompt(m, msg, s.ssoPromptSpec())
-}
-
-func (s *contextTableScreen) openSSOPrompt(m *model) tea.Cmd {
-	if len(m.contextIssues) > 0 {
-		m.status = "⚠ fix scope config before creating SSO registration credentials"
-		return nil
-	}
-	return s.openFormPrompt(m, contextTableModeSSOPrompt, &s.forms.sso, contextSSOAliasField,
-		contextPromptValue{name: contextSSOAliasField, value: ""},
-		contextPromptValue{name: contextSSOStartURLField, value: ""},
-		contextPromptValue{name: contextSSORegionField, value: defaultRegions[0]},
-	)
 }
 
 func (s *contextTableScreen) updateFormPrompt(m *model, msg tea.Msg, prompt contextFormPrompt) tea.Cmd {

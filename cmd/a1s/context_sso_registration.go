@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -10,57 +9,6 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
-
-func (s *contextTableScreen) submitSSOContext(m *model) tea.Cmd {
-	alias := strings.TrimSpace(s.forms.sso.Value(contextSSOAliasField))
-	startURL := strings.TrimSpace(s.forms.sso.Value(contextSSOStartURLField))
-	region := strings.TrimSpace(s.forms.sso.Value(contextSSORegionField))
-	if alias == "" {
-		m.status = "⚠ SSO registration alias is required"
-		return nil
-	}
-	if credentialAliasExists(m.cfg, alias) {
-		m.status = "⚠ credential alias already exists: " + alias
-		return nil
-	}
-	if !validStartURL(startURL) {
-		m.status = "⚠ SSO start URL must be https://…"
-		return nil
-	}
-	if region == "" {
-		m.status = "⚠ SSO region is required"
-		return nil
-	}
-	id := newCredentialID(alias, m.cfg)
-	credential := config.Credential{
-		ID:       id,
-		Alias:    alias,
-		Provider: config.CredentialProviderSSORegistration,
-		SSORegistration: &config.SSORegistrationCredentialProvider{
-			StartURL: startURL,
-			Region:   region,
-		},
-	}
-	m.cfg.Credentials = append(m.cfg.Credentials, credential)
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		m.cfg.Credentials = m.cfg.Credentials[:len(m.cfg.Credentials)-1]
-		m.status = "⚠ could not create SSO registration: " + strings.Join(issues, "; ")
-		return nil
-	}
-	m.persistConfig()
-	s.forms.sso.Blur()
-	_ = s.open(m, contextTableCredentials)
-	m.status = "created SSO registration credential " + alias
-	if cmd := s.openSSORegistrationModal(m, id); cmd != nil {
-		return cmd
-	}
-	return s.registerAndAuthorizeSSORegistration(m)
-}
-
-func validStartURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Host != ""
-}
 
 func (s *contextTableScreen) openSSORegistrationModal(m *model, id config.CredentialID) tea.Cmd {
 	credential, ok := m.contextIndex.Credentials[id]
