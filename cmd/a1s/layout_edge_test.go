@@ -172,7 +172,7 @@ func boundedBodyScenarios(t *testing.T) []struct {
 		return func() model {
 			m := withSession(newTestModel(t))
 			m.state = screenContextTable
-			_ = m.contextTable.open(&m, kind)
+			_ = m.contexts.OpenTable(&m, kind)
 			m.propagateSize()
 			return m
 		}

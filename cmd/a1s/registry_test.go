@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+)
 
 // TestEveryOverlayKindIsRegistered guards the registry's single-registration
 // promise: every overlayKind must have an entry carrying its routing AND its
@@ -37,23 +41,23 @@ func TestEveryOverlayKindIsRegistered(t *testing.T) {
 // underlying surface the modes interpose on) must stay unregistered so it
 // keeps the default update/size/view arms.
 func TestEveryContextModeIsRegistered(t *testing.T) {
-	if _, ok := contextModeRegistry[contextTableModeTable]; ok {
+	if _, ok := contexts.RegisteredMode(contextTableModeTable); ok {
 		t.Error("contextTableModeTable must not have a registry entry (it is the base table)")
 	}
 	for mode := contextTableModeTable + 1; mode < contextTableModeEnd; mode++ {
-		e, ok := contextModeRegistry[mode]
+		e, ok := contexts.RegisteredMode(mode)
 		if !ok {
 			t.Errorf("contextTableMode %d has no registry entry", mode)
 			continue
 		}
-		if e.update == nil {
+		if e.Update == nil {
 			t.Errorf("contextTableMode %d entry has no update handler", mode)
 		}
-		if e.promptView == nil {
+		if e.PromptView == nil {
 			t.Errorf("contextTableMode %d entry has no promptView (modal modes must render something)", mode)
 		}
 	}
-	if got, want := len(contextModeRegistry), int(contextTableModeEnd)-1; got != want {
+	if got, want := contexts.RegisteredModeCount(), int(contextTableModeEnd)-1; got != want {
 		t.Errorf("contextModeRegistry has %d entries, want %d", got, want)
 	}
 }

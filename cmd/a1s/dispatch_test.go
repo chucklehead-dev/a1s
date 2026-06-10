@@ -157,7 +157,7 @@ func TestColonHotkeyOpensCommandPaletteFromContextTable(t *testing.T) {
 func TestColonHotkeyBlockedInContextTableModal(t *testing.T) {
 	m := browsing(t)
 	_ = m.openContextTable(contextTableCredentials)
-	m.contextTable.mode = contextTableModeSSORegistrationModal
+	m.contexts.Table.Mode = contextTableModeSSORegistrationModal
 
 	m = drive(m, hotkey(':'))
 

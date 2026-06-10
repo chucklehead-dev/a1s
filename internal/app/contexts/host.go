@@ -54,6 +54,10 @@ type Host interface {
 	SetCredentialPassphrase(passphrase string) error
 
 	// ---- status & spinner ----
+	// Status reads the current status line — the cluster's flows avoid
+	// clobbering a warning a deeper activation path just set. (The 17th
+	// method; recorded as facade pressure for the carve's final report.)
+	Status() string
 	SetStatus(status string)
 	SetBusy(busy bool) tea.Cmd
 	SpinnerView() string

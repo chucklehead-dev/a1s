@@ -28,11 +28,11 @@ const (
 func (a credentialEncryptionAction) run(m *model) tea.Cmd {
 	switch a {
 	case credentialEncryptionRegisterSSO:
-		return m.contextTable.registerSSORegistration(m)
+		return registerSSORegistration(m)
 	case credentialEncryptionAuthorizeSSO:
-		return m.contextTable.authorizeSSORegistration(m)
+		return authorizeSSORegistration(m)
 	case credentialEncryptionRegisterAndAuthorizeSSO:
-		return m.contextTable.registerAndAuthorizeSSORegistration(m)
+		return registerAndAuthorizeSSORegistration(m)
 	default:
 		return nil
 	}

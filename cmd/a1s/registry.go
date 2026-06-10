@@ -34,7 +34,6 @@ type helpLayoutController interface {
 var (
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
-	_ screenController = (*contextTableScreen)(nil)
 	_ screenController = (*errorModalScreen)(nil)
 	_ screenController = (*credentialPromptScreen)(nil)
 	_ screenController = (*credentialEncryptionScreen)(nil)
@@ -115,7 +114,7 @@ func init() {
 			back: backToResourceList,
 		},
 		screenContextTable: {
-			get:  func(m *model) screenController { return &m.contextTable },
+			get:  func(m *model) screenController { return contextTableAdapter{m} },
 			back: backFromContextTable,
 		},
 	}
@@ -184,9 +183,9 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.mutate.CreateTarget.SettingFilter() },
 	},
 	overlayContextTable: {
-		get:          func(m *model) screenController { return &m.contextTable },
+		get:          func(m *model) screenController { return contextTableAdapter{m} },
 		label:        "scope",
-		filterActive: func(m *model) bool { return m.contextTable.textEntryFocused() },
+		filterActive: func(m *model) bool { return m.contexts.TableTextEntryFocused() },
 	},
 	overlaySaveExport: {
 		get:          func(m *model) screenController { return saveExportAdapter{m} },

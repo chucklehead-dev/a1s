@@ -162,7 +162,7 @@ func TestIntegration_PromptTypingLocksFocus(t *testing.T) {
 	// exercises the focus regression end-to-end: open focus -> key routing ->
 	// text-input append through the real loop.
 	fm := h.finalModel()
-	if got := fm.contextTable.forms.sdk.Value(contextSDKAliasField); got != alias {
+	if got := fm.contexts.Table.Forms.SDK.Value(contextSDKAliasField); got != alias {
 		t.Errorf("typed alias did not reach the focused input: got %q, want %q", got, alias)
 	}
 }

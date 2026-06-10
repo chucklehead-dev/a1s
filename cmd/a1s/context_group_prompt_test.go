@@ -13,20 +13,20 @@ func TestContextTableGroupKeyPromptsFromMarkedRegionScopes(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
-	_ = m.contextTable.update(&m, spaceKey())
-	m.contextTable.tbl.SetCursor(1)
-	_ = m.contextTable.update(&m, spaceKey())
+	_ = m.contexts.UpdateTable(&m, spaceKey())
+	m.contexts.Table.Tbl.SetCursor(1)
+	_ = m.contexts.UpdateTable(&m, spaceKey())
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
 
 	if cmd == nil {
 		t.Fatal("group prompt should return the alias input focus command")
 	}
-	if m.contextTable.mode != contextTableModeGroupPrompt {
+	if m.contexts.Table.Mode != contextTableModeGroupPrompt {
 		t.Fatal("context table should enter group prompt mode")
 	}
 	want := []config.RegionScopeID{"east", "west"}
-	if got := m.contextTable.groupIDs; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+	if got := m.contexts.Table.GroupIDs; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("group members = %v, want %v", got, want)
 	}
 }
@@ -35,11 +35,11 @@ func TestContextTableGroupKeyUsesSelectedResourceWhenNoMarks(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.tbl.SetCursor(1)
+	m.contexts.Table.Tbl.SetCursor(1)
 
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
 
-	if got := m.contextTable.groupIDs; len(got) != 1 || got[0] != "west" {
+	if got := m.contexts.Table.GroupIDs; len(got) != 1 || got[0] != "west" {
 		t.Fatalf("group members = %v, want selected west", got)
 	}
 }
@@ -48,18 +48,18 @@ func TestContextTableGroupSubmitPersistsScopeAliasReservation(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
-	_ = m.contextTable.update(&m, spaceKey())
-	m.contextTable.tbl.SetCursor(1)
-	_ = m.contextTable.update(&m, spaceKey())
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
-	m.contextTable.forms.group.SetValue(contextGroupAliasField, "east-west")
+	_ = m.contexts.UpdateTable(&m, spaceKey())
+	m.contexts.Table.Tbl.SetCursor(1)
+	_ = m.contexts.UpdateTable(&m, spaceKey())
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+	m.contexts.Table.Forms.Group.SetValue(contextGroupAliasField, "east-west")
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("group creation should complete synchronously")
 	}
-	if m.contextTable.mode == contextTableModeGroupPrompt {
+	if m.contexts.Table.Mode == contextTableModeGroupPrompt {
 		t.Fatal("group prompt should close after create")
 	}
 	if !strings.Contains(m.status, "created group scope east-west") {
@@ -98,12 +98,12 @@ func TestContextTableGroupSubmitRejectsAliasConflict(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
-	m.contextTable.forms.group.SetValue(contextGroupAliasField, "east")
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+	m.contexts.Table.Forms.Group.SetValue(contextGroupAliasField, "east")
 
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.contextTable.mode != contextTableModeGroupPrompt {
+	if m.contexts.Table.Mode != contextTableModeGroupPrompt {
 		t.Fatal("group prompt should stay open after alias conflict")
 	}
 	if !strings.Contains(m.status, "alias already exists") {

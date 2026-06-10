@@ -27,9 +27,9 @@ func TestSSORegisterPromptsForCredentialEncryptionPassphrase(t *testing.T) {
 	m := newModel(st, cfg, config.Creds{})
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
-	_ = m.contextTable.openSSORegistrationModal(&m, "corp-sso")
+	_ = openSSORegistrationModal(&m, "corp-sso")
 
-	cmd := m.contextTable.registerSSORegistration(&m)
+	cmd := registerSSORegistration(&m)
 	if cmd == nil {
 		t.Fatal("opening passphrase prompt should return focus command")
 	}

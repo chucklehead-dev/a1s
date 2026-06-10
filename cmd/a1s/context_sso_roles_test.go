@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"testing"
 	"time"
@@ -20,14 +21,14 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	_ = m.openContextTable(contextTableCredentials)
-	m.contextTable.tbl.SetCursor(len(m.cfg.Credentials) - 1)
+	m.contexts.Table.Tbl.SetCursor(len(m.cfg.Credentials) - 1)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'o', Text: "o"})
 	if cmd == nil {
 		t.Fatal("opening SSO role creation should start loading account/role rows")
 	}
-	if m.contextTable.mode != contextTableModeA1SSSOAccountRoles || !m.contextTable.ssoRoleFlow.load.Active() || m.contextTable.ssoRoleFlow.selectedSso != "corp-sso" {
-		t.Fatalf("picker state = mode %v loading %v selected %q", m.contextTable.mode, m.contextTable.ssoRoleFlow.load.Active(), m.contextTable.ssoRoleFlow.selectedSso)
+	if m.contexts.Table.Mode != contextTableModeA1SSSOAccountRoles || !m.contexts.Table.SSORoleFlow.Load.Active() || m.contexts.Table.SSORoleFlow.SelectedSSO != "corp-sso" {
+		t.Fatalf("picker state = mode %v loading %v selected %q", m.contexts.Table.Mode, m.contexts.Table.SSORoleFlow.Load.Active(), m.contexts.Table.SSORoleFlow.SelectedSSO)
 	}
 	refreshedCreds := config.SSOCreds{
 		ClientID:            "client",
@@ -37,7 +38,7 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 		RefreshToken:        "new-refresh",
 		TokenExpires:        time.Now().Add(time.Hour),
 	}
-	_ = m.contextTable.update(&m, ssoAccountRolesLoadedMsg{
+	_ = m.contexts.UpdateTable(&m, ssoAccountRolesLoadedMsg{
 		SSORegistrationID: "corp-sso",
 		Fingerprint:       ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration),
 		Creds:             refreshedCreds,
@@ -46,31 +47,31 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 			{AccountID: "210987654321", AccountName: "Shared Services", RoleName: "Read Only"},
 		},
 	})
-	if m.contextTable.ssoRoleFlow.load.Active() || m.spinnerActive {
+	if m.contexts.Table.SSORoleFlow.Load.Active() || m.spinnerActive {
 		t.Fatal("loaded account/role rows should clear loading state")
 	}
-	if len(m.contextTable.ssoRoleFlow.rows) != 2 || m.contextTable.ssoRoleFlow.rows[0].exists || m.contextTable.ssoRoleFlow.rows[1].exists {
-		t.Fatalf("loaded rows = %#v, want two creatable rows", m.contextTable.ssoRoleFlow.rows)
+	if len(m.contexts.Table.SSORoleFlow.Rows) != 2 || m.contexts.Table.SSORoleFlow.Rows[0].Exists || m.contexts.Table.SSORoleFlow.Rows[1].Exists {
+		t.Fatalf("loaded rows = %#v, want two creatable rows", m.contexts.Table.SSORoleFlow.Rows)
 	}
-	m.contextTable.ssoRoleFlow.tbl.SetMarks(map[string]struct{}{
-		m.contextTable.ssoRoleFlow.rows[0].accountRoleKey(): {},
-		m.contextTable.ssoRoleFlow.rows[1].accountRoleKey(): {},
+	m.contexts.Table.SSORoleFlow.Tbl.SetMarks(map[string]struct{}{
+		m.contexts.Table.SSORoleFlow.Rows[0].Key(): {},
+		m.contexts.Table.SSORoleFlow.Rows[1].Key(): {},
 	})
 	if got := m.contexts.Creds.SSORegistrations["corp-sso"]; got.AccessToken != "new-access" || got.RefreshToken != "new-refresh" {
 		t.Fatalf("refreshed SSO creds were not persisted before credential creation: %#v", got)
 	}
 
-	cmd = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("SSO role credential creation should complete synchronously")
 	}
-	if m.contextTable.mode == contextTableModeA1SSSOAccountRoles {
+	if m.contexts.Table.Mode == contextTableModeA1SSSOAccountRoles {
 		t.Fatal("SSO role picker should close after create")
 	}
 	cc, ok := m.contexts.Index.Credentials["production-administrator-access"]
 	if !ok {
-		t.Fatalf("production credential context missing from context index; status=%q rows=%#v marks=%#v contexts=%#v", m.status, m.contextTable.ssoRoleFlow.rows, m.contextTable.ssoRoleFlow.tbl.Marks(), m.cfg.Credentials)
+		t.Fatalf("production credential context missing from context index; status=%q rows=%#v marks=%#v contexts=%#v", m.status, m.contexts.Table.SSORoleFlow.Rows, m.contexts.Table.SSORoleFlow.Tbl.Marks(), m.cfg.Credentials)
 	}
 	if cc.Provider != config.CredentialProviderSSORole || cc.SSORole == nil {
 		t.Fatalf("created credential context = %#v", cc)
@@ -99,11 +100,11 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	_ = m.openContextTable(contextTableCredentials)
-	m.contextTable.tbl.SetCursor(len(m.cfg.Credentials) - 1)
-	if cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"}); cmd == nil {
+	m.contexts.Table.Tbl.SetCursor(len(m.cfg.Credentials) - 1)
+	if cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'o', Text: "o"}); cmd == nil {
 		t.Fatal("opening SSO role creation should start streaming account/role rows")
 	}
-	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "SSO roles: 0 complete, 1 pending") {
+	if got := m.contexts.TableActivityText(); !strings.Contains(got, "SSO roles: 0 complete, 1 pending") {
 		t.Fatalf("loading status = %q, want initial SSO role progress", got)
 	}
 	fingerprint := ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration)
@@ -120,10 +121,10 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 		},
 	})
 
-	if got := len(m.contextTable.ssoRoleFlow.rows); got != 1 {
+	if got := len(m.contexts.Table.SSORoleFlow.Rows); got != 1 {
 		t.Fatalf("streamed rows = %d, want 1", got)
 	}
-	if got := m.contextTable.loadingStatusText(); !strings.Contains(got, "SSO roles: 0 complete, 1 pending") || !strings.Contains(got, "accounts 1/1") || !strings.Contains(got, "1 rows") {
+	if got := m.contexts.TableActivityText(); !strings.Contains(got, "SSO roles: 0 complete, 1 pending") || !strings.Contains(got, "accounts 1/1") || !strings.Contains(got, "1 rows") {
 		t.Fatalf("loading status after chunk = %q, want pending progress with row count", got)
 	}
 
@@ -136,10 +137,10 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 		},
 	})
 
-	if m.contextTable.ssoRoleFlow.load.Active() || m.spinnerActive {
+	if m.contexts.Table.SSORoleFlow.Load.Active() || m.spinnerActive {
 		t.Fatal("terminal stream event should clear SSO loading state")
 	}
-	if got := m.contextTable.loadingStatusText(); got != "" {
+	if got := m.contexts.TableActivityText(); got != "" {
 		t.Fatalf("loading status after done = %q, want empty", got)
 	}
 	if got := m.contexts.Creds.SSORegistrations["corp-sso"].AccessToken; got != "fresh" {
@@ -167,10 +168,10 @@ func TestContextTableSSORoleFirstStreamKeepsCursorVisibleAfterScrolledTable(t *t
 	}
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: 14})
 	_ = m.openContextTable(contextTableCredentials)
-	m.contextTable.setSize(termWidth, 6)
-	m.contextTable.tbl.MoveDown(len(m.cfg.Credentials) - 1)
+	m.contexts.SetTableSize(termWidth, 6)
+	m.contexts.Table.Tbl.MoveDown(len(m.cfg.Credentials) - 1)
 
-	if cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"}); cmd == nil {
+	if cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'o', Text: "o"}); cmd == nil {
 		t.Fatal("opening SSO role creation should start loading")
 	}
 	fingerprint := ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[len(m.cfg.Credentials)-1].SSORegistration)
@@ -187,10 +188,10 @@ func TestContextTableSSORoleFirstStreamKeepsCursorVisibleAfterScrolledTable(t *t
 		},
 	})
 
-	if got := m.contextTable.ssoRoleFlow.tbl.Cursor(); got != 0 {
+	if got := m.contexts.Table.SSORoleFlow.Tbl.Cursor(); got != 0 {
 		t.Fatalf("cursor = %d, want first streamed row selected", got)
 	}
-	if view := m.contextTable.ssoRoleFlow.tbl.View(); !strings.Contains(view, "Production") {
+	if view := m.contexts.Table.SSORoleFlow.Tbl.View(); !strings.Contains(view, "Production") {
 		t.Fatalf("selected first streamed row is not visible:\n%s", view)
 	}
 }
@@ -206,23 +207,23 @@ func TestContextTableA1SSOExistingRowsAreNotMarkedOrCreated(t *testing.T) {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	_ = m.openContextTable(contextTableCredentials)
-	m.contextTable.tbl.SetCursor(1)
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"})
-	_ = m.contextTable.update(&m, ssoAccountRolesLoadedMsg{
+	m.contexts.Table.Tbl.SetCursor(1)
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'o', Text: "o"})
+	_ = m.contexts.UpdateTable(&m, ssoAccountRolesLoadedMsg{
 		SSORegistrationID: "corp-sso",
 		Fingerprint:       ssoRegistrationFingerprint("corp-sso", *m.cfg.Credentials[1].SSORegistration),
 		Items: []accountRoleItem{{
 			AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access",
 		}},
 	})
-	_ = m.contextTable.update(&m, spaceKey())
-	if got := m.contextTable.ssoRoleFlow.tbl.MarkCount(); got != 0 {
+	_ = m.contexts.UpdateTable(&m, spaceKey())
+	if got := m.contexts.Table.SSORoleFlow.Tbl.MarkCount(); got != 0 {
 		t.Fatalf("marks = %d, want existing row to be unmarkable", got)
 	}
 
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.contextTable.mode != contextTableModeA1SSSOAccountRoles {
+	if m.contexts.Table.Mode != contextTableModeA1SSSOAccountRoles {
 		t.Fatal("picker should stay open when no creatable row is selected")
 	}
 	if !strings.Contains(m.status, "mark account/role rows") {
@@ -236,33 +237,33 @@ func TestContextTableA1SSOExistingRowsAreNotMarkedOrCreated(t *testing.T) {
 func TestContextTableA1SSORoleAliasCanBeRenamedBeforeCreate(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	m.contextTable.mode = contextTableModeA1SSSOAccountRoles
-	m.contextTable.ssoRoleFlow.rows = []a1sAccountRoleRow{{
-		registrationID:    "corp-sso",
-		registrationAlias: "corp",
-		item:              accountRoleItem{AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access"},
-		alias:             "production-administrator-access",
+	m.contexts.Table.Mode = contextTableModeA1SSSOAccountRoles
+	m.contexts.Table.SSORoleFlow.Rows = []contexts.AccountRoleRow{{
+		RegistrationID:    "corp-sso",
+		RegistrationAlias: "corp",
+		Item:              accountRoleItem{AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access"},
+		Alias:             "production-administrator-access",
 	}}
-	m.contextTable.ssoRoleFlow.rebuildRows(&m.contextTable)
+	m.contexts.Table.SSORoleFlow.RebuildRows(&m.contexts.Table)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
 
 	if cmd == nil {
 		t.Fatal("SSO role alias prompt should focus alias input")
 	}
-	if m.contextTable.mode != contextTableModeA1SSOAliasPrompt || !m.contextTable.forms.rename.Focused(contextRenameAliasField) {
+	if m.contexts.Table.Mode != contextTableModeA1SSOAliasPrompt || !m.contexts.Table.Forms.Rename.Focused(contextRenameAliasField) {
 		t.Fatal("SSO role picker should enter alias prompt mode")
 	}
-	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "prod-admin")
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "prod-admin")
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.contextTable.mode != contextTableModeA1SSSOAccountRoles {
+	if m.contexts.Table.Mode != contextTableModeA1SSSOAccountRoles {
 		t.Fatal("SSO role alias prompt should return to account/role picker")
 	}
-	if got := m.contextTable.ssoRoleFlow.rows[0].alias; got != "prod-admin" {
+	if got := m.contexts.Table.SSORoleFlow.Rows[0].Alias; got != "prod-admin" {
 		t.Fatalf("pending SSO role alias = %q, want prod-admin", got)
 	}
-	if rows := m.contextTable.ssoRoleFlow.tbl.Rows(); len(rows) != 1 || rows[0][1] != "prod-admin" {
+	if rows := m.contexts.Table.SSORoleFlow.Tbl.Rows(); len(rows) != 1 || rows[0][1] != "prod-admin" {
 		t.Fatalf("rendered account/role rows = %#v, want renamed alias", rows)
 	}
 }
@@ -276,15 +277,15 @@ func TestContextTableA1SSORefreshMergesCachedRows(t *testing.T) {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	fingerprint := ssoRegistrationFingerprint("corp-sso", *reg.SSORegistration)
-	m.contextTable.mode = contextTableModeA1SSSOAccountRoles
-	m.contextTable.ssoRoleFlow.fingerprints = map[config.CredentialID]string{"corp-sso": fingerprint}
-	m.contextTable.ssoRoleFlow.load.Begin(1)
-	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{{
+	m.contexts.Table.Mode = contextTableModeA1SSSOAccountRoles
+	m.contexts.Table.SSORoleFlow.Fingerprints = map[config.CredentialID]string{"corp-sso": fingerprint}
+	m.contexts.Table.SSORoleFlow.Load.Begin(1)
+	m.contexts.Table.SSORoleFlow.AddRows(&m.contexts, &m, "corp-sso", []accountRoleItem{{
 		AccountID: "123456789012", AccountName: "Production", RoleName: "Administrator Access",
 	}})
-	m.contextTable.ssoRoleFlow.rows[0].alias = "renamed-admin"
+	m.contexts.Table.SSORoleFlow.Rows[0].Alias = "renamed-admin"
 
-	_ = m.contextTable.update(&m, ssoAccountRolesLoadedMsg{
+	_ = m.contexts.UpdateTable(&m, ssoAccountRolesLoadedMsg{
 		SSORegistrationID: "corp-sso",
 		Fingerprint:       fingerprint,
 		Items: []accountRoleItem{
@@ -293,40 +294,40 @@ func TestContextTableA1SSORefreshMergesCachedRows(t *testing.T) {
 		},
 	})
 
-	if len(m.contextTable.ssoRoleFlow.rows) != 2 {
-		t.Fatalf("account/role rows = %#v, want cached row merged with one new row", m.contextTable.ssoRoleFlow.rows)
+	if len(m.contexts.Table.SSORoleFlow.Rows) != 2 {
+		t.Fatalf("account/role rows = %#v, want cached row merged with one new row", m.contexts.Table.SSORoleFlow.Rows)
 	}
 	adminRows := 0
-	for _, row := range m.contextTable.ssoRoleFlow.rows {
-		if row.registrationID == "corp-sso" && row.item.AccountID == "123456789012" && row.item.RoleName == "Administrator Access" {
+	for _, row := range m.contexts.Table.SSORoleFlow.Rows {
+		if row.RegistrationID == "corp-sso" && row.Item.AccountID == "123456789012" && row.Item.RoleName == "Administrator Access" {
 			adminRows++
-			if row.alias != "renamed-admin" {
-				t.Fatalf("merged row alias = %q, want pending rename preserved", row.alias)
+			if row.Alias != "renamed-admin" {
+				t.Fatalf("merged row alias = %q, want pending rename preserved", row.Alias)
 			}
 		}
 	}
 	if adminRows != 1 {
-		t.Fatalf("admin row count = %d, want one merged row: %#v", adminRows, m.contextTable.ssoRoleFlow.rows)
+		t.Fatalf("admin row count = %d, want one merged row: %#v", adminRows, m.contexts.Table.SSORoleFlow.Rows)
 	}
 }
 
 func TestContextTableA1SSOMarksFollowAccountRoleKeysAfterMerge(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	m.contextTable.mode = contextTableModeA1SSSOAccountRoles
+	m.contexts.Table.Mode = contextTableModeA1SSSOAccountRoles
 
-	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{{
+	m.contexts.Table.SSORoleFlow.AddRows(&m.contexts, &m, "corp-sso", []accountRoleItem{{
 		AccountID: "200000000000", AccountName: "Beta", RoleName: "Administrator",
 	}})
-	markedKey := m.contextTable.ssoRoleFlow.rows[0].accountRoleKey()
-	m.contextTable.ssoRoleFlow.tbl.SetMarks(map[string]struct{}{markedKey: {}})
+	markedKey := m.contexts.Table.SSORoleFlow.Rows[0].Key()
+	m.contexts.Table.SSORoleFlow.Tbl.SetMarks(map[string]struct{}{markedKey: {}})
 
-	m.contextTable.ssoRoleFlow.addRows(&m.contextTable, &m, "corp-sso", []accountRoleItem{
+	m.contexts.Table.SSORoleFlow.AddRows(&m.contexts, &m, "corp-sso", []accountRoleItem{
 		{AccountID: "100000000000", AccountName: "Alpha", RoleName: "ReadOnly"},
 		{AccountID: "200000000000", AccountName: "Beta", RoleName: "Administrator"},
 	})
 
-	rows := m.contextTable.ssoRoleFlow.tbl.Rows()
+	rows := m.contexts.Table.SSORoleFlow.Tbl.Rows()
 	if len(rows) != 2 {
 		t.Fatalf("rows = %#v, want two account-role rows", rows)
 	}
@@ -343,7 +344,7 @@ func TestContextTableSSORoleRequiresSelectedRegistration(t *testing.T) {
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'o', Text: "o"})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'o', Text: "o"})
 
 	if cmd != nil {
 		t.Fatal("SSO role prompt should not open without an SSO registration")
@@ -351,7 +352,7 @@ func TestContextTableSSORoleRequiresSelectedRegistration(t *testing.T) {
 	if !strings.Contains(m.status, "mark or select SSO registration") {
 		t.Fatalf("status = %q, want mark or select SSO registration", m.status)
 	}
-	if m.contextTable.mode == contextTableModeA1SSSOAccountRoles {
+	if m.contexts.Table.Mode == contextTableModeA1SSSOAccountRoles {
 		t.Fatal("SSO role prompt opened without an SSO registration")
 	}
 }
@@ -367,32 +368,32 @@ func TestContextTableScopeCreationFromRenamedSSORoleDoesNotPanic(t *testing.T) {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	_ = m.openContextTable(contextTableResources)
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'r', Text: "r"})
-	_ = m.contextTable.view(&m)
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+	_ = m.contexts.TableView(&m)
 	credentialRow := -1
-	for i, id := range m.contextTable.regionFlow.credentialIDs {
+	for i, id := range m.contexts.Table.RegionFlow.CredentialIDs {
 		if id == "prod-admin" {
 			credentialRow = i
 			break
 		}
 	}
 	if credentialRow < 0 {
-		t.Fatalf("renamed SSO role credential missing from scope credential rows: %v", m.contextTable.regionFlow.credentialIDs)
+		t.Fatalf("renamed SSO role credential missing from scope credential rows: %v", m.contexts.Table.RegionFlow.CredentialIDs)
 	}
-	m.contextTable.regionFlow.credentialTbl.SetCursor(credentialRow)
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.contexts.Table.RegionFlow.CredentialTbl.SetCursor(credentialRow)
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("selecting renamed SSO role credential should start region loading")
 	}
-	_ = m.contextTable.view(&m)
+	_ = m.contexts.TableView(&m)
 	fingerprint := credentialContextFingerprint(m.cfg, "prod-admin")
-	_ = m.contextTable.update(&m, credentialRegionsLoadedMsg{
+	_ = m.contexts.UpdateTable(&m, credentialRegionsLoadedMsg{
 		CredentialContextID: "prod-admin",
 		Fingerprint:         fingerprint,
 		Items:               []regionItem{{Name: "us-east-1"}},
 	})
 
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if _, ok := m.contexts.Index.RegionScopes["prod-admin-renamed-us-east-1"]; !ok {
 		t.Fatalf("renamed SSO role scope missing; status=%q scopes=%#v", m.status, m.cfg.RegionScopes)

@@ -1,0 +1,397 @@
+package contexts
+
+import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
+	tuimodal "github.com/chucklehead-dev/a1s/internal/tui/modal"
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/table"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/chucklehead-dev/a1s/internal/config"
+	"github.com/chucklehead-dev/a1s/internal/tui/selection"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
+)
+
+type TableKind int
+
+const (
+	TableCredentials TableKind = iota
+	TableSSO
+	TableResources
+	TableAliases
+)
+
+type TableMode int
+
+const (
+	TableModeTable TableMode = iota
+	TableModeGroupPrompt
+	TableModeSDKPrompt
+	TableModeAssumeRolePrompt
+	TableModeSSOPrompt
+	TableModeA1SSSOAccountRoles
+	TableModeA1SSOAliasPrompt
+	TableModeSSORegistrationModal
+	TableModeRenamePrompt
+	TableModeResourceCredentialSelect
+	TableModeResourceRegionPicker
+	TableModeDeletePrompt
+
+	// TableModeEnd marks the end of the enum for registry-completeness
+	// tests; keep it last when adding modes.
+	TableModeEnd
+)
+
+// ResourceContextFlow reports whether the mode is one of the region-scope
+// creation pickers.
+func (mode TableMode) ResourceContextFlow() bool {
+	return mode == TableModeResourceCredentialSelect || mode == TableModeResourceRegionPicker
+}
+
+type TableScreen struct {
+	Kind              TableKind
+	Mode              TableMode
+	Tbl               table.Model
+	BaseRows          []table.Row
+	Rows              []table.Row
+	Target            []config.ScopeRef
+	Marks             selection.Model[config.ScopeRef]
+	Forms             TableForms
+	GroupIDs          []config.RegionScopeID
+	CredentialIDs     []config.CredentialID
+	CredentialMarks   selection.Model[config.CredentialID]
+	SSORoleFlow       SSORoleFlow
+	RenameTarget      config.ScopeRef
+	RenameCredID      config.CredentialID
+	SSORegistrationID config.CredentialID
+	SSORegistration   *SSOClient
+	SSOAuthURI        string
+	SSOAuthParams     DeviceAuthParams
+	SSOAuthWaiting    bool
+	SSOAuthErr        string
+	RegionFlow        RegionScopeFlow
+	DeletePlan        DeletePlan
+	w, h              int
+}
+
+func NewTableScreen() TableScreen {
+	return TableScreen{
+		Tbl:         table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles())),
+		SSORoleFlow: newSSORoleFlow(),
+		RegionFlow:  newRegionScopeFlow(),
+		Forms:       newTableForms(),
+	}
+}
+
+func newAppTableView[K comparable]() tableview.Model[K] {
+	return tableview.New[K](table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles())))
+}
+
+func (c *Component) open(h Host, kind TableKind) tea.Cmd {
+	s := &c.Table
+	_ = s
+	s.Kind = kind
+	s.Mode = TableModeTable
+	s.BaseRows, s.Target = tableRows(c, h, kind)
+	s.Marks = selection.New[config.ScopeRef]()
+	s.GroupIDs = nil
+	s.CredentialIDs = credentialContextIDs((*h.Config()))
+	s.CredentialMarks = selection.New[config.CredentialID]()
+	s.SSORoleFlow.reset()
+	s.RenameTarget = config.ScopeRef{}
+	s.RenameCredID = ""
+	s.SSORegistrationID = ""
+	s.SSORegistration = nil
+	s.SSOAuthURI = ""
+	s.SSOAuthParams = DeviceAuthParams{}
+	s.SSOAuthWaiting = false
+	s.SSOAuthErr = ""
+	s.RegionFlow.reset()
+	s.DeletePlan = DeletePlan{}
+	s.Forms.reset()
+	s.rebuildRows()
+	s.Tbl.SetCursor(0)
+	return nil
+}
+
+// SetTableSize sizes the table, forms, and the active mode's surfaces.
+func (c *Component) SetTableSize(w, h int) {
+	s := &c.Table
+	s.w = w
+	s.h = h
+	s.Tbl.SetWidth(w)
+	inputW := tuimodal.ContentWidth(w) - 2
+	if inputW < 1 {
+		inputW = 1
+	}
+	s.Forms.setWidth(inputW)
+	if h < 1 {
+		h = 1
+	}
+	s.Tbl.SetHeight(h)
+	if e, ok := modeRegistry[s.Mode]; ok && e.SetSize != nil {
+		e.SetSize(c, w, h)
+		return
+	}
+	s.Tbl.SetColumns(s.columns())
+}
+
+func (c *Component) update(h Host, msg tea.Msg) tea.Cmd {
+	s := &c.Table
+	_ = s
+	if e, ok := modeRegistry[s.Mode]; ok {
+		return e.Update(c, h, msg)
+	}
+	return c.updateTableMode(h, msg)
+}
+
+// updateTableMode is the base table's own interaction: marks, delete, the
+// per-kind creation hotkeys, and cursor movement. Modal modes interpose via
+// modeRegistry before any of this runs.
+func (c *Component) updateTableMode(h Host, msg tea.Msg) tea.Cmd {
+	s := &c.Table
+	_ = s
+	if km, ok := msg.(tea.KeyPressMsg); ok {
+		if s.Kind == TableCredentials {
+			if browse.MarkRangeKey(km) {
+				c.markCredentialRangeToCursor(h)
+				return nil
+			}
+			if browse.ClearMarksKey(km) {
+				s.clearCredentialMarks()
+				return nil
+			}
+			if browse.ToggleMarkKey(km) {
+				c.toggleCurrentCredentialMark(h)
+				return nil
+			}
+		}
+		if s.Kind == TableResources {
+			if browse.MarkRangeKey(km) {
+				s.markRangeToCursor()
+				return nil
+			}
+			if browse.ClearMarksKey(km) {
+				s.clearMarks()
+				return nil
+			}
+			if browse.ToggleMarkKey(km) {
+				s.toggleCurrentMark()
+				return nil
+			}
+		}
+		if key.Matches(km, c.Session.Keys.Delete) && s.Kind != TableAliases {
+			return c.openDeletePrompt(h)
+		}
+		switch km.String() {
+		case "esc":
+			return h.GoBack()
+		case "enter":
+			return c.activateSelectedTarget(h)
+		case "a":
+			if s.Kind == TableCredentials {
+				return c.openAssumeRolePrompt(h)
+			}
+		case "s":
+			if s.Kind == TableCredentials {
+				return c.openSDKPrompt(h)
+			}
+		case "r":
+			if s.Kind == TableCredentials {
+				return c.openSSOPrompt(h)
+			}
+			if s.Kind == TableResources {
+				return c.openRegionScopePrompt(h)
+			}
+		case "o":
+			switch s.Kind {
+			case TableCredentials:
+				return c.openA1SSSOAccountRolesForSelection(h)
+			}
+			return nil
+		case "R":
+			if s.Kind != TableAliases {
+				return c.openRenamePrompt(h)
+			}
+		case "g":
+			if s.Kind == TableResources {
+				return c.openGroupPrompt(h)
+			}
+		}
+	}
+	var cmd tea.Cmd
+	s.Tbl, cmd = s.Tbl.Update(msg)
+	return cmd
+}
+
+func (s *TableScreen) rebuildRows() {
+	s.Rows = make([]table.Row, len(s.BaseRows))
+	for i, row := range s.BaseRows {
+		out := append(table.Row(nil), row...)
+		if s.showMarkColumn() {
+			mark := ""
+			if s.rowMarked(i) {
+				mark = "*"
+			}
+			out = append(table.Row{mark}, out...)
+		}
+		s.Rows[i] = out
+	}
+	tableview.ReplaceData(&s.Tbl, s.columns(), s.Rows)
+}
+
+func (s *TableScreen) showMarkColumn() bool {
+	return (s.Kind == TableResources && s.Marks.Count() > 0) ||
+		(s.Kind == TableCredentials && s.CredentialMarks.Count() > 0)
+}
+
+func (s *TableScreen) rowMarked(idx int) bool {
+	switch s.Kind {
+	case TableResources:
+		if idx < 0 || idx >= len(s.Target) {
+			return false
+		}
+		return s.Marks.Marked(s.Target[idx])
+	case TableCredentials:
+		if idx < 0 || idx >= len(s.CredentialIDs) {
+			return false
+		}
+		return s.CredentialMarks.Marked(s.CredentialIDs[idx])
+	default:
+		return false
+	}
+}
+
+// MarkCount reports the active kind's mark total (tests read it).
+func (s *TableScreen) MarkCount() int { return s.markCount() }
+
+func (s *TableScreen) markCount() int {
+	if s.Kind == TableCredentials {
+		return s.CredentialMarks.Count()
+	}
+	return s.Marks.Count()
+}
+
+func (s *TableScreen) toggleCurrentMark() {
+	if s.Marks.Toggle(s.Target, s.Tbl.Cursor(), selectableScopeRef) {
+		s.rebuildRows()
+	}
+}
+
+func (s *TableScreen) markRangeToCursor() {
+	if s.Marks.MarkRange(s.Target, s.Tbl.Cursor(), selectableScopeRef) {
+		s.rebuildRows()
+	}
+}
+
+func (s *TableScreen) clearMarks() {
+	if s.Marks.Clear() {
+		s.rebuildRows()
+	}
+}
+
+func (c *Component) toggleCurrentCredentialMark(h Host) {
+	s := &c.Table
+	_ = s
+	if s.CredentialMarks.Toggle(s.CredentialIDs, s.Tbl.Cursor(), selectableSSORegistrationCredential((*h.Config()))) {
+		s.rebuildRows()
+	}
+}
+
+func (c *Component) markCredentialRangeToCursor(h Host) {
+	s := &c.Table
+	_ = s
+	if s.CredentialMarks.MarkRange(s.CredentialIDs, s.Tbl.Cursor(), selectableSSORegistrationCredential((*h.Config()))) {
+		s.rebuildRows()
+	}
+}
+
+func (s *TableScreen) clearCredentialMarks() {
+	if s.CredentialMarks.Clear() {
+		s.rebuildRows()
+	}
+}
+
+func selectableSSORegistrationCredential(cfg config.Config) func(int, config.CredentialID) bool {
+	byID := make(map[config.CredentialID]config.CredentialProviderKind, len(cfg.Credentials))
+	for _, credential := range cfg.Credentials {
+		byID[credential.ID] = credential.Provider
+	}
+	return func(_ int, id config.CredentialID) bool {
+		return byID[id] == config.CredentialProviderSSORegistration
+	}
+}
+
+func credentialContextIDs(cfg config.Config) []config.CredentialID {
+	ids := make([]config.CredentialID, 0, len(cfg.Credentials))
+	for _, credential := range cfg.Credentials {
+		ids = append(ids, credential.ID)
+	}
+	return ids
+}
+
+func selectableScopeRef(_ int, ref config.ScopeRef) bool {
+	return ref.Complete()
+}
+
+func (c *Component) activateSelectedTarget(h Host) tea.Cmd {
+	s := &c.Table
+	_ = s
+	if s.Kind == TableCredentials {
+		cursor := s.Tbl.Cursor()
+		if cursor < 0 || cursor >= len(h.Config().Credentials) {
+			return nil
+		}
+		credential := h.Config().Credentials[cursor]
+		if credential.Provider != config.CredentialProviderSSORegistration {
+			return nil
+		}
+		return c.openSSORegistrationModalSeam(h, credential.ID)
+	}
+	if s.Kind != TableResources {
+		return nil
+	}
+	cursor := s.Tbl.Cursor()
+	if cursor < 0 || cursor >= len(s.Target) {
+		return nil
+	}
+	typeName := h.ActiveTypeName()
+	if strings.TrimSpace(typeName) == "" {
+		return h.ActivateTarget(s.Target[cursor], "", false, "⚠ could not activate scope")
+	}
+	h.OpenSurface(OverlayNone)
+	return h.ActivateTarget(s.Target[cursor], typeName, true, "⚠ could not activate scope")
+}
+
+func (c *Component) view(h Host) string {
+	s := &c.Table
+	_ = s
+	if prompt, ok := c.promptView(h); ok {
+		return prompt
+	}
+	if len(s.Rows) == 0 {
+		return c.Session.Styles.Dim.Render(s.emptyMessage())
+	}
+	return s.Tbl.View()
+}
+
+// OpenTable resets and shows the context table for a kind (the app's
+// navigation wrapper captures the return screen first).
+func (c *Component) OpenTable(h Host, kind TableKind) tea.Cmd { return c.open(h, kind) }
+
+// UpdateTable routes a message to the active table mode.
+func (c *Component) UpdateTable(h Host, msg tea.Msg) tea.Cmd { return c.update(h, msg) }
+
+// TableView renders the table or the active mode's framed modal.
+func (c *Component) TableView(h Host) string { return c.view(h) }
+
+// InBaseMode reports whether the plain table (no modal mode) is active —
+// the command palette's availability gate.
+func (c *Component) InBaseMode() bool { return c.Table.Mode == TableModeTable }
+
+// InSSORolesMode reports whether the streamed SSO account/role picker is
+// active — the app routes stream messages only then.
+func (c *Component) InSSORolesMode() bool { return c.Table.Mode == TableModeA1SSSOAccountRoles }

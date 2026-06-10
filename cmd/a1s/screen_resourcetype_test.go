@@ -188,8 +188,8 @@ func TestSelectedBuiltInCommandOpensFromPalette(t *testing.T) {
 	if m.state != screenContextTable {
 		t.Fatalf("state = %v, want context table screen", m.state)
 	}
-	if m.contextTable.kind != contextTableCredentials {
-		t.Fatalf("context table kind = %v, want credentials", m.contextTable.kind)
+	if m.contexts.Table.Kind != contextTableCredentials {
+		t.Fatalf("context table kind = %v, want credentials", m.contexts.Table.Kind)
 	}
 }
 
@@ -233,8 +233,8 @@ func TestBuiltinCommandAliasWinsOverResourceTypeAlias(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("scope command should open the table synchronously")
 	}
-	if m.state != screenContextTable || m.contextTable.kind != contextTableResources {
-		t.Fatalf("state/kind = %v/%v, want scope table", m.state, m.contextTable.kind)
+	if m.state != screenContextTable || m.contexts.Table.Kind != contextTableResources {
+		t.Fatalf("state/kind = %v/%v, want scope table", m.state, m.contexts.Table.Kind)
 	}
 	if got := m.aws.typeName; got == "AWS::S3::Bucket" {
 		t.Fatalf("typeName = %q, built-in alias should win over resource alias", got)

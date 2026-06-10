@@ -172,9 +172,9 @@ func (m *model) startCredentialSsoAuthorization() tea.Cmd {
 	m.overlay = overlayContextTable
 	m.status = ""
 	m.propagateSize()
-	_ = m.contextTable.open(m, contextTableCredentials)
-	_ = m.contextTable.openSSORegistrationModal(m, id)
-	return m.contextTable.authorizeSSORegistration(m)
+	_ = m.contexts.OpenTable(m, contextTableCredentials)
+	_ = openSSORegistrationModal(m, id)
+	return authorizeSSORegistration(m)
 }
 
 func (m *model) completeCredentialPromptSsoAuthorization(status string) tea.Cmd {
@@ -220,7 +220,7 @@ func (m *model) retryCredentialChallenge(retry credentialChallengeRetry) tea.Cmd
 		}
 		return cmd
 	case credentialRetryResourceRegions:
-		return m.contextTable.openResourceRegionPicker(m, []config.CredentialID{retry.credentialID})
+		return m.contexts.OpenResourceRegionPicker(m, []config.CredentialID{retry.credentialID})
 	default:
 		return nil
 	}

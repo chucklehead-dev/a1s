@@ -19,6 +19,8 @@ var _ contexts.Host = (*model)(nil)
 
 func (m *model) Config() *config.Config { return &m.cfg }
 
+func (m *model) Status() string { return m.status }
+
 func (m *model) ApplyConfigMutation(mutate func(*config.Config)) []string {
 	return m.applyConfigMutation(mutate)
 }

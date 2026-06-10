@@ -115,8 +115,8 @@ func (m *model) handleErrMsg(msg errMsg) {
 }
 
 func (m *model) handleSsoAccountRolesStream(msg ssoAccountRolesStreamMsg) tea.Cmd {
-	if m.state == screenContextTable && m.contextTable.mode == contextTableModeA1SSSOAccountRoles {
-		return m.contextTable.updateA1SSOAccountRolesStream(m, msg)
+	if m.state == screenContextTable && m.contexts.InSSORolesMode() {
+		return m.contexts.HandleSSOAccountRolesStream(m, msg)
 	}
 	if !msg.Event.Done && msg.Event.Err == nil {
 		return waitForSsoAccountRolesStream(msg.Events)
@@ -296,7 +296,7 @@ func (m *model) commandPaletteAvailable() bool {
 	case screenResourceList, screenResourceDetail:
 		return true
 	case screenContextTable:
-		return m.contextTable.mode == contextTableModeTable
+		return m.contexts.Table.Mode == contextTableModeTable
 	default:
 		return false
 	}
@@ -325,7 +325,7 @@ func (m *model) textEntryFocused() bool {
 	case screenResourceType:
 		return m.resourceType.prompt.Focused()
 	case screenContextTable:
-		return m.contextTable.textEntryFocused()
+		return m.contexts.TableTextEntryFocused()
 	}
 	return false
 }

@@ -93,7 +93,6 @@ type model struct {
 
 	resourceType     resourceTypeScreen
 	groupedErrs      groupedErrorsScreen
-	contextTable     contextTableScreen
 	errorModal       errorModalScreen
 	credentialPrompt credentialPromptScreen
 	encryptionPrompt credentialEncryptionScreen
@@ -163,15 +162,16 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		ReservedAliases: builtinCommandAliases(),
 	})
 	m.contexts.Init(cfg, rt.Creds)
+	m.installContextsHooks()
 	m.resourceType = newResourceTypeScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
-	m.contextTable = newContextTableScreen()
 	m.credentialPrompt = newCredentialPromptScreen()
 	m.errorModal = newErrorModalScreen()
 	m.encryptionPrompt = newCredentialEncryptionScreen()
 	m.resourceType.showCommands(&m)
 	if p, ok := rt.Dependencies.ModelProviders.(providers); ok {
 		m.providers = p
+		m.contexts.Session.Loaders = contexts.Loaders{Accounts: p.accounts, Regions: p.regions}
 	}
 	return m
 }

@@ -162,8 +162,8 @@ func TestResume_IncompleteActiveScopeOpensScopeTable(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want none for scope table", m.overlay)
 	}
-	if m.contextTable.kind != contextTableResources {
-		t.Fatalf("context table kind = %v, want scopes", m.contextTable.kind)
+	if m.contexts.Table.Kind != contextTableResources {
+		t.Fatalf("context table kind = %v, want scopes", m.contexts.Table.Kind)
 	}
 }
 

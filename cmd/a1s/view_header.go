@@ -25,7 +25,7 @@ func (m model) shellBodyTitle() string {
 	case screenResourceDetail:
 		return m.resourceDetailTitle()
 	case screenContextTable:
-		return m.contextTable.displayTitle()
+		return tableTitleWithCount(m.contexts.Table.Title(), "", m.contexts.Table.RowCount())
 	default:
 		return ""
 	}

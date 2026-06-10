@@ -59,10 +59,10 @@ func TestBuiltInCommandCredentialsOpensContextTable(t *testing.T) {
 	if m.overlay != overlayNone || m.state != screenContextTable {
 		t.Fatalf("state/overlay = %v/%v, want context table screen", m.state, m.overlay)
 	}
-	if m.contextTable.kind != contextTableCredentials {
-		t.Fatalf("context table kind = %v, want credentials", m.contextTable.kind)
+	if m.contexts.Table.Kind != contextTableCredentials {
+		t.Fatalf("context table kind = %v, want credentials", m.contexts.Table.Kind)
 	}
-	if got := m.contextTable.view(&m); !strings.Contains(got, "sdk") || !strings.Contains(got, "default SDK chain") {
+	if got := m.contexts.TableView(&m); !strings.Contains(got, "sdk") || !strings.Contains(got, "default SDK chain") {
 		t.Fatalf("credential table missing sdk context:\n%s", got)
 	}
 }
@@ -72,7 +72,7 @@ func TestContextTableCreationKeysStayTableScoped(t *testing.T) {
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
 
 	if cmd == nil {
 		t.Fatal("SDK create key should focus the alias input")
@@ -80,7 +80,7 @@ func TestContextTableCreationKeysStayTableScoped(t *testing.T) {
 	if m.state != screenContextTable || m.overlay != overlayNone {
 		t.Fatalf("state/overlay = %v/%v, want context table screen", m.state, m.overlay)
 	}
-	if m.contextTable.mode != contextTableModeSDKPrompt || !m.contextTable.forms.sdk.Focused(contextSDKAliasField) {
+	if m.contexts.Table.Mode != contextTableModeSDKPrompt || !m.contexts.Table.Forms.SDK.Focused(contextSDKAliasField) {
 		t.Fatal("context table should enter SDK credential prompt with alias focused")
 	}
 }
@@ -89,9 +89,9 @@ func TestContextTableResourcesEnterActivatesSelectedTarget(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.tbl.SetCursor(2)
+	m.contexts.Table.Tbl.SetCursor(2)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd == nil {
 		t.Fatal("selecting a target should start a resource list load")
@@ -112,9 +112,9 @@ func TestContextTableScopeAliasFitsAvailableWidth(t *testing.T) {
 	longAlias := "very-long-production-east-alias"
 	m.cfg.RegionScopes[0].Alias = longAlias
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.setSize(120, 10)
+	m.contexts.SetTableSize(120, 10)
 
-	cols := m.contextTable.columns()
+	cols := m.contexts.Table.Columns()
 	if got := cols[0].Width; got <= 28 {
 		t.Fatalf("alias column width = %d, want wider than old hard cap", got)
 	}
@@ -128,18 +128,18 @@ func TestContextTableSpaceTogglesCurrentTargetMark(t *testing.T) {
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
 
-	cmd := m.contextTable.update(&m, spaceKey())
+	cmd := m.contexts.UpdateTable(&m, spaceKey())
 
 	if cmd != nil {
 		t.Fatal("marking should not issue a command")
 	}
-	if got := m.contextTable.markCount(); got != 1 {
+	if got := m.contexts.Table.MarkCount(); got != 1 {
 		t.Fatalf("mark count = %d, want 1", got)
 	}
-	if got := m.contextTable.rows[0][0]; got != "*" {
+	if got := m.contexts.Table.Rows[0][0]; got != "*" {
 		t.Fatalf("mark cell = %q, want *", got)
 	}
-	if !m.contextTable.marks.Marked(config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) {
+	if !m.contexts.Table.Marks.Marked(config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) {
 		t.Fatalf("missing mark for east resource context")
 	}
 }
@@ -148,17 +148,17 @@ func TestContextTableCtrlSpaceMarksRangeFromNearestMarkedRow(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.tbl.SetCursor(0)
-	_ = m.contextTable.update(&m, spaceKey())
-	m.contextTable.tbl.SetCursor(2)
+	m.contexts.Table.Tbl.SetCursor(0)
+	_ = m.contexts.UpdateTable(&m, spaceKey())
+	m.contexts.Table.Tbl.SetCursor(2)
 
-	_ = m.contextTable.update(&m, ctrlSpaceKey())
+	_ = m.contexts.UpdateTable(&m, ctrlSpaceKey())
 
-	if got := m.contextTable.markCount(); got != 3 {
+	if got := m.contexts.Table.MarkCount(); got != 3 {
 		t.Fatalf("mark count = %d, want 3", got)
 	}
 	for i := 0; i < 3; i++ {
-		if got := m.contextTable.rows[i][0]; got != "*" {
+		if got := m.contexts.Table.Rows[i][0]; got != "*" {
 			t.Fatalf("row %d mark cell = %q, want *", i, got)
 		}
 	}
@@ -168,19 +168,19 @@ func TestContextTableCtrlBackslashClearsMarks(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
-	_ = m.contextTable.update(&m, spaceKey())
-	m.contextTable.tbl.SetCursor(1)
-	_ = m.contextTable.update(&m, spaceKey())
+	_ = m.contexts.UpdateTable(&m, spaceKey())
+	m.contexts.Table.Tbl.SetCursor(1)
+	_ = m.contexts.UpdateTable(&m, spaceKey())
 
-	_ = m.contextTable.update(&m, ctrlBackslashKey())
+	_ = m.contexts.UpdateTable(&m, ctrlBackslashKey())
 
-	if got := m.contextTable.markCount(); got != 0 {
+	if got := m.contexts.Table.MarkCount(); got != 0 {
 		t.Fatalf("mark count = %d, want 0", got)
 	}
-	if got := m.contextTable.rows[0][0]; got == "*" {
+	if got := m.contexts.Table.Rows[0][0]; got == "*" {
 		t.Fatalf("first cell after clearing last mark = %q, want unmarked alias cell", got)
 	}
-	if got := m.contextTable.rows[0][1]; got != "region" {
+	if got := m.contexts.Table.Rows[0][1]; got != "region" {
 		t.Fatalf("second cell after clearing last mark = %q, want region kind", got)
 	}
 }
@@ -198,9 +198,9 @@ func TestContextTableSelectingScopeUsesLastViewedResourceType(t *testing.T) {
 	m.browseRegionScopeID = ""
 	m.cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindGroup, ID: "both", ResourceType: "AWS::S3::Bucket"}
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.tbl.SetCursor(0)
+	m.contexts.Table.Tbl.SetCursor(0)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd == nil {
 		t.Fatal("selecting a scope with a remembered resource type should load resources")
@@ -271,9 +271,9 @@ func TestContextTableSelectingContextWithoutTypeOpensTypePickerForContext(t *tes
 	}
 	_ = m.resourceType.showCommands(&m)
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.tbl.SetCursor(0)
+	m.contexts.Table.Tbl.SetCursor(0)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd == nil {
 		t.Fatal("selecting a context without a type should start loading resource types")
@@ -322,9 +322,9 @@ func TestContextTableCredentialChallengeForTypeSelectionRetriesPicker(t *testing
 	})
 	_ = m.resourceType.showCommands(&m)
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.tbl.SetCursor(0)
+	m.contexts.Table.Tbl.SetCursor(0)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("credential challenge should not load resource types yet")

@@ -13,7 +13,7 @@ func TestContextTableDeleteResourceUpdatesGroups(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.tbl.SetCursor(0)
+	m.contexts.Table.Tbl.SetCursor(0)
 
 	confirmContextDelete(t, &m)
 
@@ -33,7 +33,7 @@ func TestContextTableDeleteCredentialCascadesToResourcesAndGroups(t *testing.T) 
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
-	m.contextTable.tbl.SetCursor(0)
+	m.contexts.Table.Tbl.SetCursor(0)
 
 	confirmContextDelete(t, &m)
 
@@ -71,7 +71,7 @@ func TestContextTableDeleteSSORegistrationCascadesToSSORolesAndCreds(t *testing.
 	}
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
-	m.contextTable.tbl.SetCursor(1)
+	m.contexts.Table.Tbl.SetCursor(1)
 
 	confirmContextDelete(t, &m)
 
@@ -98,14 +98,14 @@ func TestContextTableDeleteSSORegistrationCascadesToSSORolesAndCreds(t *testing.
 
 func confirmContextDelete(t *testing.T, m *model) {
 	t.Helper()
-	if cmd := m.contextTable.update(m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}); cmd != nil {
+	if cmd := m.contexts.UpdateTable(m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}); cmd != nil {
 		t.Fatal("delete prompt should open synchronously")
 	}
-	if m.contextTable.mode != contextTableModeDeletePrompt {
+	if m.contexts.Table.Mode != contextTableModeDeletePrompt {
 		t.Fatal("delete prompt did not open")
 	}
-	_ = m.contextTable.update(m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.contextTable.mode == contextTableModeDeletePrompt {
+	_ = m.contexts.UpdateTable(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.contexts.Table.Mode == contextTableModeDeletePrompt {
 		t.Fatal("delete prompt should close after confirm")
 	}
 }

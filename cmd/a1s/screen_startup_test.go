@@ -18,8 +18,8 @@ func TestFreshLaunchShowsCredentialsTable(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v, want none for credentials table", m.overlay)
 	}
-	if m.contextTable.kind != contextTableCredentials {
-		t.Fatalf("context table kind = %v, want credentials", m.contextTable.kind)
+	if m.contexts.Table.Kind != contextTableCredentials {
+		t.Fatalf("context table kind = %v, want credentials", m.contexts.Table.Kind)
 	}
 
 	m = step(m, tea.KeyPressMsg{Code: ':', Text: ":"})
@@ -47,27 +47,7 @@ func TestLaunchWithCredentialsButNoScopesShowsScopeTable(t *testing.T) {
 	if m.state != screenContextTable {
 		t.Fatalf("state = %v, want screenContextTable", m.state)
 	}
-	if m.contextTable.kind != contextTableResources {
-		t.Fatalf("context table kind = %v, want scopes", m.contextTable.kind)
-	}
-}
-
-func TestValidStartURL(t *testing.T) {
-	cases := []struct {
-		raw  string
-		want bool
-	}{
-		{"https://my-org.awsapps.com/start", true},
-		{"https://x.awsapps.com/start#frag", true},
-		{"http://my-org.awsapps.com/start", false},
-		{"ftp://host/start", false},
-		{"https://", false},
-		{"my-org.awsapps.com/start", false},
-		{"", false},
-	}
-	for _, c := range cases {
-		if got := validStartURL(c.raw); got != c.want {
-			t.Errorf("validStartURL(%q) = %v, want %v", c.raw, got, c.want)
-		}
+	if m.contexts.Table.Kind != contextTableResources {
+		t.Fatalf("context table kind = %v, want scopes", m.contexts.Table.Kind)
 	}
 }

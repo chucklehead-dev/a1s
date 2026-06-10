@@ -1,6 +1,10 @@
 package contexts
 
 import (
+	"github.com/aws/aws-sdk-go-v2/service/account"
+
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
@@ -34,6 +38,19 @@ type Session struct {
 type Component struct {
 	Session Session
 
+	Table TableScreen
+
+	// TRANSITIONAL hooks to the auth family (credential prompt, encryption,
+	// SSO registration modal), which moves in the next slice; cmd/a1s installs
+	// them at construction and the final slice deletes them.
+	OpenSSORegistrationModalHook func(h Host, id config.CredentialID) tea.Cmd
+	PersistSsoCredsHook          func(h Host, id config.CredentialID, creds config.SSOCreds)
+	RegisterAndAuthorizeHook     func(h Host) tea.Cmd
+	// OpenRegionLoadChallengeHook opens the credential challenge prompt for a
+	// failed region listing, with a retry that reopens the region picker.
+	// Reports whether the error was a challenge (and the prompt opened).
+	OpenRegionLoadChallengeHook func(h Host, err error, credentialID config.CredentialID) bool
+
 	Index  config.ScopeIndex
 	Issues []string
 	// Runtime is nil while Issues is non-empty.
@@ -52,6 +69,7 @@ type Options struct {
 
 func New(opts Options) Component {
 	return Component{
+		Table: NewTableScreen(),
 		Session: Session{
 			Keys:            opts.Keys,
 			Styles:          opts.Styles,
@@ -128,4 +146,47 @@ func (c *Component) UpdateCreds(h Host, mutate func(*config.Creds)) error {
 		return err
 	}
 	return nil
+}
+
+func (c *Component) openSSORegistrationModalSeam(h Host, id config.CredentialID) tea.Cmd {
+	if c.OpenSSORegistrationModalHook == nil {
+		return nil
+	}
+	return c.OpenSSORegistrationModalHook(h, id)
+}
+
+func (c *Component) registerAndAuthorizeSeam(h Host) tea.Cmd {
+	if c.RegisterAndAuthorizeHook == nil {
+		return nil
+	}
+	return c.RegisterAndAuthorizeHook(h)
+}
+
+func (c *Component) persistSsoCredsSeam(h Host, id config.CredentialID, creds config.SSOCreds) {
+	if c.PersistSsoCredsHook != nil {
+		c.PersistSsoCredsHook(h, id, creds)
+	}
+}
+
+// accountLister builds the account/role lister for an SSO client through the
+// Session's provider seam (tests inject fakes).
+func (c *Component) accountLister(client *SSOClient) awsclient.AccountLister {
+	if c.Session.Loaders.Accounts != nil {
+		return c.Session.Loaders.Accounts(client)
+	}
+	return client.AccountLister()
+}
+
+// regionListerFor builds the per-credential region lister through the
+// Session's provider seam.
+func (c *Component) regionListerFor(resolved CredentialResolution) awsclient.RegionLister {
+	if c.Session.Loaders.Regions != nil {
+		return c.Session.Loaders.Regions(resolved)
+	}
+	cfg := resolved.Config
+	cfg.Credentials = resolved.Provider
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
+	return awsclient.AccountRegionLister{Account: account.NewFromConfig(cfg)}
 }

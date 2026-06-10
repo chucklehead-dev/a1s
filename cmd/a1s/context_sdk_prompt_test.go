@@ -13,16 +13,16 @@ func TestContextTableSDKSubmitPersistsCredential(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
-	m.contextTable.forms.sdk.SetValue(contextSDKAliasField, "dev-sdk")
-	m.contextTable.forms.sdk.SetValue(contextSDKProfileField, "dev-profile")
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
+	m.contexts.Table.Forms.SDK.SetValue(contextSDKAliasField, "dev-sdk")
+	m.contexts.Table.Forms.SDK.SetValue(contextSDKProfileField, "dev-profile")
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("SDK credential creation should complete synchronously")
 	}
-	if m.contextTable.mode == contextTableModeSDKPrompt {
+	if m.contexts.Table.Mode == contextTableModeSDKPrompt {
 		t.Fatal("SDK prompt should close after create")
 	}
 	if !strings.Contains(m.status, "created SDK credential dev-sdk") {
@@ -52,12 +52,12 @@ func TestContextTableSDKSubmitRejectsAliasConflict(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
-	m.contextTable.forms.sdk.SetValue(contextSDKAliasField, "sdk")
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
+	m.contexts.Table.Forms.SDK.SetValue(contextSDKAliasField, "sdk")
 
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.contextTable.mode != contextTableModeSDKPrompt {
+	if m.contexts.Table.Mode != contextTableModeSDKPrompt {
 		t.Fatal("SDK prompt should stay open after alias conflict")
 	}
 	if !strings.Contains(m.status, "credential alias already exists") {

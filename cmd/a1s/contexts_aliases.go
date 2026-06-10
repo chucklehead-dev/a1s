@@ -111,3 +111,58 @@ var (
 	containsString = contexts.ContainsString
 	nonEmpty       = contexts.NonEmpty
 )
+
+type contextTableKind = contexts.TableKind
+
+const (
+	contextTableCredentials = contexts.TableCredentials
+	contextTableSSO         = contexts.TableSSO
+	contextTableResources   = contexts.TableResources
+	contextTableAliases     = contexts.TableAliases
+)
+
+type contextTableMode = contexts.TableMode
+
+const (
+	contextTableModeTable                    = contexts.TableModeTable
+	contextTableModeGroupPrompt              = contexts.TableModeGroupPrompt
+	contextTableModeSDKPrompt                = contexts.TableModeSDKPrompt
+	contextTableModeAssumeRolePrompt         = contexts.TableModeAssumeRolePrompt
+	contextTableModeSSOPrompt                = contexts.TableModeSSOPrompt
+	contextTableModeA1SSSOAccountRoles       = contexts.TableModeA1SSSOAccountRoles
+	contextTableModeA1SSOAliasPrompt         = contexts.TableModeA1SSOAliasPrompt
+	contextTableModeSSORegistrationModal     = contexts.TableModeSSORegistrationModal
+	contextTableModeRenamePrompt             = contexts.TableModeRenamePrompt
+	contextTableModeResourceCredentialSelect = contexts.TableModeResourceCredentialSelect
+	contextTableModeResourceRegionPicker     = contexts.TableModeResourceRegionPicker
+	contextTableModeDeletePrompt             = contexts.TableModeDeletePrompt
+	contextTableModeEnd                      = contexts.TableModeEnd
+)
+
+const (
+	contextGroupAliasField  = contexts.GroupAliasField
+	contextSDKAliasField    = contexts.SDKAliasField
+	contextSDKProfileField  = contexts.SDKProfileField
+	contextSSOAliasField    = contexts.SSOAliasField
+	contextSSOStartURLField = contexts.SSOStartURLField
+	contextSSORegionField   = contexts.SSORegionField
+	contextRenameAliasField = contexts.RenameAliasField
+)
+
+type contextDeletePlan = contexts.DeletePlan
+
+const (
+	contextAssumeRoleAliasField             = contexts.AssumeRoleAliasField
+	contextAssumeRoleSourceField            = contexts.AssumeRoleSourceField
+	contextAssumeRoleRoleARNField           = contexts.AssumeRoleRoleARNField
+	contextAssumeRoleSessionNameField       = contexts.AssumeRoleSessionNameField
+	contextAssumeRoleDurationSecondsField   = contexts.AssumeRoleDurationSecondsField
+	contextAssumeRoleExternalIDField        = contexts.AssumeRoleExternalIDField
+	contextAssumeRoleMFASerialField         = contexts.AssumeRoleMFASerialField
+	contextAssumeRoleSourceIdentityField    = contexts.AssumeRoleSourceIdentityField
+	contextAssumeRoleTagsField              = contexts.AssumeRoleTagsField
+	contextAssumeRoleTransitiveTagKeysField = contexts.AssumeRoleTransitiveTagKeysField
+	contextAssumeRolePolicyField            = contexts.AssumeRolePolicyField
+)
+
+var CredentialContextByID = contexts.CredentialContextByID

@@ -18,11 +18,11 @@ func TestContextTableRenameActiveScopeUpdatesHeaderAndResourceTitle(t *testing.T
 		t.Fatal("activate east target should start resource loading")
 	}
 	_ = m.openContextTable(contextTableResources)
-	m.contextTable.tbl.SetCursor(0)
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
-	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "renamed-east")
+	m.contexts.Table.Tbl.SetCursor(0)
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
+	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "renamed-east")
 
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if got := m.headerContextValue(); !strings.Contains(got, "renamed-east") {
 		t.Fatalf("header context = %q, want renamed scope alias", got)
@@ -37,15 +37,15 @@ func TestContextTableRenameCredentialAlias(t *testing.T) {
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
 
-	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
 	if cmd == nil {
 		t.Fatal("rename prompt should focus alias input")
 	}
-	if m.contextTable.mode != contextTableModeRenamePrompt || !m.contextTable.forms.rename.Focused(contextRenameAliasField) {
+	if m.contexts.Table.Mode != contextTableModeRenamePrompt || !m.contexts.Table.Forms.Rename.Focused(contextRenameAliasField) {
 		t.Fatal("context table should enter rename prompt mode")
 	}
-	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "platform-sdk")
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "platform-sdk")
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	cc, ok := m.contexts.Index.Credentials["sdk"]
 	if !ok || cc.Alias != "platform-sdk" {
@@ -68,11 +68,11 @@ func TestContextTableRenameSSORegistrationAlias(t *testing.T) {
 	}
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableCredentials)
-	m.contextTable.tbl.SetCursor(1)
+	m.contexts.Table.Tbl.SetCursor(1)
 
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
-	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "corp-login")
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
+	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "corp-login")
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	ctx, ok := m.contexts.Index.Credentials["corp-sso"]
 	if !ok || ctx.Alias != "corp-login" {
@@ -85,19 +85,19 @@ func TestContextTableRenameResourceAndGroupAliases(t *testing.T) {
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contextTableResources)
 
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
-	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "primary-east")
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
+	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "primary-east")
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	ref, ok := m.contexts.Index.ScopeByAlias("primary-east")
 	if !ok || ref != (config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) {
 		t.Fatalf("resource target alias resolve = %#v ok=%v", ref, ok)
 	}
 
-	m.contextTable.tbl.SetCursor(2)
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
-	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "primary-both")
-	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.contexts.Table.Tbl.SetCursor(2)
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
+	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "primary-both")
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	ref, ok = m.contexts.Index.ScopeByAlias("primary-both")
 	if !ok || ref != (config.ScopeRef{Kind: config.ScopeKindGroup, ID: "both"}) {
