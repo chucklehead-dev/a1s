@@ -9,20 +9,20 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
-func (s *contextTableScreen) updateGroupPrompt(m *model, msg tea.Msg) tea.Cmd {
-	if km, ok := msg.(tea.KeyPressMsg); ok {
-		switch km.String() {
-		case "enter":
-			return s.submitGroup(m)
-		case "esc":
-			s.mode = contextTableModeTable
-			s.groupIDs = nil
-			s.forms.group.Blur()
-			m.status = "group creation cancelled"
-			return nil
-		}
+func (s *contextTableScreen) groupPromptSpec() contextFormPrompt {
+	return contextFormPrompt{
+		form:         &s.forms.group,
+		title:        "Create Group Scope",
+		footer:       "enter create | esc cancel",
+		cancelStatus: "group creation cancelled",
+		onCancel:     func() { s.groupIDs = nil },
+		fields:       []contextFormPromptField{{name: contextGroupAliasField, label: "Alias"}},
+		submit:       s.submitGroup,
 	}
-	return s.forms.group.Update(msg)
+}
+
+func (s *contextTableScreen) updateGroupPrompt(m *model, msg tea.Msg) tea.Cmd {
+	return s.updateFormPrompt(m, msg, s.groupPromptSpec())
 }
 
 func (s *contextTableScreen) openGroupPrompt(m *model) tea.Cmd {

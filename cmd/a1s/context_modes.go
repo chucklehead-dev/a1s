@@ -94,7 +94,7 @@ func init() {
 		},
 		contextTableModeA1SSOAliasPrompt: {
 			update:     (*contextTableScreen).updateA1SSOAliasPrompt,
-			promptView: (*contextTableScreen).ssoAliasPromptView,
+			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.ssoAliasPromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
 				return []key.Binding{m.keys.Select, m.keys.Back}
 			},
@@ -122,7 +122,7 @@ func init() {
 		},
 		contextTableModeRenamePrompt: {
 			update:     (*contextTableScreen).updateRenamePrompt,
-			promptView: func(s *contextTableScreen, _ *model) string { return s.renamePromptView() },
+			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.renamePromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
 				return []key.Binding{m.keys.Select, m.keys.Back}
 			},

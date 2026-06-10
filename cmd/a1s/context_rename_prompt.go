@@ -39,30 +39,19 @@ func (s *contextTableScreen) openRenamePrompt(m *model) tea.Cmd {
 	return s.forms.rename.Focus(contextRenameAliasField)
 }
 
-func (s *contextTableScreen) updateRenamePrompt(m *model, msg tea.Msg) tea.Cmd {
-	if km, ok := msg.(tea.KeyPressMsg); ok {
-		switch km.String() {
-		case "enter":
-			return s.submitRename(m)
-		case "esc":
-			s.mode = contextTableModeTable
-			s.forms.rename.Blur()
-			m.status = "rename cancelled"
-			return nil
-		}
+func (s *contextTableScreen) renamePromptSpec() contextFormPrompt {
+	return contextFormPrompt{
+		form:         &s.forms.rename,
+		title:        "Rename Scope Alias",
+		footer:       "enter save | esc cancel",
+		cancelStatus: "rename cancelled",
+		fields:       []contextFormPromptField{{name: contextRenameAliasField, label: "Alias"}},
+		submit:       s.submitRename,
 	}
-	return s.forms.rename.Update(msg)
 }
 
-func (s *contextTableScreen) renamePromptView() string {
-	return strings.Join([]string{
-		accentStyle.Render("Rename Scope Alias"),
-		"",
-		dimStyle.Render("Alias"),
-		s.forms.rename.InputView(contextRenameAliasField),
-		"",
-		dimStyle.Render("enter save | esc cancel"),
-	}, "\n")
+func (s *contextTableScreen) updateRenamePrompt(m *model, msg tea.Msg) tea.Cmd {
+	return s.updateFormPrompt(m, msg, s.renamePromptSpec())
 }
 
 func (s *contextTableScreen) submitRename(m *model) tea.Cmd {

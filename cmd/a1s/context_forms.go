@@ -47,8 +47,15 @@ type contextFormPrompt struct {
 	title        string
 	footer       string
 	cancelStatus string
-	fields       []contextFormPromptField
-	submit       func(*model) tea.Cmd
+	// cancelMode is the mode esc returns to; the zero value is
+	// contextTableModeTable, which every top-level prompt wants. Nested prompts
+	// (the SSO role alias rename) return to their parent mode instead.
+	cancelMode contextTableMode
+	// onCancel runs prompt-specific cleanup on esc (clearing staged state),
+	// after the form blurs and before the cancel status is set.
+	onCancel func()
+	fields   []contextFormPromptField
+	submit   func(*model) tea.Cmd
 }
 
 type contextFormPromptField struct {
@@ -157,8 +164,11 @@ func (s *contextTableScreen) updateFormPrompt(m *model, msg tea.Msg, prompt cont
 		case "enter":
 			return prompt.submit(m)
 		case "esc":
-			s.mode = contextTableModeTable
+			s.mode = prompt.cancelMode
 			prompt.form.Blur()
+			if prompt.onCancel != nil {
+				prompt.onCancel()
+			}
 			m.status = prompt.cancelStatus
 			return nil
 		}
@@ -204,17 +214,6 @@ func (s *contextTableScreen) ssoAccountRolesPromptView(*model) string {
 	}
 	lines = append(lines, "", s.ssoRoleFlow.tbl.View())
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
-}
-
-func (s *contextTableScreen) ssoAliasPromptView(*model) string {
-	return strings.Join([]string{
-		accentStyle.Render("Rename SSO Role Alias"),
-		"",
-		dimStyle.Render("Alias"),
-		s.forms.rename.InputView(contextRenameAliasField),
-		"",
-		dimStyle.Render("enter save | esc cancel"),
-	}, "\n")
 }
 
 func formPromptView(prompt contextFormPrompt) string {

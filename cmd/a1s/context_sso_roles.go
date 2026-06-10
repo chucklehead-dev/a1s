@@ -311,24 +311,23 @@ func (f *contextSSORoleFlow) openAliasPrompt(s *contextTableScreen, m *model) te
 	return s.forms.rename.Focus(contextRenameAliasField)
 }
 
-func (s *contextTableScreen) updateA1SSOAliasPrompt(m *model, msg tea.Msg) tea.Cmd {
-	return s.ssoRoleFlow.updateAliasPrompt(s, m, msg)
+func (s *contextTableScreen) ssoAliasPromptSpec() contextFormPrompt {
+	return contextFormPrompt{
+		form:         &s.forms.rename,
+		title:        "Rename SSO Role Alias",
+		footer:       "enter save | esc cancel",
+		cancelStatus: "SSO role alias rename cancelled",
+		// The alias prompt nests inside the account/role picker; esc returns
+		// there, not to the table.
+		cancelMode: contextTableModeA1SSSOAccountRoles,
+		onCancel:   func() { s.ssoRoleFlow.renameIndex = -1 },
+		fields:     []contextFormPromptField{{name: contextRenameAliasField, label: "Alias"}},
+		submit:     func(m *model) tea.Cmd { return s.ssoRoleFlow.submitAliasRename(s, m) },
+	}
 }
 
-func (f *contextSSORoleFlow) updateAliasPrompt(s *contextTableScreen, m *model, msg tea.Msg) tea.Cmd {
-	if km, ok := msg.(tea.KeyPressMsg); ok {
-		switch km.String() {
-		case "enter":
-			return f.submitAliasRename(s, m)
-		case "esc":
-			s.mode = contextTableModeA1SSSOAccountRoles
-			f.renameIndex = -1
-			s.forms.rename.Blur()
-			m.status = "SSO role alias rename cancelled"
-			return nil
-		}
-	}
-	return s.forms.rename.Update(msg)
+func (s *contextTableScreen) updateA1SSOAliasPrompt(m *model, msg tea.Msg) tea.Cmd {
+	return s.updateFormPrompt(m, msg, s.ssoAliasPromptSpec())
 }
 
 func (f *contextSSORoleFlow) submitAliasRename(s *contextTableScreen, m *model) tea.Cmd {
