@@ -34,7 +34,6 @@ type helpLayoutController interface {
 var (
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
-	_ screenController = (*deleteErrorScreen)(nil)
 	_ screenController = (*contextTableScreen)(nil)
 	_ screenController = (*saveExportScreen)(nil)
 	_ screenController = (*prefetchWarningScreen)(nil)
@@ -177,7 +176,7 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// filterActive nil: read-only table overlay with no text entry.
 	},
 	overlayDeleteError: {
-		get:   func(m *model) screenController { return &m.deleteError },
+		get:   func(m *model) screenController { return deleteErrorAdapter{m} },
 		label: "delete error",
 		// filterActive nil: fixed-choice prompt with no text entry.
 	},

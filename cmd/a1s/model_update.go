@@ -69,10 +69,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.mutate.HandleMutationDone(&m, msg)
 
 	case deleteBatchStartedMsg:
-		return m, m.handleDeleteBatchStarted(msg)
+		return m, m.mutate.HandleDeleteBatchStarted(&m, msg)
 
 	case deleteBatchDoneMsg:
-		return m, m.handleDeleteBatchDone(msg)
+		return m, m.mutate.HandleDeleteBatchDone(&m, msg)
 
 	case resumeSessionMsg:
 		return m, m.handleResumeSession()

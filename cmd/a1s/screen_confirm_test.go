@@ -77,8 +77,8 @@ func TestDeleteConfirmIssuesDelete(t *testing.T) {
 
 func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	m := browsingWithRows(t)
-	m.cfg.Delete.ParallelChunkSize = 2
-	m.cfg.Delete.IgnoreFurtherErrorsDefault = true
+	m.mutate.Session.Delete.ParallelChunkSize = 2
+	m.mutate.Session.Delete.IgnoreFurtherErrorsDefault = true
 	m = drive(m, spaceKey())
 	m.browse.List.Tbl.SetCursor(2)
 	m = drive(m, spaceKey())
@@ -115,7 +115,7 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 
 func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 	m := browsingWithRows(t)
-	m.cfg.Delete.ParallelChunkSize = 2
+	m.mutate.Session.Delete.ParallelChunkSize = 2
 	m = drive(m, spaceKey())
 	m.browse.List.Tbl.SetCursor(1)
 	m = drive(m, spaceKey())

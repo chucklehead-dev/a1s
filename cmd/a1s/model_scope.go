@@ -60,11 +60,11 @@ func (m *model) openGroupedErrors() tea.Cmd {
 // open detail resource when on the detail screen, else the selected list row. It
 // is a no-op (overlay stays closed) when there is no target.
 func (m *model) openDeleteOverlay() tea.Cmd {
-	targets := m.selectedDeleteTargets()
+	targets := m.mutate.SelectedDeleteTargets(m)
 	if len(targets) == 0 {
 		return nil
 	}
-	return m.beginDeleteConfirmation(targets)
+	return m.mutate.BeginDeleteConfirmation(m, targets)
 }
 
 // activeResourceID resolves the identifier a list-or-detail action should

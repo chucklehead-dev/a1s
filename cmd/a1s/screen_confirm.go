@@ -28,7 +28,7 @@ func (a confirmAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 			// Every delete confirm — single-row or marked — is armed by
 			// beginDeleteConfirmation, so the batch state is always populated
 			// here (submitDeleteBatch no-ops defensively if it is not).
-			return m.submitDeleteBatch()
+			return m.mutate.SubmitDeleteBatch(m)
 		case mutate.ConfirmUpdate:
 			return m.mutate.SubmitUpdate(m)
 		default:
@@ -51,7 +51,7 @@ func (a confirmAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 			m.mutate.CancelEdit(m, "edit cancelled")
 			return nil
 		case mutate.ConfirmDelete:
-			m.cancelDeleteConfirmation()
+			m.mutate.CancelDeleteConfirmation(m)
 			return nil
 		}
 		return m.goBack()
@@ -79,4 +79,20 @@ func (a createTargetAdapter) view(m *model) string { return m.mutate.CreateTarge
 func (a createTargetAdapter) setSize(w, h int)     { a.m.mutate.CreateTarget.SetSize(w, h) }
 func (a createTargetAdapter) helpBindings(m *model) []key.Binding {
 	return m.mutate.CreateTarget.HelpBindings(m)
+}
+
+// deleteErrorAdapter binds mutate.DeleteErrorScreen onto screenController.
+type deleteErrorAdapter struct{ m *model }
+
+var _ screenController = deleteErrorAdapter{}
+
+func (a deleteErrorAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	return m.mutate.UpdateDeleteError(m, msg)
+}
+func (a deleteErrorAdapter) view(m *model) string {
+	return m.mutate.DeleteError.View(m, m.mutate.DeleteBatch)
+}
+func (a deleteErrorAdapter) setSize(w, h int) { a.m.mutate.DeleteError.SetSize(w, h) }
+func (a deleteErrorAdapter) helpBindings(m *model) []key.Binding {
+	return m.mutate.DeleteError.HelpBindings(m)
 }
