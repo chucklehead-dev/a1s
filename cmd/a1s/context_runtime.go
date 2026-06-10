@@ -168,11 +168,11 @@ func (r *resourceContextRuntime) cfnClient() *cloudformation.Client {
 }
 
 func (r *resourceContextRuntime) detailGetter() fetch.DetailGetter {
-	return ccDetailGetter{cc: r.ccClient()}
+	return ccDetailGetter{CC: r.ccClient()}
 }
 
 func (r *resourceContextRuntime) priorityDetailGetter() fetch.DetailGetter {
-	return ccDetailGetter{cc: r.ccPrioClient()}
+	return ccDetailGetter{CC: r.ccPrioClient()}
 }
 
 func (r *resourceContextRuntime) typeLister() typeLister {

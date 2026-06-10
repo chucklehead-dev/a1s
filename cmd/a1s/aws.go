@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
-	"reflect"
-	"strings"
+	"github.com/chucklehead-dev/a1s/internal/awsclient"
 	"sync"
 	"time"
 
@@ -279,33 +277,16 @@ type awsSession struct {
 // creds provider identity changes whenever setRole installs a fresh
 // CredentialsProvider, so comparing the interface value detects a role switch;
 // region is compared directly.
-type clientKey struct {
-	creds  credentialProviderKey
-	region string
-}
-
-type credentialProviderKey struct {
-	typ  reflect.Type
-	ptr  uintptr
-	repr string
-}
+// The memoization key and endpoint-override helpers live in
+// internal/awsclient; these aliases keep the package-local names.
+type clientKey = awsclient.ClientKey
 
 func newClientKey(creds aws.CredentialsProvider, region string) clientKey {
-	return clientKey{creds: newCredentialProviderKey(creds), region: region}
+	return awsclient.NewClientKey(creds, region)
 }
 
-func newCredentialProviderKey(creds aws.CredentialsProvider) credentialProviderKey {
-	if creds == nil {
-		return credentialProviderKey{}
-	}
-	v := reflect.ValueOf(creds)
-	t := v.Type()
-	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
-		return credentialProviderKey{typ: t, ptr: v.Pointer()}
-	default:
-		return credentialProviderKey{typ: t, repr: fmt.Sprintf("%#v", creds)}
-	}
+func newCredentialProviderKey(creds aws.CredentialsProvider) awsclient.CredentialProviderKey {
+	return awsclient.NewCredentialProviderKey(creds)
 }
 
 // setRole swaps the active account/role and rebuilds the role-credentials
@@ -388,25 +369,17 @@ func (s *awsSession) cfnClient() *cloudformation.Client {
 }
 
 func applyBaseEndpoint(dst **string, service string) {
-	if strings.EqualFold(os.Getenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"), "true") {
-		return
-	}
-	for _, key := range []string{"AWS_ENDPOINT_URL_" + service, "AWS_ENDPOINT_URL"} {
-		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-			*dst = aws.String(value)
-			return
-		}
-	}
+	awsclient.ApplyBaseEndpoint(dst, service)
 }
 
 // detailGetter builds the production (background-lane) detail fetcher backed by
 // the shared CloudControl client (region + role scoped).
 func (s *awsSession) detailGetter() fetch.DetailGetter {
-	return ccDetailGetter{cc: s.ccClient()}
+	return ccDetailGetter{CC: s.ccClient()}
 }
 
 // priorityDetailGetter builds the foreground-lane detail fetcher backed by the
 // dedicated CloudControl client (see ccPrioClient).
 func (s *awsSession) priorityDetailGetter() fetch.DetailGetter {
-	return ccDetailGetter{cc: s.ccPrioClient()}
+	return ccDetailGetter{CC: s.ccPrioClient()}
 }
