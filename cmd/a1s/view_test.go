@@ -346,7 +346,7 @@ var viewCases = []viewCase{
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.overlay = overlayConfirm
-		m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
+		m.mutate.Confirm.OpenCreate(m.aws.typeName, "BucketName: my-bucket\n")
 		m.propagateSize()
 		return m
 	}},

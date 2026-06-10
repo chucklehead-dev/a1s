@@ -18,8 +18,7 @@ import "time"
 // auth has its own poll deadline and is intentionally excluded.
 const awsCallTimeout = 30 * time.Second
 
-// mutationWaitTimeout bounds the ResourceRequestSuccessWaiter poll. Unlike
+// mutate.WaitTimeout bounds the ResourceRequestSuccessWaiter poll. Unlike
 // awsCallTimeout (a single round-trip), a create/delete provisions server-side
 // and can take minutes, so the completion waiter gets its own, generous deadline.
-// The user can navigate away meanwhile; the late mutationDoneMsg is gen-dropped.
-const mutationWaitTimeout = 5 * time.Minute
+// The user can navigate away meanwhile; the late mutate.MutationDoneMsg is gen-dropped.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
@@ -187,7 +188,7 @@ func (r *resourceContextRuntime) schemaDescriber() schemaDescriber {
 }
 
 func (r *resourceContextRuntime) mutator() resourceMutator {
-	return awsclient.CCResourceMutator{CC: r.ccClient(), NewIdempotencyToken: newIdempotencyToken}
+	return awsclient.CCResourceMutator{CC: r.ccClient(), NewIdempotencyToken: mutate.NewIdempotencyToken}
 }
 
 func (r *resourceContextRuntime) mutationWaiter() mutationWaiter {

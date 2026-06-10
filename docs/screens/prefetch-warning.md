@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_prefetch_warning.go`
 
-`prefetchWarningScreen` confirms large prefetch-all requests before loading
+`mutate.PrefetchWarningScreen` (internal/app/mutate) confirms large prefetch-all requests before loading
 missing detail for all visible resources.
 
 ## Ownership

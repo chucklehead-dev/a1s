@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -50,29 +51,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case browse.FilterDebouncedMsg:
 		return m, m.handleResourceFilterDebounced(msg)
 
-	case createSchemaLoadedMsg:
-		return m, m.handleCreateSchemaLoaded(msg)
+	case mutate.CreateSchemaLoadedMsg:
+		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
 
-	case editReadyMsg:
-		return m, m.handleEditReady(msg)
+	case mutate.EditReadyMsg:
+		return m, m.mutate.HandleEditReady(&m, msg)
 
-	case editorClosedMsg:
-		return m, m.handleEditorClosedMsg(msg)
+	case mutate.EditorClosedMsg:
+		return m, m.mutate.HandleEditorClosed(&m, msg)
 
-	case mutationStartedMsg:
-		return m, m.handleMutationStarted(msg)
+	case mutate.MutationStartedMsg:
+		return m, m.mutate.HandleMutationStarted(&m, msg)
 
-	case mutationStartErrMsg:
-		return m, m.handleMutationStartErr(msg)
+	case mutate.MutationStartErrMsg:
+		return m, m.mutate.HandleMutationStartErr(&m, msg)
 
-	case mutationDoneMsg:
-		return m, m.handleMutationDone(msg)
+	case mutate.MutationDoneMsg:
+		return m, m.mutate.HandleMutationDone(&m, msg)
 
-	case deleteBatchStartedMsg:
-		return m, m.handleDeleteBatchStarted(msg)
+	case mutate.DeleteBatchStartedMsg:
+		return m, m.mutate.HandleDeleteBatchStarted(&m, msg)
 
-	case deleteBatchDoneMsg:
-		return m, m.handleDeleteBatchDone(msg)
+	case mutate.DeleteBatchDoneMsg:
+		return m, m.mutate.HandleDeleteBatchDone(&m, msg)
 
 	case resumeSessionMsg:
 		return m, m.handleResumeSession()
@@ -188,47 +189,9 @@ func (m *model) handleResourceDetailReady(msg browse.DetailReadyMsg) tea.Cmd {
 		m.browse.Detail.ShowErrorRef(ref, msg.Err)
 		m.showErrorModal("Could not load resource detail", msg.Err, m.resourceErrorFields("GetResource", msg.Stamp.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
 	}
-	m.handleExportDetailReady(msg, ref)
-	m.spinnerActive = m.saveExport.job.active || !m.fetch.Idle()
+	m.mutate.HandleExportDetailReady(m, msg, ref)
+	m.spinnerActive = m.mutate.ExportJobActive() || !m.fetch.Idle()
 	return wait
-}
-
-func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
-	// The type description is a pure function of (scope, type); guard on both
-	// (no gen). Cache it, then launch create if this load was awaited by create.
-	if m.aws == nil || msg.typeName != m.aws.typeName {
-		return nil
-	}
-	if m.createSess.active {
-		if msg.scopeKey != m.createSess.scopeKey {
-			return nil
-		}
-	} else if msg.scopeKey != m.browseScopeKey() {
-		return nil
-	}
-	parsed, _ := props.ParseSchemaForCreate(msg.schema)
-	if msg.schema != "" || msg.provisioning != "" {
-		scope := browseScopeFromCacheKey(msg.scopeKey).WithFallback(m.browseScope())
-		m.createSchemaCache[schemaKeyForScope(scope, msg.typeName)] = createSchemaEntry{raw: msg.schema, parsed: parsed, provisioning: msg.provisioning}
-	}
-	if m.createSess.active && m.createSess.pending && m.createSess.typeName == msg.typeName {
-		if m.blockNonProvisionable(msg.provisioning, msg.typeName) {
-			return nil
-		}
-		m.createSess.schema = msg.schema
-		m.createSess.parsed = parsed
-		return m.startCreateEditor()
-	}
-	return nil
-}
-
-func (m *model) handleEditorClosedMsg(msg editorClosedMsg) tea.Cmd {
-	// Route the close to the flow that owns the temp path; unmatched paths are
-	// stale and ignored by the create handler.
-	if m.editSess.active && msg.path == m.editSess.path {
-		return m.handleEditEditorClosed(msg)
-	}
-	return m.handleEditorClosed(msg)
 }
 
 func (m *model) handleResumeSession() tea.Cmd {
@@ -300,19 +263,19 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		case key.Matches(msg, m.browse.Session.Keys.Create):
 			// Create is list-only: it seeds a new resource of the current type.
 			if m.state == screenResourceList {
-				return m.openCreate(), true
+				return m.mutate.OpenCreate(m), true
 			}
 		case key.Matches(msg, m.browse.Session.Keys.Edit):
 			// Edit works from the list (selected row) AND the detail view (the open
 			// resource), like Delete. A no-op with no target (openEdit returns nil).
-			return m.openEdit(), true
+			return m.mutate.OpenEdit(m), true
 		case key.Matches(msg, m.browse.Session.Keys.Delete):
 			// Delete works from the list (selected row) AND the detail view (the open
 			// resource). A no-op with no target (openDeleteOverlay returns nil).
 			return m.openDeleteOverlay(), true
 		case key.Matches(msg, m.browse.Session.Keys.Save):
 			if m.state == screenResourceList {
-				return m.openSaveExport(), true
+				return m.mutate.OpenSaveExport(m), true
 			}
 		}
 	}

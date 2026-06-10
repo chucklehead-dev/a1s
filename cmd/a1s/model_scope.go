@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 	"slices"
 	"time"
@@ -60,11 +61,11 @@ func (m *model) openGroupedErrors() tea.Cmd {
 // open detail resource when on the detail screen, else the selected list row. It
 // is a no-op (overlay stays closed) when there is no target.
 func (m *model) openDeleteOverlay() tea.Cmd {
-	targets := m.selectedDeleteTargets()
+	targets := m.mutate.SelectedDeleteTargets(m)
 	if len(targets) == 0 {
 		return nil
 	}
-	return m.beginDeleteConfirmation(targets)
+	return m.mutate.BeginDeleteConfirmation(m, targets)
 }
 
 // activeResourceID resolves the identifier a list-or-detail action should
@@ -88,10 +89,10 @@ func (m *model) prewarmTypeInfoCmd() tea.Cmd {
 	if m.aws == nil {
 		return nil
 	}
-	if _, ok := m.createSchemaCache[m.schemaKey(m.aws.typeName)]; ok {
+	if _, ok := m.mutate.Session.SchemaCache[m.schemaKey(m.aws.typeName)]; ok {
 		return nil
 	}
-	return loadCreateSchemaCmd(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey())
+	return mutate.LoadCreateSchemaCmd(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey())
 }
 
 // reloadResourceList re-pages the current (scope, type) from page 1, used by the
@@ -99,7 +100,7 @@ func (m *model) prewarmTypeInfoCmd() tea.Cmd {
 func (m *model) reloadResourceList() tea.Cmd {
 	// Abandon an in-flight CREATE's editor session, but deliberately not an
 	// in-flight edit session; scope/type changes clear both in startResourceList.
-	m.clearCreateSession()
+	m.mutate.ClearCreateSession()
 	delete(m.browse.Session.ListCache, m.listKey(m.aws.typeName))
 	m.gen++
 	m.resetFetch()
@@ -216,8 +217,8 @@ func (m *model) resetFetch() {
 
 // startResourceList resets and enters the resource table for the current scope.
 func (m *model) startResourceList() tea.Cmd {
-	m.clearCreateSession()
-	m.clearEditSession()
+	m.mutate.ClearCreateSession()
+	m.mutate.ClearEditSession()
 	m.overlay = overlayNone
 	m.state = screenResourceList
 	m.status = ""
@@ -360,4 +361,14 @@ func (m *model) goBack() tea.Cmd {
 // deviceDeadline computes when a device authorization expires.
 func deviceDeadline(expiresIn int32) time.Time {
 	return time.Now().Add(time.Duration(expiresIn) * time.Second)
+}
+
+// beginPrefetchAll is the prefetch-all key entry: close any open overlay
+// (conditionally — an overlay-free press must not touch the spinner), then
+// hand to the mutate cluster.
+func (m *model) beginPrefetchAll() tea.Cmd {
+	if m.overlay != overlayNone {
+		m.closeOverlay()
+	}
+	return m.mutate.BeginPrefetchAll(m)
 }

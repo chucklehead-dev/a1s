@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_delete_error.go`
 
-`deleteErrorScreen` handles the first failure in a marked or single-row delete
+`mutate.DeleteErrorScreen` (internal/app/mutate) handles the first failure in a marked or single-row delete
 batch. It lets the user abort, retry, continue, or ignore further errors in the
 current batch.
 

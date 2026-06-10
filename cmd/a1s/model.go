@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
@@ -14,7 +15,6 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/fetch"
-	"github.com/chucklehead-dev/a1s/internal/props"
 	appruntime "github.com/chucklehead-dev/a1s/internal/runtime"
 	"github.com/chucklehead-dev/a1s/internal/scopecache"
 	"github.com/chucklehead-dev/a1s/internal/typecache"
@@ -75,16 +75,14 @@ type model struct {
 	activeGroupScopeID  config.GroupScopeID
 	activeGroupMembers  []*resourceContextRuntime
 	groupBrowse         groupBrowse
-	deleteBatch         deleteBatchState
-	deleteBatchSeq      int
 	store               *config.Store
 	cfg                 config.Config
 	creds               config.Creds
 	typeCache           map[string][]list.Item
-	createSchemaCache   map[string]createSchemaEntry // scopeKey/typeName -> raw+parsed schema for create/edit
-	browse              browse.Component             // the browse cluster (internal/app/browse): session caches + deps
-	typeStore           *typecache.Cache             // persistent (user cache dir) type-description cache; nil = disabled (tests)
-	scopeStore          *scopecache.Cache            // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
+	browse              browse.Component  // the browse cluster (internal/app/browse): session caches + deps
+	mutate              mutate.Component  // the mutate cluster (internal/app/mutate): write-flow state + deps
+	typeStore           *typecache.Cache  // persistent (user cache dir) type-description cache; nil = disabled (tests)
+	scopeStore          *scopecache.Cache // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
 	gen                 int       // current browse generation, for stale-result rejection
 	providers           providers // test seam for AWS loader construction; zero value = production wiring
@@ -97,21 +95,10 @@ type model struct {
 
 	resourceType     resourceTypeScreen
 	groupedErrs      groupedErrorsScreen
-	deleteError      deleteErrorScreen
-	createTarget     createTargetScreen
 	contextTable     contextTableScreen
-	saveExport       saveExportScreen
-	prefetchWarn     prefetchWarningScreen
-	confirm          confirmScreen
 	errorModal       errorModalScreen
 	credentialPrompt credentialPromptScreen
 	encryptionPrompt credentialEncryptionScreen
-
-	// createSess / editSess are the in-flight create's / edit's transient state
-	// (temp file, parsed schema, validated desired-state), spanning the $EDITOR
-	// round-trips. Their zero values mean "no create/edit in progress".
-	createSess createSession
-	editSess   editSession
 }
 
 type listingError struct {
@@ -122,73 +109,6 @@ type listingError struct {
 	Region        string
 	OccurredAt    time.Time
 	Err           error
-}
-
-// createSchemaEntry caches a resource type's description: the raw schema JSON (for
-// full validation), its parsed top-level subset (for the skeleton + CFN checks),
-// and the provisioning type (NON_PROVISIONABLE gate / IMMUTABLE edit warning).
-// Keyed by schemaKey (scopeKey/typeName); backed by the persistent typeStore.
-type createSchemaEntry struct {
-	raw          string
-	parsed       props.CreateSchema
-	provisioning string
-}
-
-// createSession holds the transient state of one create-in-$EDITOR flow. It
-// persists across editor reopens (validation/submit errors annotate the file and
-// relaunch) until the create is submitted or cancelled.
-type createSession struct {
-	active      bool // a create flow is in progress
-	pending     bool // waiting on the schema load before the first editor launch
-	typeName    string
-	targetScope browseScope
-	scopeKey    string
-	path        string // temp file being edited (removed on every terminal path)
-	schema      string // raw CFN schema (may be empty)
-	parsed      props.CreateSchema
-	desired     string // validated JSON DesiredState, set before the submit confirm
-	lastHash    string // hash of the user body after the last errored reopen
-}
-
-func (s createSession) browseScope(fallback browseScope) browseScope {
-	scope := s.targetScope
-	if scope.Empty() && s.scopeKey != "" {
-		scope = browseScopeFromCacheKey(s.scopeKey)
-	}
-	return scope.WithFallback(fallback)
-}
-
-// editSession holds the transient state of one edit-in-$EDITOR (update) flow,
-// parallel to createSession. It additionally carries the resource identifier, the
-// fetched current-state JSON (the patch baseline + diff "before"), the provisioning
-// type (for the IMMUTABLE warning), and the computed RFC-6902 patch. It persists
-// across editor reopens until the update is submitted or cancelled.
-type editSession struct {
-	active       bool // an edit flow is in progress
-	pending      bool // waiting on the current-state + schema load before the first editor launch
-	typeName     string
-	ref          resourceRef
-	scopeKey     string
-	identifier   string
-	path         string // temp file being edited (removed on every terminal path)
-	schema       string // raw CFN schema (may be empty)
-	parsed       props.CreateSchema
-	provisioning string // CFN ProvisioningType (IMMUTABLE → delete+recreate warning)
-	current      string // current-state JSON: patch baseline + diff "before"
-	desired      string // validated desired-state JSON, set before the submit confirm
-	patch        string // computed RFC-6902 patch, set before the submit confirm
-	lastHash     string // hash of the user body after the last (re)presented content
-}
-
-func (s editSession) resourceRef(fallback browseScope) resourceRef {
-	ref := s.ref
-	if ref.Identifier == "" {
-		ref.Identifier = s.identifier
-	}
-	if ref.Scope.Empty() && s.scopeKey != "" {
-		ref.Scope = browseScopeFromCacheKey(s.scopeKey)
-	}
-	return ref.WithScopeFallback(fallback)
 }
 
 func newModel(st *config.Store, cfg config.Config, creds config.Creds) model {
@@ -207,18 +127,17 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	}
 
 	m := model{
-		state:             screenResourceType,
-		store:             rt.Store,
-		cfg:               cfg,
-		creds:             rt.Creds,
-		typeCache:         make(map[string][]list.Item),
-		createSchemaCache: make(map[string]createSchemaEntry),
-		typeStore:         rt.TypeStore,
-		scopeStore:        rt.ScopeStore,
-		fetch:             rt.Fetcher,
-		help:              help.New(),
-		spinner:           sp,
-		styles:            theme.FromPalette(active),
+		state:      screenResourceType,
+		store:      rt.Store,
+		cfg:        cfg,
+		creds:      rt.Creds,
+		typeCache:  make(map[string][]list.Item),
+		typeStore:  rt.TypeStore,
+		scopeStore: rt.ScopeStore,
+		fetch:      rt.Fetcher,
+		help:       help.New(),
+		spinner:    sp,
+		styles:     theme.FromPalette(active),
 	}
 	m.help.Styles.ShortKey = hotkeyLabelStyle
 	m.help.Styles.FullKey = hotkeyLabelStyle
@@ -228,6 +147,11 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		m.fetch = fetch.New(rt.FetchConfig)
 		m.fetch.SetOnPanic(logFetchPanic)
 	}
+	m.mutate = mutate.New(mutate.Options{
+		Types:        rt.TypeStore,
+		Delete:       cfg.DeleteConfig(),
+		BulkWarnings: cfg.BulkWarningConfig(),
+	})
 	m.browse = browse.New(browse.Options{
 		Fetch:    m.fetch,
 		FetchCfg: rt.FetchConfig,
@@ -241,11 +165,7 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	}
 	m.resourceType = newResourceTypeScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
-	m.deleteError = newDeleteErrorScreen()
-	m.createTarget = newCreateTargetScreen()
 	m.contextTable = newContextTableScreen()
-	m.saveExport = newSaveExportScreen()
-	m.prefetchWarn = newPrefetchWarningScreen()
 	m.credentialPrompt = newCredentialPromptScreen()
 	m.errorModal = newErrorModalScreen()
 	m.encryptionPrompt = newCredentialEncryptionScreen()

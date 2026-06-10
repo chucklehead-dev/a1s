@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_save_export.go`
 
-`saveExportScreen` collects a JSONL export path and export mode in a modal
+`mutate.SaveExportScreen` (internal/app/mutate) collects a JSONL export path and export mode in a modal
 layered over the current resource list. It is the first overlay migrated to
 `internal/tui/form`.
 

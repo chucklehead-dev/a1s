@@ -34,12 +34,7 @@ type helpLayoutController interface {
 var (
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
-	_ screenController = (*deleteErrorScreen)(nil)
-	_ screenController = (*createTargetScreen)(nil)
 	_ screenController = (*contextTableScreen)(nil)
-	_ screenController = (*saveExportScreen)(nil)
-	_ screenController = (*prefetchWarningScreen)(nil)
-	_ screenController = (*confirmScreen)(nil)
 	_ screenController = (*errorModalScreen)(nil)
 	_ screenController = (*credentialPromptScreen)(nil)
 	_ screenController = (*credentialEncryptionScreen)(nil)
@@ -179,14 +174,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// filterActive nil: read-only table overlay with no text entry.
 	},
 	overlayDeleteError: {
-		get:   func(m *model) screenController { return &m.deleteError },
+		get:   func(m *model) screenController { return deleteErrorAdapter{m} },
 		label: "delete error",
 		// filterActive nil: fixed-choice prompt with no text entry.
 	},
 	overlayCreateTarget: {
-		get:          func(m *model) screenController { return &m.createTarget },
+		get:          func(m *model) screenController { return createTargetAdapter{m} },
 		label:        "create target",
-		filterActive: func(m *model) bool { return m.createTarget.list.SettingFilter() },
+		filterActive: func(m *model) bool { return m.mutate.CreateTarget.SettingFilter() },
 	},
 	overlayContextTable: {
 		get:          func(m *model) screenController { return &m.contextTable },
@@ -194,18 +189,18 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.contextTable.textEntryFocused() },
 	},
 	overlaySaveExport: {
-		get:          func(m *model) screenController { return &m.saveExport },
+		get:          func(m *model) screenController { return saveExportAdapter{m} },
 		label:        "save/export",
-		filterActive: func(m *model) bool { return m.saveExport.form.Focused(saveExportPathField) },
+		filterActive: func(m *model) bool { return m.mutate.SaveExport.TextEntryFocused() },
 		render:       overlayRenderCenteredModal,
 	},
 	overlayPrefetchWarning: {
-		get:   func(m *model) screenController { return &m.prefetchWarn },
+		get:   func(m *model) screenController { return prefetchWarningAdapter{m} },
 		label: "prefetch warning",
 		// filterActive nil: fixed-choice prompt with no text entry.
 	},
 	overlayConfirm: {
-		get:   func(m *model) screenController { return &m.confirm },
+		get:   func(m *model) screenController { return confirmAdapter{m} },
 		label: "confirm",
 		// filterActive nil: a y/n modal with no text entry.
 	},

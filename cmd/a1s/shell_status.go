@@ -3,11 +3,11 @@ package main
 import (
 	"fmt"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
-	"charm.land/lipgloss/v2"
 )
 
 func (m model) shellBreadcrumbs() string {
@@ -75,10 +75,10 @@ func (m model) loadingStatusText() string {
 		}
 		return fmt.Sprintf("fetching details: %d active", total)
 	}
-	if len(m.deleteBatch.InFlight) > 0 {
-		return fmt.Sprintf("deleting %d resource(s)", len(m.deleteBatch.InFlight))
+	if len(m.mutate.DeleteBatch.InFlight) > 0 {
+		return fmt.Sprintf("deleting %d resource(s)", len(m.mutate.DeleteBatch.InFlight))
 	}
-	if m.saveExport.job.active {
+	if m.mutate.ExportJobActive() {
 		return "exporting"
 	}
 	return ""
@@ -201,12 +201,7 @@ func (m model) activeController() screenController {
 }
 
 // ansiTruncate cuts a (possibly styled) line to width cells, best-effort.
-func ansiTruncate(s string, width int) string {
-	if lipgloss.Width(s) <= width {
-		return s
-	}
-	return lipgloss.NewStyle().MaxWidth(width).Render(s)
-}
+func ansiTruncate(s string, width int) string { return theme.Truncate(s, width) }
 
 func clearLinesToEnd(s string) string {
 	lines := strings.Split(s, "\n")
