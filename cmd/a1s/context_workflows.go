@@ -73,46 +73,6 @@ func (s *contextTableScreen) submitGroup(m *model) tea.Cmd {
 	return nil
 }
 
-func (s *contextTableScreen) submitRename(m *model) tea.Cmd {
-	alias := strings.TrimSpace(s.forms.rename.Value(contextRenameAliasField))
-	if alias == "" {
-		m.status = "⚠ alias is required"
-		return nil
-	}
-	switch {
-	case s.renameCredID != "":
-		if conflict := credentialAliasConflict(m.cfg, alias, s.renameCredID); conflict != "" {
-			m.status = "⚠ credential alias already exists: " + conflict
-			return nil
-		}
-		for i := range m.cfg.Credentials {
-			if m.cfg.Credentials[i].ID == s.renameCredID {
-				m.cfg.Credentials[i].Alias = alias
-				break
-			}
-		}
-	case s.renameTarget.Complete():
-		if conflict := targetAliasConflict(m.cfg, alias, s.renameTarget); conflict != "" {
-			m.status = "⚠ scope alias already exists: " + conflict
-			return nil
-		}
-		renameTargetAlias(&m.cfg, s.renameTarget, alias)
-	default:
-		return nil
-	}
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		m.status = "⚠ could not rename alias: " + strings.Join(issues, "; ")
-		return nil
-	}
-	m.persistConfig()
-	kind := s.kind
-	s.mode = contextTableModeTable
-	s.forms.rename.Blur()
-	_ = s.open(m, kind)
-	m.status = "renamed alias to " + alias
-	return nil
-}
-
 func (m *model) refreshContextRuntimeFromConfig() []string {
 	idx, issues := m.cfg.ScopeIndex(builtinCommandAliases())
 	if len(issues) > 0 {
