@@ -6,14 +6,32 @@ write-path handling, or stale-result guards.
 
 ## Layering
 
-The intended dependency direction is:
+The dependency direction is:
 
 ```text
+cmd/a1s -> internal/app/{browse, keys, theme, awserror, editbuf, progress}
+internal/app/browse -> {awsclient, fetch, config, props, typecache,
+                        prefetchstate, app/keys, app/theme, tui/tableview, ...}
 runtime -> {config, fetch, prefetchstate, scopecache, typecache}
-fetch -> {config, props}
-awsclient -> AWS SDK
-config/props/typecache/scopecache/prefetchstate -> no project packages
+config -> fetch
+fetch -> props
+awsclient -> AWS SDK + typecache
+props/typecache/scopecache/prefetchstate -> no project packages
 ```
+
+`internal/app/*` is the importable app layer carved out of `cmd/a1s`:
+`keys` (the key-binding vocabulary and rebinding contract), `theme` (palette
+and style-set types), `awserror` (error classification), `editbuf` (the pure
+$EDITOR helpers), `progress` (load tracking), and `browse` — the resource
+browsing cluster (see Model Shape). `awsSession` and the context runtime never
+leave `cmd/a1s`; carved packages reach AWS only through the resolver-backed
+facade methods below.
+
+Two edges are deliberate and easy to guess backwards: `config` imports `fetch`
+because persisted `FetchSettings` resolve into the consumed `fetch.Config`,
+which is defined next to the worker pool that reads it (so the pool needs no
+dependency on `config`); `awsclient` imports `typecache` only for the shared
+`TypeDescription` alias, the cache shape both sides exchange.
 
 `internal` packages have no Bubble Tea model dependencies. AWS SDK-backed
 implementations live in `internal/awsclient`; UI shaping and state stay in
@@ -43,9 +61,31 @@ view(m *model) string
 setSize(w, h int)
 ```
 
-Screen methods mutate the root model through `*model`. Do not split screens into
-independent Bubble Tea models unless the whole architecture is intentionally
-revisited.
+Screen methods in `cmd/a1s` mutate the root model through `*model`. Screens are
+still not independent Bubble Tea models — but the browse cluster (resource
+list, detail, filter, column picker) now lives in `internal/app/browse` behind
+a deliberate facade instead of `*model`:
+
+- `browse.Host` is the root model's 14-method facade (implemented in
+  `cmd/a1s/browse_host.go`, compile-asserted). Every method is a one-line
+  delegation to an existing model method; growth beyond that is facade leak
+  and a signal the boundary is wrong.
+- `browse.Session` owns the cluster's construction-stable dependencies and is
+  the SINGLE source for them: the shared fetcher pointer (the model owns its
+  lifecycle), `FetchCfg`, `Prefetch`, `Keys`, `Styles`, and the session caches
+  (`SchemaCols`, `ListCache`). The model holds no duplicate copies.
+- `browse.Snapshot` is the staleness seam: built on the Update goroutine by
+  `m.browseSnapshot()` while COMMANDS are constructed, never read from a
+  command goroutine. `Stamp.StaleFor(Snapshot)` is the single stale-guard.
+- Thin adapters in `cmd/a1s/browse_adapters.go` — not the carved screens —
+  satisfy `screenController`, constructed per-lookup from the passed model.
+- Group fan-out bookkeeping stays app-side: `handleResourcesPage` passes a
+  `browse.PageFlow` descriptor into `Component.ApplyPage`, so the list screen
+  never learns about group runtimes.
+
+Do not split the remaining `cmd/a1s` screens into independent Bubble Tea
+models; carve further clusters only with the same Host-facade pattern (mutate
+next, then contexts — see the phase-3 plan in the branch history).
 
 Reusable `internal/tui` components are embedded inside these screen structs.
 They own local interaction state only; screen methods remain responsible for
@@ -77,16 +117,24 @@ routing in the same relative position unless a focused test proves the new order
 Mutation, page-error, and screen-local error messages must not be hidden by an
 open overlay.
 
+Screen/overlay transitions are deliberately NOT funneled through a single
+helper: each `m.overlay`/`m.state` write site carries flow-specific status,
+spinner, and size-propagation ordering, and a parameterized transition helper
+was evaluated (2026-06) and rejected as hiding those semantics. The shared
+rituals that do exist are `goBack()`, `closeOverlay()`, the registry back
+handlers, and `contextTableReturn` — use those where they fit; otherwise write
+the transition inline next to its flow.
+
 ## Overlays
 
 The command/resource-type prompt can render as the full-screen resource-type
 picker after scope selection and as the `:` overlay over the browser and
 top-level tables when no modal is active.
-`overlayKind` selects modal browser surfaces.
+`overlayKind` selects modal browser surfaces. The authoritative overlay list is
+`overlayRegistry` in `cmd/a1s/registry.go`; `docs/screens/README.md` mirrors it
+with one ownership doc per surface. Two overlays carry load-bearing semantics
+worth calling out here:
 
-Overlay-only surfaces:
-
-- `overlayColumns`: column picker.
 - `overlayConfirm`: shared yes/no confirmation.
 - `overlayCredentialEncryption`: first-use modal passphrase prompt before
   sensitive SSO credentials can be written.
@@ -121,14 +169,16 @@ refresh, save/export, YAML, SSO actions, and rename belong in the header.
 user-facing quit command is `q!` from the command prompt.
 
 `shell_status.go` owns breadcrumbs, right-aligned activity text, toast/footer
-help, and text-fitting helpers. `footerView`, `helpBindings`, and `helpLayout`
-must be side-effect-free reads of `model`. `propagateSize()` renders the footer
-to measure it.
+help, and text-fitting helpers. `shellFooter`, `helpBindings`, and `helpLayout`
+must be side-effect-free reads of `model`: they run inside every rendered
+frame.
 
-Layout heights are measured, not hard-coded. `bodyHeight()` reserves the footer
-with `lipgloss.Height(m.footerView())`. The only hard-coded exception is
-`headerHeight = 1`, because the header truncates to one line. New chrome should
-measure with `lipgloss.Height` and `lipgloss.Width`.
+Frame heights are fixed contracts shared with `internal/tui/shell`:
+`bodyHeight()` subtracts `tuishell.HeaderHeight`, `tuishell.FooterHeight`, the
+body border, and the command prompt's lines when it is visible. Heights are not
+measured per frame; if chrome gains or loses a line, change the shell constants
+and `bodyHeight()` together. Widths that must fit content are still measured
+with `lipgloss.Width`.
 
 ## Styles
 
@@ -318,6 +368,11 @@ handlers paint stale data. When adding a loader:
 3. Check it in the handler.
 4. Drop the result on mismatch.
 
+Browse-context loaders (list pages, streamed details) embed `browseStamp`
+(`browse_scope.go`) and guard with `stamp.staleFor(m)` — the recipe above as
+one piece of code. Empty stamp fields skip their check: details carry no target
+scope because they patch rows by `resourceRef`, not by browse target.
+
 Use `gen` for per-browse content: detail, list pages, and mutations. Generation
 bumps on every scope/type/refresh re-entry to the list. List refresh keeps the
 same scope/type but bumps `gen`, so scope/type-only guards are insufficient.
@@ -333,8 +388,8 @@ Known exceptions:
 - Credential region load messages are keyed by `CredentialID` plus a credential
   fingerprint because they derive from the selected credential provider payload.
 - Editor close messages match the current create/edit session path.
-- Device-auth polling is deliberately unguarded. Only the device-auth screen
-  rearms polling, so navigation away strands the chain harmlessly.
+- Device-auth polling is deliberately unguarded. Only the SSO registration
+  modal rearms polling, so navigation away strands the chain harmlessly.
 
 Screen-local load failures should use a discriminated message type, per-screen
 `err`, top-level routing, and clear-on-load behavior. `m.status` is for global or

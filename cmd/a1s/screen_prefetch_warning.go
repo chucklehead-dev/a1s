@@ -23,7 +23,7 @@ func (s *prefetchWarningScreen) open(m *model) tea.Cmd {
 	cfg := m.cfg.BulkWarningConfig()
 	s.dismissed = cfg.DismissedDefault
 	s.threshold = cfg.InitialThreshold
-	s.count = len(m.resourceList.ids)
+	s.count = len(m.browse.List.IDs)
 	m.overlay = overlayPrefetchWarning
 	m.status = ""
 	m.propagateSize()
@@ -74,8 +74,8 @@ func (s *prefetchWarningScreen) setSize(w, h int) {
 
 func (s *prefetchWarningScreen) helpBindings(m *model) []key.Binding {
 	return []key.Binding{
-		m.keys.Select,
+		m.browse.Session.Keys.Select,
 		key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "toggle")),
-		m.keys.Back,
+		m.browse.Session.Keys.Back,
 	}
 }

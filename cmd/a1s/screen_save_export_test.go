@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,11 +20,19 @@ import (
 
 type exportDetailGetter struct {
 	values map[string]string
+	gate   chan struct{} // when non-nil, GetDetail blocks until closed
 	mu     sync.Mutex
 	calls  []string
 }
 
-func (g *exportDetailGetter) GetDetail(_ context.Context, _ string, id string) (string, error) {
+func (g *exportDetailGetter) GetDetail(ctx context.Context, _ string, id string) (string, error) {
+	if g.gate != nil {
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 	g.mu.Lock()
 	g.calls = append(g.calls, id)
 	g.mu.Unlock()
@@ -121,15 +131,13 @@ func TestSaveExportHotkeyOpensOverlay(t *testing.T) {
 func TestPrefetchHotkeyFillsRemainingPages(t *testing.T) {
 	m := browsing(t)
 	next := "more"
-	m = step(m, resourcesPageMsg{
-		gen:       m.gen,
-		ids:       []string{"bucket-a"},
-		props:     []string{`{"Arn":"arn:a"}`},
-		nextToken: &next,
-		typeName:  m.aws.typeName,
-		scopeKey:  m.browseScopeKey(),
+	m = step(m, browse.PageMsg{
+		Stamp:     m.currentStamp(),
+		IDs:       []string{"bucket-a"},
+		Props:     []string{`{"Arn":"arn:a"}`},
+		NextToken: &next,
 	})
-	m.resourceList.loading = false
+	m.browse.List.Loading = false
 	m.spinnerActive = false
 
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
@@ -140,11 +148,11 @@ func TestPrefetchHotkeyFillsRemainingPages(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("prefetch should return the next page command")
 	}
-	if !m.resourceList.fillAll {
+	if !m.browse.List.FillAll {
 		t.Fatal("prefetch should arm fill-all mode")
 	}
-	if !m.resourceList.loading || !m.spinnerActive {
-		t.Fatalf("loading flags: list=%v spinner=%v, want both true", m.resourceList.loading, m.spinnerActive)
+	if !m.browse.List.Loading || !m.spinnerActive {
+		t.Fatalf("loading flags: list=%v spinner=%v, want both true", m.browse.List.Loading, m.spinnerActive)
 	}
 }
 
@@ -152,16 +160,14 @@ func TestPrefetchHotkeyCanBeRebound(t *testing.T) {
 	next := "more"
 	setup := func() model {
 		m := browsing(t)
-		m.keys = defaultKeyMap().withOverrides(map[string][]string{"prefetch": {"x"}})
-		m = step(m, resourcesPageMsg{
-			gen:       m.gen,
-			ids:       []string{"bucket-a"},
-			props:     []string{`{"Arn":"arn:a"}`},
-			nextToken: &next,
-			typeName:  m.aws.typeName,
-			scopeKey:  m.browseScopeKey(),
+		m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"prefetch": {"x"}})
+		m = step(m, browse.PageMsg{
+			Stamp:     m.currentStamp(),
+			IDs:       []string{"bucket-a"},
+			Props:     []string{`{"Arn":"arn:a"}`},
+			NextToken: &next,
 		})
-		m.resourceList.loading = false
+		m.browse.List.Loading = false
 		return m
 	}
 
@@ -174,7 +180,7 @@ func TestPrefetchHotkeyCanBeRebound(t *testing.T) {
 	if !handled || cmd == nil {
 		t.Fatal("rebound x should prefetch remaining pages")
 	}
-	if !m.resourceList.fillAll {
+	if !m.browse.List.FillAll {
 		t.Fatal("rebound prefetch should arm fill-all mode")
 	}
 }
@@ -183,15 +189,13 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	next := "more"
 	m := browsing(t)
 	m.cfg.BulkWarnings = config.BulkWarningSettings{InitialThreshold: 1}
-	m = step(m, resourcesPageMsg{
-		gen:       m.gen,
-		ids:       []string{"bucket-a"},
-		props:     []string{`{"Arn":"arn:a"}`},
-		nextToken: &next,
-		typeName:  m.aws.typeName,
-		scopeKey:  m.browseScopeKey(),
+	m = step(m, browse.PageMsg{
+		Stamp:     m.currentStamp(),
+		IDs:       []string{"bucket-a"},
+		Props:     []string{`{"Arn":"arn:a"}`},
+		NextToken: &next,
 	})
-	m.resourceList.loading = false
+	m.browse.List.Loading = false
 	m.spinnerActive = false
 
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
@@ -205,7 +209,7 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	if m.overlay != overlayPrefetchWarning {
 		t.Fatalf("overlay = %v, want prefetch warning", m.overlay)
 	}
-	if m.resourceList.fillAll {
+	if m.browse.List.FillAll {
 		t.Fatal("prefetch should not arm fill-all before warning is accepted")
 	}
 
@@ -217,7 +221,7 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v, want closed", m.overlay)
 	}
-	if !m.resourceList.fillAll {
+	if !m.browse.List.FillAll {
 		t.Fatal("prefetch should arm fill-all after warning is accepted")
 	}
 }
@@ -226,9 +230,9 @@ func TestPrefetchHotkeyDoesNotWarnForSmallGroupedLists(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
 	m.activeGroupScopeID = config.GroupScopeID("both")
-	m.resourceList.ids = make([]string, 16)
-	for i := range m.resourceList.ids {
-		m.resourceList.ids[i] = fmt.Sprintf("row-%02d", i)
+	m.browse.List.IDs = make([]string, 16)
+	for i := range m.browse.List.IDs {
+		m.browse.List.IDs[i] = fmt.Sprintf("row-%02d", i)
 	}
 
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
@@ -270,15 +274,13 @@ func TestPrefetchBulkWarningDefaultSkipsPrompt(t *testing.T) {
 	next := "more"
 	m := browsing(t)
 	m.cfg.BulkWarnings = config.BulkWarningSettings{DismissedDefault: true, InitialThreshold: 1}
-	m = step(m, resourcesPageMsg{
-		gen:       m.gen,
-		ids:       []string{"bucket-a"},
-		props:     []string{`{"Arn":"arn:a"}`},
-		nextToken: &next,
-		typeName:  m.aws.typeName,
-		scopeKey:  m.browseScopeKey(),
+	m = step(m, browse.PageMsg{
+		Stamp:     m.currentStamp(),
+		IDs:       []string{"bucket-a"},
+		Props:     []string{`{"Arn":"arn:a"}`},
+		NextToken: &next,
 	})
-	m.resourceList.loading = false
+	m.browse.List.Loading = false
 
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
 
@@ -288,14 +290,14 @@ func TestPrefetchBulkWarningDefaultSkipsPrompt(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v, want none", m.overlay)
 	}
-	if !m.resourceList.fillAll {
+	if !m.browse.List.FillAll {
 		t.Fatal("prefetch should arm fill-all when warning default is dismissed")
 	}
 }
 
 func TestSaveExportWritesShownColumnsJSONL(t *testing.T) {
 	m := browsing(t)
-	m.resourceList.cols = []string{"Arn", "BucketName"}
+	m.browse.List.Cols = []string{"Arn", "BucketName"}
 	m = step(m, pageMsg(m,
 		[]string{"bucket-a", "bucket-b"},
 		[]string{`{"Arn":"arn:a","BucketName":"alpha"}`, `{"Arn":"arn:b","BucketName":"beta"}`},
@@ -325,7 +327,7 @@ func TestSaveExportWritesShownColumnsJSONL(t *testing.T) {
 
 func TestSaveExportWritesGroupedMetadataShownColumnsJSONL(t *testing.T) {
 	m := groupedExportModel(t)
-	m.resourceList.cols = withResourceMetadataColumns([]string{"BucketName"})
+	m.browse.List.Cols = browse.WithMetadataColumns([]string{"BucketName"})
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
 	count, err := m.exportShownColumnsJSONL(path)
@@ -367,13 +369,13 @@ func TestSaveExportWritesAllPropertiesJSONLFromCache(t *testing.T) {
 	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready","Nested":{"A":1}}`)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	count, err := m.exportAllPropertiesJSONL(path)
+	cmd := m.startAllPropertiesExportJob(path)
 
-	if err != nil {
-		t.Fatal(err)
+	if m.saveExport.job.active || cmd != nil {
+		t.Fatalf("fully-cached export should flush and finish synchronously (active=%v cmd=%v)", m.saveExport.job.active, cmd)
 	}
-	if count != 1 {
-		t.Fatalf("count = %d, want 1", count)
+	if !strings.Contains(m.status, "exported 1 row") {
+		t.Fatalf("status = %q, want an exported-1-row notice", m.status)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -390,16 +392,16 @@ func TestSaveExportWritesAllPropertiesJSONLFromCache(t *testing.T) {
 func TestSaveExportAllPropertiesIncludesGroupedMetadata(t *testing.T) {
 	m := groupedExportModel(t)
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.fetch.Store(west.cacheKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready"}`)
+	m.fetch.Store(west.CacheKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready"}`)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	count, err := m.exportAllPropertiesJSONL(path)
+	cmd := m.startAllPropertiesExportJob(path)
 
-	if err != nil {
-		t.Fatal(err)
+	if m.saveExport.job.active || cmd != nil {
+		t.Fatalf("fully-cached export should flush and finish synchronously (active=%v cmd=%v)", m.saveExport.job.active, cmd)
 	}
-	if count != 1 {
-		t.Fatalf("count = %d, want 1", count)
+	if !strings.Contains(m.status, "exported 1 row") {
+		t.Fatalf("status = %q, want an exported-1-row notice", m.status)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -424,9 +426,13 @@ func TestSaveExportAllPropertiesIncludesGroupedMetadata(t *testing.T) {
 }
 
 func TestSaveExportAllPropertiesFetchesMissingDetails(t *testing.T) {
-	getter := &exportDetailGetter{values: map[string]string{
-		"bucket-a": `{"Arn":"detail-arn","State":"ready"}`,
-	}}
+	// The gate keeps the page-load's background prefetch from caching the
+	// detail before the export starts, so the job must go async and resolve the
+	// missing row through the priority lane.
+	getter := &exportDetailGetter{
+		values: map[string]string{"bucket-a": `{"Arn":"detail-arn","State":"ready"}`},
+		gate:   make(chan struct{}),
+	}
 	m := browsing(t)
 	m.providers.detail = func(*awsSession) fetch.DetailGetter { return getter }
 	m = step(m, pageMsg(m,
@@ -435,16 +441,25 @@ func TestSaveExportAllPropertiesFetchesMissingDetails(t *testing.T) {
 	))
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	count, err := m.exportAllPropertiesJSONL(path)
+	cmd := m.startAllPropertiesExportJob(path)
 
-	if err != nil {
-		t.Fatal(err)
+	if cmd == nil || !m.saveExport.job.active {
+		t.Fatalf("missing details should start an async job (active=%v cmd=%v)", m.saveExport.job.active, cmd)
 	}
-	if count != 1 {
-		t.Fatalf("count = %d, want 1", count)
+	close(getter.gate)
+	for i := 0; i < 4 && m.saveExport.job.active; i++ {
+		for _, msg := range drain(t, m.fetch, 1) {
+			m = step(m, msg)
+		}
 	}
-	if got := getter.calls; len(got) != 1 || got[0] != "bucket-a" {
-		t.Fatalf("detail calls = %v, want bucket-a", got)
+	if m.saveExport.job.active {
+		t.Fatal("job should finish once the missing detail lands")
+	}
+	if !strings.Contains(m.status, "exported 1 row") {
+		t.Fatalf("status = %q, want an exported-1-row notice", m.status)
+	}
+	if got := getter.callsSnapshot(); len(got) == 0 || got[0] != "bucket-a" {
+		t.Fatalf("detail calls = %v, want at least one bucket-a fetch", got)
 	}
 	if cached, ok := m.fetch.Cached(m.browseScopeKey(), m.aws.typeName, "bucket-a"); !ok || !strings.Contains(cached, `"State":"ready"`) {
 		t.Fatalf("fetched detail was not cached: raw=%q ok=%v", cached, ok)
@@ -494,7 +509,7 @@ func TestSaveExportSubmitAllPropertiesShowsProgressWhenFetchingDetails(t *testin
 		[]string{"bucket-a", "bucket-b"},
 		[]string{`{"Arn":"list-arn-a"}`, `{"Arn":"list-arn-b"}`},
 	))
-	m.fetch = fetch.New(m.fetchCfg)
+	m.fetch = fetch.New(m.browse.Session.FetchCfg)
 	m.fetch.Reset(m.gen, getter, m.browseScopeKey(), m.aws.typeName)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
@@ -559,10 +574,10 @@ func TestSaveExportAllPropertiesFetchesDetailsInParallel(t *testing.T) {
 		[]string{"bucket-a", "bucket-b"},
 		[]string{`{"Arn":"list-arn-a"}`, `{"Arn":"list-arn-b"}`},
 	))
-	m.fetchCfg.DetailFetchers = 2
-	m.fetchCfg.Burst = 2
-	m.fetchCfg.RatePerSecond = 1000000
-	m.fetch = fetch.New(m.fetchCfg)
+	m.browse.Session.FetchCfg.DetailFetchers = 2
+	m.browse.Session.FetchCfg.Burst = 2
+	m.browse.Session.FetchCfg.RatePerSecond = 1000000
+	m.fetch = fetch.New(m.browse.Session.FetchCfg)
 	m.fetch.Reset(m.gen, getter, m.browseScopeKey(), m.aws.typeName)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
@@ -733,9 +748,9 @@ func groupedExportModel(t *testing.T) model {
 	m.activeGroupScopeID = "both"
 	m.activeGroupMembers = []*resourceContextRuntime{westMember}
 	m.aws = awsSessionForGroupScope(config.GroupScope{ID: "both", Alias: "both-prod"}, m.activeGroupMembers, m.aws.typeName)
-	m.resourceList.showGroupOrigins = true
-	m.resourceList.ids = []string{"bucket-a"}
-	m.resourceList.scopes = []browseScope{resourceContextBrowseScope("west")}
-	m.resourceList.listProps = []string{`{"BucketName":"alpha"}`}
+	m.browse.List.ShowGroupOrigins = true
+	m.browse.List.IDs = []string{"bucket-a"}
+	m.browse.List.Scopes = []browseScope{resourceContextBrowseScope("west")}
+	m.browse.List.ListProps = []string{`{"BucketName":"alpha"}`}
 	return m
 }

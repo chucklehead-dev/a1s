@@ -99,98 +99,29 @@ type resourceTypesLoadedMsg struct {
 	items    []list.Item
 }
 
-// resourcesPageMsg delivers one page of ListResources results. props holds the
-// raw Properties JSON per id (usually just the primary identifier); the screen
-// derives display cells from it + the selected columns. gen + typeName + scope
-// guard against stale pages: typeName/scope reject a different type/scope, and
-// gen rejects a superseded generation of the SAME type/scope (e.g. an in-flight
-// page-fill that 'r' refresh — which keeps the type/scope — left running).
-type resourcesPageMsg struct {
-	gen         int
-	ids         []string
-	props       []string
-	scopes      []browseScope
-	nextToken   *string
-	typeName    string
-	targetScope browseScope
-	scope       browseScope
-	// scopeKey is retained for older internal callers. New code should set scope.
-	scopeKey string
-}
+// ---- resource creation & update ---------------------------------------------
 
-// resourcesPageErrMsg reports a failed ListResources page load. It carries the
-// generation it was issued under so the handler clears the list's loading flag
-// (and surfaces the error) ONLY for the current generation's page load — never
-// for a stale one, and never confused with an unrelated loader's failure (which
-// stays on the generic errMsg path).
-type resourcesPageErrMsg struct {
-	gen         int
-	typeName    string
-	targetScope browseScope
-	scope       browseScope
-	scopeKey    string
-	err         error
-}
-
-// resourceDetailReadyMsg delivers one streamed GetResource detail result from
-// the fetcher's worker pool. gen identifies the browse generation (stale results
-// are dropped); json is the raw Properties JSON (empty on error). The list
-// screen patches the matching row and the model re-arms waitForDetail.
-type resourceDetailReadyMsg struct {
-	gen      int
-	typeName string
-	scope    browseScope
-	// scopeKey is retained for older internal callers. New code should set scope.
-	scopeKey   string
-	identifier string
-	json       string
-	err        error
-}
-
-// resourceFilterDebouncedMsg commits the resource-list filter after a short
-// pause in prompt input. seq lets newer keystrokes invalidate older timers.
-type resourceFilterDebouncedMsg struct {
-	seq   int
-	query string
-}
-
-// schemaLoadedMsg delivers the available column names parsed from a resource
-// type's CloudFormation schema. typeName + scopeKey identify which type/scope it
-// belongs to; columns is the sorted top-level property names (nil if the schema
-// was unavailable, in which case the picker falls back to observed keys).
-type schemaLoadedMsg struct {
-	typeName string
-	scopeKey string
-	columns  []string
-}
-
-// ---- resource creation & deletion -----------------------------------------
-
-// mutationOp discriminates the three write operations in the shared
-// create/delete/update async flow, driving status text and post-success
-// behaviour.
+// mutationOp discriminates the write operations in the shared create/update
+// async flow, driving status text and post-success behaviour. (Deletes do not
+// flow through here: they run on the delete-batch machinery in
+// model_delete_batch.go.)
 type mutationOp int
 
 const (
 	mutationCreate mutationOp = iota
-	mutationDelete
 	mutationUpdate
 )
 
 func (o mutationOp) verb() string {
-	switch o {
-	case mutationDelete:
-		return "delete"
-	case mutationUpdate:
+	if o == mutationUpdate {
 		return "update"
-	default:
-		return "create"
 	}
+	return "create"
 }
 
 // createSchemaLoadedMsg delivers a resource type's description (schema +
 // provisioning type) so the create flow can build a YAML skeleton, validate the
-// document, and gate NON_PROVISIONABLE types. Like schemaLoadedMsg it carries no
+// document, and gate NON_PROVISIONABLE types. Like browse.SchemaColumnsMsg it carries no
 // gen — the description is a pure function of (scope, type) — and self-identifies
 // by scopeKey + typeName for stale-guarding. schema/provisioning are empty when
 // the type's description was unavailable (create still proceeds with a free-form
@@ -230,12 +161,12 @@ type editorClosedMsg struct {
 	err  error
 }
 
-// mutationStartedMsg reports that the initial CreateResource/DeleteResource call
+// mutationStartedMsg reports that the initial CreateResource/UpdateResource call
 // succeeded and returned a RequestToken. gen + scopeKey + typeName attribute it
 // to the browse generation/scope at submit time so a navigation-away drops it.
 // token is empty only if the service returned no progress token (then the handler
-// treats the mutation as already done). sourcePath is the create temp file (empty
-// for delete), kept so an async failure can reopen the right document.
+// treats the mutation as already done). sourcePath is the create/edit temp file,
+// kept so an async failure can reopen the right document.
 type mutationStartedMsg struct {
 	op         mutationOp
 	gen        int
@@ -247,8 +178,9 @@ type mutationStartedMsg struct {
 }
 
 // mutationStartErrMsg reports a SYNCHRONOUS failure of the CreateResource/
-// DeleteResource call itself (bad payload, AccessDenied, …). For create the form
-// can be re-edited; for delete it surfaces in the status line.
+// UpdateResource call itself (bad payload, AccessDenied, …). When the session is
+// still current the document reopens with the error annotated; otherwise the
+// shared error modal surfaces it.
 type mutationStartErrMsg struct {
 	op         mutationOp
 	gen        int

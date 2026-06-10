@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"log"
 	"slices"
 	"time"
@@ -24,28 +25,28 @@ func (m *model) openTypePalette() tea.Cmd {
 func (m *model) openColumnPicker() tea.Cmd {
 	m.overlay = overlayColumns
 	m.status = ""
-	current := m.resourceList.cols
+	current := m.browse.List.Cols
 	if m.activeGroupScopeID != "" {
-		current = withResourceMetadataColumns(current)
+		current = browse.WithMetadataColumns(current)
 	}
 	key := m.schemaKey(m.aws.typeName)
-	avail, cached := m.schemaCache[key]
+	avail, cached := m.browse.Session.SchemaCols[key]
 	if !cached {
 		// Show observed keys immediately (may be empty); fetch the schema to refine.
 		avail = m.observedColumns()
 	}
-	avail = withResourceMetadataColumns(avail)
-	cmd := m.columnPicker.open(avail, current)
+	avail = browse.WithMetadataColumns(avail)
+	cmd := m.browse.Columns.Open(avail, current)
 	m.propagateSize()
 	if cached {
 		return cmd
 	}
 	m.spinnerActive = true
-	return tea.Batch(cmd, m.spinner.Tick, loadResourceSchemaCmd(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey()))
+	return tea.Batch(cmd, m.spinner.Tick, browse.LoadSchemaColumns(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey()))
 }
 
 func (m *model) openGroupedErrors() tea.Cmd {
-	if m.activeGroupScopeID == "" || len(m.groupListingErrors) == 0 {
+	if m.activeGroupScopeID == "" || len(m.groupBrowse.listingErrors) == 0 {
 		return nil
 	}
 	m.overlay = overlayGroupedErrors
@@ -70,14 +71,14 @@ func (m *model) openDeleteOverlay() tea.Cmd {
 // target: the open detail resource on the detail screen, otherwise the selected
 // list row.
 func (m *model) activeResourceID() string {
-	return m.activeResourceRef().identifier
+	return m.activeResourceRef().Identifier
 }
 
 func (m *model) activeResourceRef() resourceRef {
 	if m.state == screenResourceDetail {
-		return m.resourceDtl.ref(m)
+		return m.browse.Detail.Ref(m.browseScope())
 	}
-	return m.resourceList.selectedRef(m).withScopeFallback(m.browseScope())
+	return m.browse.List.SelectedRef(m).WithScopeFallback(m.browseScope())
 }
 
 // prewarmTypeInfoCmd best-effort populates the type-description cache for the
@@ -99,18 +100,18 @@ func (m *model) reloadResourceList() tea.Cmd {
 	// Abandon an in-flight CREATE's editor session, but deliberately not an
 	// in-flight edit session; scope/type changes clear both in startResourceList.
 	m.clearCreateSession()
-	delete(m.listCache, m.listKey(m.aws.typeName))
+	delete(m.browse.Session.ListCache, m.listKey(m.aws.typeName))
 	m.gen++
 	m.resetFetch()
-	m.resourceList.scopeFallback = m.browseScope()
-	m.resourceList.reset()
-	m.resourceList.showGroupOrigins = m.activeGroupScopeID != ""
-	m.groupListingErrors = nil
+	m.browse.List.ScopeFallback = m.browseScope()
+	m.browse.List.Reset()
+	m.browse.List.ShowGroupOrigins = m.activeGroupScopeID != ""
+	m.groupBrowse.listingErrors = nil
 	m.spinnerActive = true
 	if m.activeGroupScopeID != "" {
 		return tea.Batch(m.spinner.Tick, m.loadGroupResourcePages(nil))
 	}
-	return tea.Batch(m.spinner.Tick, loadResourcesForScopeCmd(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.fetchCfg.PageSize))
+	return tea.Batch(m.spinner.Tick, browse.LoadPage(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.browse.Session.FetchCfg.PageSize))
 }
 
 // applyColumns commits a column selection: it updates the live table columns,
@@ -120,20 +121,20 @@ func (m *model) applyColumns(cols []string) tea.Cmd {
 	liveCols := slices.Clone(cols)
 	savedCols := slices.Clone(cols)
 	if m.activeGroupScopeID != "" {
-		liveCols = withResourceMetadataColumns(cols)
-		savedCols = resourcePropertyColumns(cols)
+		liveCols = browse.WithMetadataColumns(cols)
+		savedCols = browse.PropertyColumns(cols)
 	}
-	m.resourceList.cols = liveCols
-	m.resourceList.columnOffset = 0
+	m.browse.List.Cols = liveCols
+	m.browse.List.ColumnOffset = 0
 	if m.cfg.Columns == nil {
 		m.cfg.Columns = make(map[string][]string)
 	}
 	m.cfg.Columns[m.aws.typeName] = savedCols
 	m.persistConfig()
 	m.classifyPrefetch()
-	m.resourceList.rebuildAllRows(m)
+	m.browse.List.RebuildAllRows(m)
 	m.closeOverlay()
-	return m.resourceList.ensureDetails(m)
+	return m.browse.List.EnsureDetails(m)
 }
 
 // schemaKey identifies a (scope, type) pair for the session schema cache.
@@ -142,35 +143,32 @@ func (m *model) schemaKey(typeName string) string {
 }
 
 func schemaKeyForScope(scope browseScope, typeName string) string {
-	return scope.cacheKey() + "/" + typeName
+	return browse.SchemaKeyFor(scope, typeName)
 }
 
 // listKey identifies a (scope, type) pair for the session list-row cache. It
 // includes the scope so a context switch never hits foreign cached rows.
 func (m *model) listKey(typeName string) string {
-	return m.browseScopeKey() + "/" + typeName
+	return browse.ListKeyFor(m.browseScope(), typeName)
 }
 
 // shouldPrefetchDetails reports whether the browser should run its background
 // GetResource detail prefetch for typeName.
 func (m *model) shouldPrefetchDetails(typeName string) bool {
-	if m.prefetchState == nil {
-		return true
-	}
-	return m.prefetchState.Needs(typeName)
+	return m.browse.Session.ShouldPrefetchDetails(typeName)
 }
 
 // classifyPrefetch derives whether the current type needs detail prefetch from a
 // representative ListResources row plus the selected columns.
 func (m *model) classifyPrefetch() {
-	if m.prefetchState == nil || m.aws == nil {
+	if m.browse.Session.Prefetch == nil || m.aws == nil {
 		return
 	}
-	raw, ok := m.resourceList.representativeRow()
+	raw, ok := m.browse.List.RepresentativeRow()
 	if !ok {
 		return
 	}
-	_ = m.prefetchState.Set(m.aws.typeName, prefetchNeeded(raw, m.resourceList.cols))
+	_ = m.browse.Session.Prefetch.Set(m.aws.typeName, browse.PrefetchNeeded(raw, m.browse.List.Cols))
 }
 
 // observedColumns is the union of top-level property names seen across the
@@ -225,47 +223,34 @@ func (m *model) startResourceList() tea.Cmd {
 	m.status = ""
 	m.gen++
 	m.resetFetch()
-	m.groupListingErrors = nil
-	m.resourceList.cols = m.columnsForActiveScope(m.aws.typeName)
-	m.resourceList.scopeFallback = m.browseScope()
-	m.resourceList.filterQuery = ""
-	m.resourceList.showGroupOrigins = m.activeGroupScopeID != ""
-	m.resourceList.tbl.ClearMarks()
+	m.groupBrowse.listingErrors = nil
+	m.browse.List.Cols = m.columnsForActiveScope(m.aws.typeName)
+	m.browse.List.ScopeFallback = m.browseScope()
+	m.browse.List.FilterQuery = ""
+	m.browse.List.ShowGroupOrigins = m.activeGroupScopeID != ""
+	m.browse.List.Tbl.ClearMarks()
 	prewarm := m.prewarmTypeInfoCmd()
 
-	if entry, ok := m.listCache[m.listKey(m.aws.typeName)]; ok {
-		cmd := m.resourceList.restore(m, entry)
+	if entry, ok := m.browse.Session.ListCache[m.listKey(m.aws.typeName)]; ok {
+		cmd := m.browse.List.Restore(m, entry)
 		m.propagateSize()
 		m.spinnerActive = !m.fetch.Idle()
 		return tea.Batch(cmd, prewarm)
 	}
 
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m.propagateSize()
 	m.spinnerActive = true
 	if m.activeGroupScopeID != "" {
 		return tea.Batch(m.spinner.Tick, prewarm, m.loadGroupResourcePages(nil))
 	}
-	return tea.Batch(m.spinner.Tick, prewarm, loadResourcesForScopeCmd(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.fetchCfg.PageSize))
+	return tea.Batch(m.spinner.Tick, prewarm, browse.LoadPage(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.browse.Session.FetchCfg.PageSize))
 }
 
 // refreshDetail re-fetches the single resource currently shown in the detail
 // view, bypassing the cache.
 func (m *model) refreshDetail() tea.Cmd {
-	ref := m.resourceDtl.ref(m)
-	if ref.identifier == "" || m.fetch == nil {
-		return nil
-	}
-	m.fetch.Invalidate(ref.scope.cacheKey(), m.aws.typeName, ref.identifier)
-	m.resourceDtl.resetRef(ref) // show "loading…" again
-	req, err := m.detailRequestForRef(ref, true)
-	if err != nil {
-		m.resourceDtl.showErrorRef(ref, err)
-		return nil
-	}
-	m.fetch.EnqueueDetailRequestPriority(req)
-	m.spinnerActive = true
-	return m.spinner.Tick
+	return m.browse.Detail.Refresh(m)
 }
 
 // defaultColumns is the column selection used for a resource type the user
@@ -290,7 +275,7 @@ func (m *model) columnsForActiveScope(typeName string) []string {
 	if m.activeGroupScopeID == "" {
 		return cols
 	}
-	return withResourceMetadataColumns(cols)
+	return browse.WithMetadataColumns(cols)
 }
 
 func (m *model) persistConfig() {

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 	"time"
 
@@ -18,7 +20,7 @@ type groupedErrorsScreen struct {
 }
 
 func newGroupedErrorsScreen() groupedErrorsScreen {
-	return groupedErrorsScreen{tbl: table.New(table.WithFocused(true), table.WithStyles(appTableStyles()))}
+	return groupedErrorsScreen{tbl: table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles()))}
 }
 
 func (s *groupedErrorsScreen) open(m *model) tea.Cmd {
@@ -65,8 +67,8 @@ func groupedErrorRows(m *model) []table.Row {
 	if m == nil {
 		return nil
 	}
-	rows := make([]table.Row, 0, len(m.groupListingErrors))
-	for _, err := range m.groupListingErrors {
+	rows := make([]table.Row, 0, len(m.groupBrowse.listingErrors))
+	for _, err := range m.groupBrowse.listingErrors {
 		contextAlias := err.Alias
 		if strings.TrimSpace(contextAlias) == "" {
 			contextAlias = string(err.RegionScopeID)
@@ -102,7 +104,7 @@ func listingErrorReason(err error) string {
 	if err == nil {
 		return ""
 	}
-	return strings.ReplaceAll(formatAWSError(err), "\n", " ")
+	return strings.ReplaceAll(awserror.Format(err), "\n", " ")
 }
 
 func formatListingErrorTime(t time.Time) string {
@@ -132,5 +134,5 @@ func (s *groupedErrorsScreen) view(m *model) string {
 }
 
 func (s *groupedErrorsScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Back}
+	return []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down, m.browse.Session.Keys.Back}
 }

@@ -24,8 +24,6 @@ func (m model) shellBodyTitle() string {
 		return m.resourceListTitle()
 	case screenResourceDetail:
 		return m.resourceDetailTitle()
-	case screenDeviceAuth:
-		return "auth"
 	case screenContextTable:
 		return m.contextTable.displayTitle()
 	default:
@@ -34,10 +32,10 @@ func (m model) shellBodyTitle() string {
 }
 
 func (m model) resourceListTitle() string {
-	count := len(m.resourceList.ids)
-	filter := strings.TrimSpace(m.resourceList.filterQuery)
+	count := len(m.browse.List.IDs)
+	filter := strings.TrimSpace(m.browse.List.FilterQuery)
 	if filter != "" {
-		count = m.resourceList.matchCount()
+		count = m.browse.List.MatchCount()
 	}
 	if m.aws == nil {
 		return tableTitleWithFilter("resources", "", count, filter)
@@ -70,13 +68,13 @@ func (m model) resourceDetailTitle() string {
 }
 
 func (m model) resourceDetailTitleDetails() string {
-	ref := m.resourceDtl.ref(&m)
-	if ref.identifier == "" {
+	ref := m.browse.Detail.Ref(m.browseScope())
+	if ref.Identifier == "" {
 		return ""
 	}
-	origin := m.originForScope(ref.scope)
-	scope := firstNonEmpty(origin.Context, m.activeScopeDisplayAlias(), ref.scope.cacheKey(), "n/a")
-	return strings.Join([]string{scope, ref.identifier}, "/")
+	origin := m.originForScope(ref.Scope)
+	scope := firstNonEmpty(origin.Context, m.activeScopeDisplayAlias(), ref.Scope.CacheKey(), "n/a")
+	return strings.Join([]string{scope, ref.Identifier}, "/")
 }
 
 func (m model) awsAccountID() string {
@@ -341,41 +339,4 @@ func headerActionSkipped(desc string) bool {
 	default:
 		return false
 	}
-}
-
-// headerView renders the k9s-style breadcrumb bar from the active display scope
-// (m.aws). Only populated segments show; a nil session renders just the "a1s"
-// badge. Deriving from m.aws keeps the scope single-sourced: there is no
-// separate breadcrumb to drift.
-func (m model) headerView() string {
-	segments := make([]string, 0, 4)
-	if m.aws != nil {
-		if m.aws.roleName != "" {
-			acct := m.aws.accountName
-			if acct == "" {
-				acct = m.aws.accountID
-			}
-			segments = append(segments, crumbStyle.Render(m.aws.roleName+" @ "+acct))
-		}
-		if m.aws.region != "" {
-			segments = append(segments, crumbStyle.Render(m.aws.region))
-		}
-		if m.aws.typeName != "" {
-			segments = append(segments, crumbStyle.Render(m.aws.typeName))
-		}
-	}
-
-	crumb := strings.Join(segments, sepStyle.Render(" › "))
-	if m.overlay != overlayNone {
-		crumb = crumb + "  " + accentStyle.Render("["+overlayLabel(m.overlay)+"]")
-	}
-
-	left := headerLogoStyle.Render("a1s")
-	line := left + " " + crumb
-
-	// pad/truncate to width
-	if lipgloss.Width(line) > m.width {
-		return clearLinesToEnd(ansiTruncate(line, m.width))
-	}
-	return clearLinesToEnd(line)
 }

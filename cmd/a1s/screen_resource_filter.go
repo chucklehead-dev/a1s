@@ -1,106 +1,38 @@
 package main
 
 import (
-	"fmt"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/key"
+
 	tea "charm.land/bubbletea/v2"
 
-	tuiprompt "github.com/chucklehead-dev/a1s/internal/tui/prompt"
-	tuishell "github.com/chucklehead-dev/a1s/internal/tui/shell"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 )
-
-const resourceFilterDebounceDelay = 200 * time.Millisecond
-
-// resourceFilterScreen is a prompt-only overlay used to filter the current
-// resource table. The committed filter lives on resourceListScreen; this overlay
-// owns only transient input and debounce sequencing.
-type resourceFilterScreen struct {
-	prompt tuiprompt.Model
-	seq    int
-}
-
-func newResourceFilterScreen() resourceFilterScreen {
-	return resourceFilterScreen{prompt: tuiprompt.New()}
-}
-
-func (s *resourceFilterScreen) open(m *model) tea.Cmd {
-	s.prompt.SetCompletions(nil)
-	s.prompt.SetValue(m.resourceList.filterQuery)
-	m.overlay = overlayResourceFilter
-	m.propagateSize()
-	return s.prompt.Focus()
-}
-
-func (s *resourceFilterScreen) setSize(w, h int) {
-	s.prompt.SetWidth(w)
-}
-
-func (s *resourceFilterScreen) update(m *model, msg tea.Msg) tea.Cmd {
-	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
-		before := s.prompt.Value()
-		event, cmd := s.prompt.Update(msg)
-		switch event.Kind {
-		case tuiprompt.EventSubmit:
-			s.seq++
-			return tea.Batch(cmd, m.applyResourceFilter(event.Text), m.closeResourceFilter())
-		case tuiprompt.EventCancel:
-			s.seq++
-			return tea.Batch(cmd, m.closeResourceFilter())
-		}
-		after := s.prompt.Value()
-		if after != before {
-			return tea.Batch(cmd, s.debounce(after))
-		}
-		return cmd
-	}
-	return nil
-}
-
-func (s *resourceFilterScreen) debounce(query string) tea.Cmd {
-	s.seq++
-	seq := s.seq
-	return func() tea.Msg {
-		time.Sleep(resourceFilterDebounceDelay)
-		return resourceFilterDebouncedMsg{seq: seq, query: query}
-	}
-}
-
-func (s *resourceFilterScreen) view(m *model) string {
-	return strings.Join(tuishell.PromptBox(s.promptLine(), max(2, m.width), tuishell.BoxStyle{BorderColor: filterFrameColor}), "\n")
-}
-
-func (s *resourceFilterScreen) promptLine() string {
-	return fmt.Sprintf("🍖/ %s_", s.prompt.Value())
-}
-
-func (s *resourceFilterScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Select, m.keys.Back}
-}
 
 func (m *model) openResourceFilter() tea.Cmd {
 	if m.overlay != overlayNone || m.state != screenResourceList {
 		return nil
 	}
-	return m.resourceFilter.open(m)
+	cmd := m.browse.Filter.Open(m.browse.List.FilterQuery)
+	m.overlay = overlayResourceFilter
+	m.propagateSize()
+	return cmd
 }
 
-func (m *model) handleResourceFilterDebounced(msg resourceFilterDebouncedMsg) tea.Cmd {
-	if msg.seq != m.resourceFilter.seq || m.state != screenResourceList {
+func (m *model) handleResourceFilterDebounced(msg browse.FilterDebouncedMsg) tea.Cmd {
+	if msg.Seq != m.browse.Filter.Seq() || m.state != screenResourceList {
 		return nil
 	}
-	return m.applyResourceFilter(msg.query)
+	return m.applyResourceFilter(msg.Query)
 }
 
 func (m *model) applyResourceFilter(query string) tea.Cmd {
 	if m.state != screenResourceList {
 		return nil
 	}
-	m.resourceList.applyFilter(m, strings.TrimSpace(query))
-	return m.resourceList.ensureDetails(m)
+	m.browse.List.ApplyFilter(m, strings.TrimSpace(query))
+	return m.browse.List.EnsureDetails(m)
 }
 
 func (m *model) closeResourceFilter() tea.Cmd {
@@ -109,4 +41,30 @@ func (m *model) closeResourceFilter() tea.Cmd {
 		m.propagateSize()
 	}
 	return nil
+}
+
+// filterScreenAdapter binds browse.FilterScreen onto screenController,
+// interpreting its submit/cancel events into the app-level filter apply and
+// overlay close.
+type filterScreenAdapter struct{ m *model }
+
+var _ screenController = filterScreenAdapter{}
+
+func (a filterScreenAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	event, cmd := m.browse.Filter.Update(msg)
+	switch event.Kind {
+	case browse.FilterEventSubmit:
+		return tea.Batch(cmd, m.applyResourceFilter(event.Query), m.closeResourceFilter())
+	case browse.FilterEventCancel:
+		return tea.Batch(cmd, m.closeResourceFilter())
+	}
+	return cmd
+}
+
+func (a filterScreenAdapter) view(m *model) string { return m.browse.Filter.View(m, m.width) }
+
+func (a filterScreenAdapter) setSize(w, h int) { a.m.browse.Filter.SetSize(w, h) }
+
+func (a filterScreenAdapter) helpBindings(m *model) []key.Binding {
+	return m.browse.Filter.HelpBindings(m)
 }

@@ -1,9 +1,9 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
@@ -62,70 +62,27 @@ func buildSamplePage() ([]string, []string) {
 	return ids, props
 }
 
-// samplePageMsg builds a resourcesPageMsg for the given session scope. gen is
+// samplePageMsg builds a browse.PageMsg for the given session scope. gen is
 // taken from the model so the page passes the handler's generation guard.
-func samplePageMsg(m model) resourcesPageMsg {
-	scope := m.browseScope()
-	return resourcesPageMsg{
-		gen:         m.gen,
-		ids:         sampleIDs,
-		props:       sampleProps,
-		typeName:    m.aws.typeName,
-		targetScope: scope,
-		scope:       scope,
-		scopeKey:    scope.cacheKey(),
+func samplePageMsg(m model) browse.PageMsg {
+	return browse.PageMsg{
+		Stamp:    m.currentStamp(),
+		IDs:      sampleIDs,
+		Props:    sampleProps,
+		RowScope: m.browseScope(),
 	}
 }
 
-// pageMsg builds a resourcesPageMsg from explicit id/prop pairs for the given
+// pageMsg builds a browse.PageMsg from explicit id/prop pairs for the given
 // session scope. Used by scenarios that need a tailored page (extra columns,
 // long values) without mutating the shared sample set.
-func pageMsg(m model, ids, props []string) resourcesPageMsg {
-	scope := m.browseScope()
-	return resourcesPageMsg{
-		gen:         m.gen,
-		ids:         ids,
-		props:       props,
-		typeName:    m.aws.typeName,
-		targetScope: scope,
-		scope:       scope,
-		scopeKey:    scope.cacheKey(),
+func pageMsg(m model, ids, props []string) browse.PageMsg {
+	return browse.PageMsg{
+		Stamp:    m.currentStamp(),
+		IDs:      ids,
+		Props:    props,
+		RowScope: m.browseScope(),
 	}
-}
-
-// withSession installs a fixed awsSession so header/scope render
-// deterministically without touching AWS. The header derives from m.aws, so the
-// session scope is the only thing to set.
-func withSession(m model) model {
-	m.activeTarget = config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}
-	m.browseRegionScopeID = "east"
-	m.activeRegionScope = &resourceContextRuntime{
-		context: config.RegionScope{
-			ID:           "east",
-			Alias:        "east",
-			CredentialID: "sdk",
-			Region:       "us-east-1",
-		},
-		creds: staticProvider("sdk-key"),
-		identity: credentialIdentity{
-			CredentialID: "sdk",
-			Provider:     config.CredentialProviderSDKProfile,
-			AccountID:    "111111111111",
-			AccountName:  "Production",
-			RoleName:     "AdministratorAccess",
-		},
-	}
-	m.aws = &awsSession{
-		accountID:   "111111111111",
-		accountName: "Production",
-		roleName:    "AdministratorAccess",
-		region:      "us-east-1",
-		typeName:    "AWS::EC2::Instance",
-	}
-	// Default column selection, as startResourceList would seed it.
-	m.resourceList.cols = []string{"Arn"}
-	m.propagateSize()
-	return m
 }
 
 // loadTypes installs the resource-type items into the picker and applies the
@@ -180,25 +137,6 @@ var viewCases = []viewCase{
 	}},
 
 	// ---- device auth ----
-	{"auth", "device", func(t *testing.T) model {
-		m := newTestModel(t)
-		reg := testSSORegistrationCredential("corp-sso", "corp")
-		m.cfg.Credentials = append(m.cfg.Credentials, reg)
-		m.deviceAuthSSORegistrationID = "corp-sso"
-		m.deviceAuthSso = newSSORegistrationClient(*reg.SSORegistration, config.SSOCreds{})
-		m.deviceAuthReturnState = screenResourceList
-		m.state = screenDeviceAuth
-		m.spinnerActive = true
-		return step(m, deviceAuthStartedMsg{
-			clientID:                "client-abc",
-			clientSecret:            "secret-xyz",
-			deviceCode:              "device-123",
-			verificationURIComplete: "https://device.sso.us-east-1.amazonaws.com/?user_code=ABCD-EFGH",
-			interval:                5,
-			expiresIn:               600,
-			registrationExpires:     time.Unix(0, 0),
-		})
-	}},
 
 	// ---- resource-type picker ----
 	{"type", "picker", func(t *testing.T) model {
@@ -233,20 +171,18 @@ var viewCases = []viewCase{
 	{"list", "loaded", func(t *testing.T) model {
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		return step(m, samplePageMsg(m))
 	}},
 	{"list", "empty", func(t *testing.T) model {
 		// A type that returned no resources.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
-		return step(m, resourcesPageMsg{
-			gen:      m.gen,
-			ids:      nil,
-			props:    nil,
-			typeName: m.aws.typeName,
-			scopeKey: m.browseScopeKey(),
+		m.browse.List.Reset()
+		return step(m, browse.PageMsg{
+			Stamp: m.currentStamp(),
+			IDs:   nil,
+			Props: nil,
 		})
 	}},
 	{"list", "multi_column", func(t *testing.T) model {
@@ -255,11 +191,11 @@ var viewCases = []viewCase{
 		// shared sample set (and list/loaded) stays unchanged.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.cols = []string{"Arn", "State"}
+		m.browse.List.Cols = []string{"Arn", "State"}
 		// Re-sync table columns to the new selection (withSession propagated
 		// with the default single column).
 		m.propagateSize()
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		ids := []string{"i-aaa", "i-bbb"}
 		props := []string{
 			`{"InstanceId":"i-aaa","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-aaa","State":"running"}`,
@@ -271,7 +207,7 @@ var viewCases = []viewCase{
 		// A very long Arn exercises column truncation by the table at width 100.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		ids := []string{"i-longarn"}
 		props := []string{`{"InstanceId":"i-longarn","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-0123456789abcdef0123456789abcdef-this-is-a-deliberately-very-long-arn-to-force-truncation"}`}
 		return step(m, pageMsg(m, ids, props))
@@ -280,10 +216,10 @@ var viewCases = []viewCase{
 		// No property columns: Identifier takes the full width.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.cols = nil
+		m.browse.List.Cols = nil
 		// Re-sync table columns to the empty selection.
 		m.propagateSize()
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		return step(m, samplePageMsg(m))
 	}},
 	{"list", "more_below", func(t *testing.T) model {
@@ -293,11 +229,11 @@ var viewCases = []viewCase{
 		// constructing a >prefetchAhead-row buffer.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		m = step(m, samplePageMsg(m))
 		tok := "next-page-token"
-		m.resourceList.nextToken = &tok
-		m.resourceList.loading = false
+		m.browse.List.NextToken = &tok
+		m.browse.List.Loading = false
 		return m
 	}},
 	{"list", "loading_more", func(t *testing.T) model {
@@ -305,44 +241,44 @@ var viewCases = []viewCase{
 		// progress alongside the count loaded so far.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		m = step(m, samplePageMsg(m))
 		tok := "next-page-token"
-		m.resourceList.nextToken = &tok
-		m.resourceList.loading = true
+		m.browse.List.NextToken = &tok
+		m.browse.List.Loading = true
 		return m
 	}},
 	{"list", "error", func(t *testing.T) model {
 		// A failed page load opens the error modal (via the discriminated
-		// resourcesPageErrMsg, which also clears the list loading flag) over the
+		// browse.PageErrMsg, which also clears the list loading flag) over the
 		// current screen.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
-		return step(m, resourcesPageErrMsg{gen: m.gen, err: errStub("AWS::Foo::Bar does not support listing")})
+		m.browse.List.Reset()
+		return step(m, browse.PageErrMsg{Stamp: browseStamp{Gen: m.gen}, Err: errStub("AWS::Foo::Bar does not support listing")})
 	}},
 
 	// ---- resource detail ----
 	{"detail", "loaded", func(t *testing.T) model {
 		m := withSession(newTestModel(t))
 		m.state = screenResourceDetail
-		m.resourceDtl.reset("i-0abc123")
-		m.resourceDtl.show("i-0abc123", props.PropertiesToYAML(`{"InstanceId":"i-0abc123","State":"running","InstanceType":"t3.micro","Tags":[{"Key":"Name","Value":"web-1"}]}`))
+		m.browse.Detail.Reset("i-0abc123")
+		m.browse.Detail.Show("i-0abc123", props.PropertiesToYAML(`{"InstanceId":"i-0abc123","State":"running","InstanceType":"t3.micro","Tags":[{"Key":"Name","Value":"web-1"}]}`))
 		return m
 	}},
 	{"detail", "loading", func(t *testing.T) model {
 		// reset() with no detail content yet: the viewport shows "loading…".
 		m := withSession(newTestModel(t))
 		m.state = screenResourceDetail
-		m.resourceDtl.reset("i-0abc123")
+		m.browse.Detail.Reset("i-0abc123")
 		return m
 	}},
 	{"detail", "no_properties", func(t *testing.T) model {
 		// An empty pretty body renders "(no properties returned)".
 		m := withSession(newTestModel(t))
 		m.state = screenResourceDetail
-		m.resourceDtl.reset("i-0abc123")
-		m.resourceDtl.show("i-0abc123", "")
+		m.browse.Detail.Reset("i-0abc123")
+		m.browse.Detail.Show("i-0abc123", "")
 		return m
 	}},
 
@@ -354,7 +290,7 @@ var viewCases = []viewCase{
 		m.state = screenResourceList
 		m.overlay = overlayColumns
 		available := []string{"Arn", "InstanceType", "PrivateIpAddress", "State", "SubnetId"}
-		m.columnPicker.open(available, []string{"State", "Arn"})
+		m.browse.Columns.Open(available, []string{"State", "Arn"})
 		m.propagateSize()
 		return m
 	}},
@@ -364,9 +300,9 @@ var viewCases = []viewCase{
 		m.state = screenResourceList
 		m.overlay = overlayColumns
 		available := []string{"Arn", "InstanceType", "PrivateIpAddress", "State", "SubnetId"}
-		m.columnPicker.open(available, []string{"State", "Arn"})
-		m.columnPicker.tbl.SetCursor(2)
-		m.columnPicker.rebuildRows()
+		m.browse.Columns.Open(available, []string{"State", "Arn"})
+		m.browse.Columns.Tbl.SetCursor(2)
+		m.browse.Columns.RebuildRows()
 		m.propagateSize()
 		return m
 	}},
@@ -376,7 +312,7 @@ var viewCases = []viewCase{
 		m.state = screenResourceList
 		m.overlay = overlayColumns
 		available := []string{"Arn", "InstanceType", "PrivateIpAddress", "State", "SubnetId"}
-		m.columnPicker.open(available, nil)
+		m.browse.Columns.Open(available, nil)
 		m.propagateSize()
 		return m
 	}},
@@ -386,7 +322,7 @@ var viewCases = []viewCase{
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.overlay = overlayColumns
-		m.columnPicker.open([]string{"Arn", "State"}, []string{"Arn"})
+		m.browse.Columns.Open([]string{"Arn", "State"}, []string{"Arn"})
 		m.status = "schema unavailable; columns from observed data"
 		m.propagateSize()
 		return m
@@ -398,9 +334,9 @@ var viewCases = []viewCase{
 		// selected row's identifier; header shows the [confirm] label.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		m = step(m, samplePageMsg(m))
-		m.resourceList.tbl.SetCursor(m.resourceList.idIndex["bucket-beta"])
+		m.browse.List.Tbl.SetCursor(m.browse.List.IDIndex["bucket-beta"])
 		m.openDeleteOverlay()
 		return m
 	}},
@@ -427,7 +363,3 @@ func TestViews(t *testing.T) {
 		})
 	}
 }
-
-type errStub string
-
-func (e errStub) Error() string { return string(e) }

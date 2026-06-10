@@ -139,81 +139,55 @@ func (m *model) regionListerForCredential(resolved credentialResolution) regionL
 	return awsclient.AccountRegionLister{Account: account.NewFromConfig(cfg)}
 }
 
-func (m *model) typeLister() typeLister {
-	if m.providers.types != nil {
-		return m.providers.types(m.aws)
+// resolveActive encodes the active-browse client-resolution ladder once:
+// provider override → active RegionScope runtime → (groupRead only) the
+// group's primary member → the session's own clients. groupRead marks client
+// kinds a group browse may serve from its first member: type listing and
+// schema description are region-agnostic reads, while resource listing,
+// mutation, and the detail lanes must bind to a specific member scope (their
+// callers route per-member through the ForScope resolvers instead).
+func resolveActive[T any](m *model, override func(*awsSession) T, fromRuntime func(*resourceContextRuntime) T, fromSession func(*awsSession) T, groupRead bool) T {
+	if override != nil {
+		return override(m.aws)
 	}
 	if m.activeRegionScope != nil {
-		return m.activeRegionScope.typeLister()
+		return fromRuntime(m.activeRegionScope)
 	}
-	if member := m.primaryGroupMember(); member != nil {
-		return member.typeLister()
+	if groupRead {
+		if member := m.primaryGroupMember(); member != nil {
+			return fromRuntime(member)
+		}
 	}
-	return m.aws.typeLister()
+	return fromSession(m.aws)
+}
+
+func (m *model) typeLister() typeLister {
+	return resolveActive(m, m.providers.types, (*resourceContextRuntime).typeLister, (*awsSession).typeLister, true)
 }
 
 func (m *model) resourceLister() resourceLister {
-	if m.providers.resources != nil {
-		return m.providers.resources(m.aws)
-	}
-	if m.activeRegionScope != nil {
-		return m.activeRegionScope.resourceLister()
-	}
-	return m.aws.resourceLister()
+	return resolveActive(m, m.providers.resources, (*resourceContextRuntime).resourceLister, (*awsSession).resourceLister, false)
 }
 
 func (m *model) schemaDescriber() schemaDescriber {
-	if m.providers.schema != nil {
-		return m.providers.schema(m.aws)
-	}
-	if m.activeRegionScope != nil {
-		return m.activeRegionScope.schemaDescriber()
-	}
-	if member := m.primaryGroupMember(); member != nil {
-		return member.schemaDescriber()
-	}
-	return m.aws.schemaDescriber()
+	return resolveActive(m, m.providers.schema, (*resourceContextRuntime).schemaDescriber, (*awsSession).schemaDescriber, true)
 }
 
 func (m *model) mutator() resourceMutator {
-	if m.providers.mutator != nil {
-		return m.providers.mutator(m.aws)
-	}
-	if m.activeRegionScope != nil {
-		return m.activeRegionScope.mutator()
-	}
-	return m.aws.mutator()
+	return resolveActive(m, m.providers.mutator, (*resourceContextRuntime).mutator, (*awsSession).mutator, false)
 }
 
 func (m *model) mutationWaiter() mutationWaiter {
-	if m.providers.waiter != nil {
-		return m.providers.waiter(m.aws)
-	}
-	if m.activeRegionScope != nil {
-		return m.activeRegionScope.mutationWaiter()
-	}
-	return m.aws.mutationWaiter()
+	return resolveActive(m, m.providers.waiter, (*resourceContextRuntime).mutationWaiter, (*awsSession).mutationWaiter, false)
 }
 
 func (m *model) detailGetter() fetch.DetailGetter {
-	if m.providers.detail != nil {
-		return m.providers.detail(m.aws)
-	}
-	if m.activeRegionScope != nil {
-		return m.activeRegionScope.detailGetter()
-	}
-	return m.aws.detailGetter()
+	return resolveActive(m, m.providers.detail, (*resourceContextRuntime).detailGetter, (*awsSession).detailGetter, false)
 }
 
 // priorityDetailGetter resolves the foreground (priority) detail lane's getter.
 func (m *model) priorityDetailGetter() fetch.DetailGetter {
-	if m.providers.detail != nil {
-		return m.providers.detail(m.aws)
-	}
-	if m.activeRegionScope != nil {
-		return m.activeRegionScope.priorityDetailGetter()
-	}
-	return m.aws.priorityDetailGetter()
+	return resolveActive(m, m.providers.detail, (*resourceContextRuntime).priorityDetailGetter, (*awsSession).priorityDetailGetter, false)
 }
 
 func (m *model) primaryGroupMember() *resourceContextRuntime {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -66,16 +67,13 @@ type deleteBatchDoneMsg struct {
 	err     error
 }
 
-func (s *resourceListScreen) markedDeleteTargets(m *model) []deleteTarget {
-	if s.markCount() == 0 {
+func (m *model) markedDeleteTargets() []deleteTarget {
+	refs := m.browse.List.MarkedRefs(m)
+	if len(refs) == 0 {
 		return nil
 	}
-	targets := make([]deleteTarget, 0, s.markCount())
-	for i, id := range s.ids {
-		ref := resourceRef{scope: s.scopeAt(m, i), identifier: id}
-		if !s.tbl.Marked(ref) {
-			continue
-		}
+	targets := make([]deleteTarget, 0, len(refs))
+	for _, ref := range refs {
 		targets = append(targets, m.deleteTargetForRef(ref))
 	}
 	return targets
@@ -86,25 +84,25 @@ func (m *model) selectedDeleteTargets() []deleteTarget {
 		return nil
 	}
 	if m.state == screenResourceDetail {
-		ref := m.resourceDtl.ref(m)
-		if ref.identifier == "" {
+		ref := m.browse.Detail.Ref(m.browseScope())
+		if ref.Identifier == "" {
 			return nil
 		}
 		return []deleteTarget{m.deleteTargetForRef(ref)}
 	}
-	if m.resourceList.markCount() > 0 {
-		return m.resourceList.markedDeleteTargets(m)
+	if m.browse.List.MarkCount() > 0 {
+		return m.markedDeleteTargets()
 	}
-	ref := m.resourceList.selectedRef(m)
-	if ref.identifier == "" {
+	ref := m.browse.List.SelectedRef(m)
+	if ref.Identifier == "" {
 		return nil
 	}
 	return []deleteTarget{m.deleteTargetForRef(ref)}
 }
 
 func (m *model) deleteTargetForRef(ref resourceRef) deleteTarget {
-	ref = ref.withScopeFallback(m.browseScope())
-	origin := m.originForScope(ref.scope)
+	ref = ref.WithScopeFallback(m.browseScope())
+	origin := m.originForScope(ref.Scope)
 	typeName := ""
 	if m.aws != nil {
 		typeName = m.aws.typeName
@@ -152,7 +150,7 @@ func (m *model) submitDeleteBatch() tea.Cmd {
 	}
 	m.deleteBatch.Status = deleteBatchRunning
 	if len(m.deleteBatch.Targets) == 1 {
-		m.status = "deleting " + m.deleteBatch.Targets[0].Ref.identifier + "…"
+		m.status = "deleting " + m.deleteBatch.Targets[0].Ref.Identifier + "…"
 	} else {
 		m.status = fmt.Sprintf("deleting %d resource(s)…", len(m.deleteBatch.Targets))
 	}
@@ -200,18 +198,18 @@ func (m *model) launchDeleteTarget(index int) tea.Cmd {
 }
 
 func (m *model) deleteTargetMutator(target deleteTarget) (resourceMutator, error) {
-	return m.mutatorForScope(target.Ref.scope)
+	return m.mutatorForScope(target.Ref.Scope)
 }
 
 func (m *model) deleteTargetWaiter(target deleteTarget) (mutationWaiter, error) {
-	return m.mutationWaiterForScope(target.Ref.scope)
+	return m.mutationWaiterForScope(target.Ref.Scope)
 }
 
 func deleteBatchStartCmd(mut resourceMutator, batchID, gen, index int, target deleteTarget) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 		defer cancel()
-		token, err := mut.DeleteResource(ctx, target.TypeName, target.Ref.identifier)
+		token, err := mut.DeleteResource(ctx, target.TypeName, target.Ref.Identifier)
 		return deleteBatchStartedMsg{batchID: batchID, gen: gen, index: index, target: target, token: token, err: err}
 	}
 }
@@ -271,7 +269,7 @@ func (m *model) deleteBatchTargetSucceeded(index int) {
 
 func (m *model) deleteBatchTargetFailed(index int, target deleteTarget, err error) tea.Cmd {
 	delete(m.deleteBatch.InFlight, index)
-	reason := formatAWSError(err)
+	reason := awserror.Format(err)
 	m.deleteBatch.Failures = append(m.deleteBatch.Failures, deleteFailure{Target: target, Reason: reason})
 	if m.deleteBatch.IgnoreFurtherErrors {
 		return m.launchNextDeleteChunk()
@@ -328,6 +326,6 @@ func (m *model) finishDeleteBatch() tea.Cmd {
 	} else {
 		m.status = fmt.Sprintf("deleted %d resource(s)", total)
 	}
-	m.resourceList.clearMarks(m)
+	m.browse.List.ClearMarks(m)
 	return m.reloadResourceList()
 }

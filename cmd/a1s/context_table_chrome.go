@@ -4,6 +4,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
 func (s *contextTableScreen) emptyMessage() string {
@@ -41,37 +43,18 @@ func (s *contextTableScreen) displayTitle() string {
 }
 
 func (s *contextTableScreen) helpBindings(m *model) []key.Binding {
-	switch s.mode {
-	case contextTableModeAssumeRolePrompt:
-		return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
-	case contextTableModeResourceCredentialSelect:
-		return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
-	case contextTableModeResourceRegionPicker:
-		return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
-	case contextTableModeDeletePrompt:
-		return []key.Binding{m.keys.Select, m.keys.Back}
-	case contextTableModeA1SSSOAccountRoles:
-		return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding, m.keys.Back}
-	case contextTableModeA1SSOAliasPrompt:
-		return []key.Binding{m.keys.Select, m.keys.Back}
-	case contextTableModeSSORegistrationModal:
-		return []key.Binding{
-			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
-			key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
-			m.keys.Back,
-		}
-	case contextTableModeRenamePrompt:
-		return []key.Binding{m.keys.Select, m.keys.Back}
-	case contextTableModeSSOPrompt:
-		return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
-	case contextTableModeSDKPrompt:
-		return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
-	case contextTableModeGroupPrompt:
-		return []key.Binding{m.keys.Select, m.keys.Back}
+	if e, ok := contextModeRegistry[s.mode]; ok {
+		return e.helpBindings(s, m)
 	}
-	out := []key.Binding{m.keys.Up, m.keys.Down}
+	return s.tableModeHelpBindings(m)
+}
+
+// tableModeHelpBindings is the base table's help: per-kind creation verbs plus
+// movement and marks.
+func (s *contextTableScreen) tableModeHelpBindings(m *model) []key.Binding {
+	out := []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down}
 	if s.kind == contextTableResources {
-		out = append(out, m.keys.Select)
+		out = append(out, m.browse.Session.Keys.Select)
 	}
 	switch s.kind {
 	case contextTableCredentials:
@@ -80,59 +63,44 @@ func (s *contextTableScreen) helpBindings(m *model) []key.Binding {
 			key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sdk")),
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "sso-reg")),
 			key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sso-role")),
-			m.keys.Delete,
+			m.browse.Session.Keys.Delete,
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
-			rowMarkHelpBinding,
-			rowMarkRangeHelpBinding,
-			rowClearMarksHelpBinding,
+			appkeys.RowMark,
+			appkeys.RowMarkRange,
+			appkeys.RowClearMarks,
 		)
 	case contextTableSSO:
 		out = append(out,
 			key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "new")),
-			m.keys.Delete,
+			m.browse.Session.Keys.Delete,
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 		)
 	case contextTableResources:
 		out = append(out,
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "region")),
 			key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "group")),
-			m.keys.Delete,
+			m.browse.Session.Keys.Delete,
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
-			rowMarkHelpBinding,
-			rowMarkRangeHelpBinding,
-			rowClearMarksHelpBinding,
+			appkeys.RowMark,
+			appkeys.RowMarkRange,
+			appkeys.RowClearMarks,
 		)
 	case contextTableAliases:
 		// Read-only table.
 	}
-	return append(out, m.keys.Back)
+	return append(out, m.browse.Session.Keys.Back)
 }
 
 func (s *contextTableScreen) helpLayout(m *model) helpLayout {
-	switch s.mode {
-	case contextTableModeResourceCredentialSelect:
-		return helpLayout{Footer: contextTableFooter(m, true, false, true)}
-	case contextTableModeResourceRegionPicker:
-		return helpLayout{Footer: contextTableFooter(m, true, false, true)}
-	case contextTableModeA1SSSOAccountRoles:
-		return helpLayout{
-			Header: []key.Binding{key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename"))},
-			Footer: contextTableFooter(m, true, false, true),
-		}
-	case contextTableModeSSORegistrationModal:
-		return helpLayout{
-			Header: []key.Binding{
-				key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
-				key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
-			},
-			Footer: []key.Binding{m.keys.Back},
-		}
-	case contextTableModeTable:
+	e, ok := contextModeRegistry[s.mode]
+	if !ok {
 		return s.tableHelpLayout(m)
-	default:
-		b := s.helpBindings(m)
-		return helpLayout{Header: headerHelpBindings(b), Footer: b}
 	}
+	if e.helpLayout != nil {
+		return e.helpLayout(s, m)
+	}
+	b := s.helpBindings(m)
+	return helpLayout{Header: headerHelpBindings(b), Footer: b}
 }
 
 func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
@@ -144,7 +112,7 @@ func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
 				key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sdk")),
 				key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "sso-reg")),
 				key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sso-role")),
-				m.keys.Delete,
+				m.browse.Session.Keys.Delete,
 				key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 			},
 			Footer: contextTableFooter(m, false, true, true),
@@ -153,7 +121,7 @@ func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
 		return helpLayout{
 			Header: []key.Binding{
 				key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "new")),
-				m.keys.Delete,
+				m.browse.Session.Keys.Delete,
 				key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 			},
 			Footer: contextTableFooter(m, false, true, false),
@@ -163,7 +131,7 @@ func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
 			Header: []key.Binding{
 				key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "region")),
 				key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "group")),
-				m.keys.Delete,
+				m.browse.Session.Keys.Delete,
 				key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 			},
 			Footer: contextTableFooter(m, true, true, true),
@@ -176,16 +144,16 @@ func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
 }
 
 func contextTableFooter(m *model, selectKey, commandKey, marks bool) []key.Binding {
-	out := []key.Binding{m.keys.Up, m.keys.Down}
+	out := []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down}
 	if selectKey {
-		out = append(out, m.keys.Select)
+		out = append(out, m.browse.Session.Keys.Select)
 	}
-	out = append(out, m.keys.Back)
+	out = append(out, m.browse.Session.Keys.Back)
 	if commandKey {
-		out = append(out, m.keys.Filter)
+		out = append(out, m.browse.Session.Keys.Filter)
 	}
 	if marks {
-		out = append(out, rowMarkHelpBinding, rowMarkRangeHelpBinding, rowClearMarksHelpBinding)
+		out = append(out, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks)
 	}
 	return out
 }
@@ -242,11 +210,9 @@ func (s *contextTableScreen) columns() []table.Column {
 	}
 }
 
-type columnSpec struct {
-	Title   string
-	Width   int
-	FlexMin int
-}
+// columnSpec/contextColumns alias the generic flex layout in
+// internal/tui/tableview.
+type columnSpec = tableview.ColumnSpec
 
 func (s *contextTableScreen) resCredentialColumns() []table.Column {
 	w := s.w
@@ -274,31 +240,7 @@ func (s *contextTableScreen) resRegionColumns() []table.Column {
 }
 
 func contextColumns(width int, specs []columnSpec) []table.Column {
-	fixed := 0
-	flex := -1
-	for i, spec := range specs {
-		if spec.FlexMin > 0 {
-			flex = i
-			fixed += spec.FlexMin
-			continue
-		}
-		fixed += spec.Width
-	}
-	if flex >= 0 {
-		extra := width - fixed
-		if extra > 0 {
-			specs[flex].FlexMin += extra
-		}
-	}
-	out := make([]table.Column, len(specs))
-	for i, spec := range specs {
-		w := spec.Width
-		if spec.FlexMin > 0 {
-			w = spec.FlexMin
-		}
-		out[i] = table.Column{Title: spec.Title, Width: w}
-	}
-	return out
+	return tableview.FlexColumns(width, specs)
 }
 
 func fitColumnWidth(title string, rows []table.Row, index, minWidth, maxWidth int) int {

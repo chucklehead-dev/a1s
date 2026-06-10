@@ -832,3 +832,19 @@ func (c SSOCreds) registrationValidAt(now time.Time) bool {
 		!c.RegistrationExpires.IsZero() &&
 		now.Before(c.RegistrationExpires)
 }
+
+// Clone returns a deep copy of the config via its YAML form, the same encoding
+// persistence uses. Mutation flows snapshot the config before optimistic edits
+// so a failed validation can restore it exactly; the round-trip stays a correct
+// deep copy automatically as fields are added.
+func (c Config) Clone() (Config, error) {
+	raw, err := yaml.Marshal(c)
+	if err != nil {
+		return Config{}, err
+	}
+	var out Config
+	if err := yaml.Unmarshal(raw, &out); err != nil {
+		return Config{}, err
+	}
+	return out, nil
+}

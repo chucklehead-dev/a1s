@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"testing"
 	"time"
 
@@ -32,15 +33,15 @@ func (g *fakeGetter) GetDetail(ctx context.Context, typeName, id string) (string
 }
 
 // drain reads n streamed results from the fetcher and adapts them into the UI's
-// resourceDetailReadyMsg, so a test can feed them back through step(). Fails on
+// browse.DetailReadyMsg, so a test can feed them back through step(). Fails on
 // timeout.
-func drain(t *testing.T, f *fetch.Fetcher, n int) []resourceDetailReadyMsg {
+func drain(t *testing.T, f *fetch.Fetcher, n int) []browse.DetailReadyMsg {
 	t.Helper()
-	out := make([]resourceDetailReadyMsg, 0, n)
+	out := make([]browse.DetailReadyMsg, 0, n)
 	for i := 0; i < n; i++ {
 		select {
 		case r := <-f.Results():
-			out = append(out, detailResultToMsg(r))
+			out = append(out, browse.DetailResultToMsg(r))
 		case <-time.After(2 * time.Second):
 			t.Fatalf("timed out waiting for result %d/%d", i+1, n)
 		}

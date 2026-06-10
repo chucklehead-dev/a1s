@@ -130,7 +130,7 @@ func (s *credentialPromptScreen) view(m *model) string {
 }
 
 func (s *credentialPromptScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Select, m.keys.Back}
+	return []key.Binding{m.browse.Session.Keys.Select, m.browse.Session.Keys.Back}
 }
 
 func (m *model) openCredentialChallengePrompt(err error, retry credentialChallengeRetry) bool {
@@ -179,17 +179,11 @@ func (m *model) startCredentialSsoAuthorization() tea.Cmd {
 
 func (m *model) completeCredentialPromptSsoAuthorization(status string) tea.Cmd {
 	retry := m.restoreAfterCredentialPrompt(status)
-	m.deviceAuthSso = nil
-	m.deviceAuthSSORegistrationID = ""
-	m.deviceAuthReturnState = 0
 	return m.retryCredentialChallenge(retry)
 }
 
 func (m *model) cancelCredentialPromptSsoAuthorization(status string) tea.Cmd {
 	_ = m.restoreAfterCredentialPrompt(status)
-	m.deviceAuthSso = nil
-	m.deviceAuthSSORegistrationID = ""
-	m.deviceAuthReturnState = 0
 	return nil
 }
 

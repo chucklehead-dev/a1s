@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
 	"sort"
 	"strings"
 
@@ -32,7 +35,7 @@ type contextSSORoleFlow struct {
 	ssoIDs        []config.CredentialID
 	selectedSso   config.CredentialID
 	fingerprints  map[config.CredentialID]string
-	load          loadProgress
+	load          loadprogress.Tracker
 	accountsKnown int
 	accountsDone  int
 	freshStarted  map[config.CredentialID]bool
@@ -105,10 +108,6 @@ func (s *contextTableScreen) selectedSSORegistrationIDs(m *model) []config.Crede
 		return nil
 	}
 	return []config.CredentialID{credential.ID}
-}
-
-func (s *contextTableScreen) openA1SSSOAccountRoles(m *model, id config.CredentialID) tea.Cmd {
-	return s.openA1SSSOAccountRolesForIDs(m, []config.CredentialID{id})
 }
 
 func (s *contextTableScreen) openA1SSSOAccountRolesForIDs(m *model, ids []config.CredentialID) tea.Cmd {
@@ -189,13 +188,13 @@ func (f *contextSSORoleFlow) update(s *contextTableScreen, m *model, msg tea.Msg
 		return nil
 	case tea.KeyPressMsg:
 		switch {
-		case resourceMarkRangeKey(msg):
+		case browse.MarkRangeKey(msg):
 			f.markRangeToCursor(s)
 			return nil
-		case resourceClearMarksKey(msg):
+		case browse.ClearMarksKey(msg):
 			f.clearMarks(s)
 			return nil
-		case resourceToggleMarkKey(msg):
+		case browse.ToggleMarkKey(msg):
 			f.toggleCurrentMark(s)
 			return nil
 		}
@@ -285,15 +284,11 @@ func (f *contextSSORoleFlow) finishLoad(m *model) {
 func (f *contextSSORoleFlow) handleLoadErr(m *model, err error) {
 	f.finishLoad(m)
 	if len(f.rows) == 0 {
-		f.err = formatAWSError(err)
+		f.err = awserror.Format(err)
 	} else {
 		f.err = ""
 		m.status = "⚠ could not refresh account/role rows; using cached rows"
 	}
-}
-
-func (s *contextTableScreen) openA1SSOAliasPrompt(m *model) tea.Cmd {
-	return s.ssoRoleFlow.openAliasPrompt(s, m)
 }
 
 func (f *contextSSORoleFlow) openAliasPrompt(s *contextTableScreen, m *model) tea.Cmd {
@@ -311,24 +306,23 @@ func (f *contextSSORoleFlow) openAliasPrompt(s *contextTableScreen, m *model) te
 	return s.forms.rename.Focus(contextRenameAliasField)
 }
 
-func (s *contextTableScreen) updateA1SSOAliasPrompt(m *model, msg tea.Msg) tea.Cmd {
-	return s.ssoRoleFlow.updateAliasPrompt(s, m, msg)
+func (s *contextTableScreen) ssoAliasPromptSpec() contextFormPrompt {
+	return contextFormPrompt{
+		form:         &s.forms.rename,
+		title:        "Rename SSO Role Alias",
+		footer:       "enter save | esc cancel",
+		cancelStatus: "SSO role alias rename cancelled",
+		// The alias prompt nests inside the account/role picker; esc returns
+		// there, not to the table.
+		cancelMode: contextTableModeA1SSSOAccountRoles,
+		onCancel:   func() { s.ssoRoleFlow.renameIndex = -1 },
+		fields:     []contextFormPromptField{{name: contextRenameAliasField, label: "Alias"}},
+		submit:     func(m *model) tea.Cmd { return s.ssoRoleFlow.submitAliasRename(s, m) },
+	}
 }
 
-func (f *contextSSORoleFlow) updateAliasPrompt(s *contextTableScreen, m *model, msg tea.Msg) tea.Cmd {
-	if km, ok := msg.(tea.KeyPressMsg); ok {
-		switch km.String() {
-		case "enter":
-			return f.submitAliasRename(s, m)
-		case "esc":
-			s.mode = contextTableModeA1SSSOAccountRoles
-			f.renameIndex = -1
-			s.forms.rename.Blur()
-			m.status = "SSO role alias rename cancelled"
-			return nil
-		}
-	}
-	return s.forms.rename.Update(msg)
+func (s *contextTableScreen) updateA1SSOAliasPrompt(m *model, msg tea.Msg) tea.Cmd {
+	return s.updateFormPrompt(m, msg, s.ssoAliasPromptSpec())
 }
 
 func (f *contextSSORoleFlow) submitAliasRename(s *contextTableScreen, m *model) tea.Cmd {
@@ -363,25 +357,13 @@ func (f *contextSSORoleFlow) submitAliasRename(s *contextTableScreen, m *model) 
 	return nil
 }
 
-func (s *contextTableScreen) setA1SSOAccountRoleRows(m *model, items []accountRoleItem) {
-	s.ssoRoleFlow.setRows(s, m, items)
-}
-
 func (f *contextSSORoleFlow) setRows(s *contextTableScreen, m *model, items []accountRoleItem) {
 	f.rows = nil
 	f.addRows(s, m, f.selectedSso, items)
 }
 
-func (s *contextTableScreen) addA1SSOAccountRoleRows(m *model, registrationID config.CredentialID, items []accountRoleItem) {
-	s.ssoRoleFlow.addRows(s, m, registrationID, items)
-}
-
 func (f *contextSSORoleFlow) addRows(s *contextTableScreen, m *model, registrationID config.CredentialID, items []accountRoleItem) {
 	f.mergeRows(s, m, registrationID, items, false)
-}
-
-func (s *contextTableScreen) replaceA1SSOAccountRoleRows(m *model, registrationID config.CredentialID, items []accountRoleItem) {
-	s.ssoRoleFlow.replaceRows(s, m, registrationID, items)
 }
 
 func (f *contextSSORoleFlow) replaceRows(s *contextTableScreen, m *model, registrationID config.CredentialID, items []accountRoleItem) {
@@ -460,10 +442,6 @@ func sortA1SSOAccountRoleRows(rows []a1sAccountRoleRow) {
 	})
 }
 
-func (s *contextTableScreen) a1sAccountRoleRowIndex(key string) int {
-	return s.ssoRoleFlow.rowIndex(key)
-}
-
 func (f *contextSSORoleFlow) rowIndex(key string) int {
 	for i, row := range f.rows {
 		if row.accountRoleKey() == key {
@@ -471,10 +449,6 @@ func (f *contextSSORoleFlow) rowIndex(key string) int {
 		}
 	}
 	return -1
-}
-
-func (s *contextTableScreen) rebuildA1SSOAccountRoleRows() {
-	s.ssoRoleFlow.rebuildRows(s)
 }
 
 func (f *contextSSORoleFlow) rebuildRows(s *contextTableScreen) {
@@ -546,7 +520,12 @@ func (f *contextSSORoleFlow) submit(s *contextTableScreen, m *model) tea.Cmd {
 		m.status = "⚠ mark account/role rows to create"
 		return nil
 	}
-	oldLen := len(m.cfg.Credentials)
+	// Build the new credentials against a scratch copy first so the no-op case
+	// (everything already exists) keeps its early return, while ID generation
+	// still dedupes against credentials created earlier in the same batch.
+	scratch := m.cfg
+	scratch.Credentials = append([]config.Credential(nil), m.cfg.Credentials...)
+	toCreate := make([]config.Credential, 0, len(selected))
 	for _, key := range selected {
 		idx := f.rowIndex(key)
 		if idx < 0 {
@@ -556,8 +535,8 @@ func (f *contextSSORoleFlow) submit(s *contextTableScreen, m *model) tea.Cmd {
 		if row.exists {
 			continue
 		}
-		m.cfg.Credentials = append(m.cfg.Credentials, config.Credential{
-			ID:       newCredentialID(row.alias, m.cfg),
+		credential := config.Credential{
+			ID:       newCredentialID(row.alias, scratch),
 			Alias:    row.alias,
 			Provider: config.CredentialProviderSSORole,
 			SSORole: &config.SSORoleCredentialProvider{
@@ -566,21 +545,23 @@ func (f *contextSSORoleFlow) submit(s *contextTableScreen, m *model) tea.Cmd {
 				AccountName:              row.item.accountName,
 				RoleName:                 row.item.roleName,
 			},
-		})
+		}
+		toCreate = append(toCreate, credential)
+		scratch.Credentials = append(scratch.Credentials, credential)
 	}
-	created := len(m.cfg.Credentials) - oldLen
-	if created == 0 {
+	if len(toCreate) == 0 {
 		m.status = "⚠ selected account/role rows already exist"
 		return nil
 	}
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		m.cfg.Credentials = m.cfg.Credentials[:oldLen]
+	if issues := m.applyConfigMutation(func(cfg *config.Config) {
+		cfg.Credentials = append(cfg.Credentials, toCreate...)
+	}); len(issues) > 0 {
 		m.status = "⚠ could not create credentials: " + strings.Join(issues, "; ")
 		return nil
 	}
 	m.persistConfig()
 	s.mode = contextTableModeTable
 	_ = s.open(m, contextTableCredentials)
-	m.status = fmt.Sprintf("created %d SSO role credential(s)", created)
+	m.status = fmt.Sprintf("created %d SSO role credential(s)", len(toCreate))
 	return nil
 }

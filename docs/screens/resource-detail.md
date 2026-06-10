@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_resourcedetail.go`
 
-`resourceDetailScreen` shows one resource's pretty-printed properties in a
+`browse.DetailScreen` (internal/app/browse) shows one resource's pretty-printed properties in a
 viewport. It is opened from the resource list and can render from cached detail
 or from a priority detail fetch.
 

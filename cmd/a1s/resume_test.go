@@ -291,8 +291,8 @@ func TestResume_ActiveGroupScopeTarget(t *testing.T) {
 	if got := []config.RegionScopeID{m.activeGroupMembers[0].id(), m.activeGroupMembers[1].id()}; !reflect.DeepEqual(got, []config.RegionScopeID{"west", "east"}) {
 		t.Fatalf("activeGroupMembers = %v, want [west east]", got)
 	}
-	if m.groupPageLoads != 2 {
-		t.Fatalf("groupPageLoads = %d, want one first-page load per member", m.groupPageLoads)
+	if m.groupBrowse.pageLoads != 2 {
+		t.Fatalf("groupPageLoads = %d, want one first-page load per member", m.groupBrowse.pageLoads)
 	}
 	if m.aws == nil || m.aws.accountName != "both" || m.aws.roleName != "GroupScope" || m.aws.typeName != "AWS::S3::Bucket" {
 		t.Fatalf("display aws session = %#v, want group display scope", m.aws)
@@ -357,14 +357,14 @@ func TestInitResumeWithCachedContextDrainsIntoResourceList(t *testing.T) {
 	if lister.gotType != "AWS::S3::Bucket" {
 		t.Fatalf("resource lister type = %q, want AWS::S3::Bucket", lister.gotType)
 	}
-	if m.resourceList.loading {
+	if m.browse.List.Loading {
 		t.Fatal("resource list is still marked loading")
 	}
-	if got, want := m.resourceList.ids, []string{"bucket-a"}; !reflect.DeepEqual(got, want) {
+	if got, want := m.browse.List.IDs, []string{"bucket-a"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ids = %v, want %v", got, want)
 	}
 	wantRow := []string{"bucket-a", "arn:aws:s3:::bucket-a", "prod"}
-	if got := []string(m.resourceList.rows[0]); !reflect.DeepEqual(got, wantRow) {
+	if got := []string(m.browse.List.Rows[0]); !reflect.DeepEqual(got, wantRow) {
 		t.Fatalf("row = %v, want %v", got, wantRow)
 	}
 }

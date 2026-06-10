@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"strings"
 	"time"
 
@@ -61,7 +63,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 			}) {
 				return false
 			}
-			m.status = "⚠ " + formatAWSError(err)
+			m.status = "⚠ " + awserror.Format(err)
 			return false
 		}
 		m.activeTarget = ref
@@ -84,7 +86,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 			}) {
 				return false
 			}
-			m.status = "⚠ " + formatAWSError(err)
+			m.status = "⚠ " + awserror.Format(err)
 			return false
 		}
 		m.activeTarget = ref
@@ -140,6 +142,16 @@ func awsSessionForGroupScope(group config.GroupScope, members []*resourceContext
 	}
 }
 
+// groupBrowse tracks the in-flight state of browsing a GroupScope: how many
+// member page loads are pending (drives the spinner and the list loading flag)
+// and the per-member listing errors collected for the grouped-errors overlay.
+// Reset when a browse starts (startResourceList) and when scope state is torn
+// down (context deletion).
+type groupBrowse struct {
+	listingErrors []listingError
+	pageLoads     int
+}
+
 func (m *model) loadGroupResourcePages(nextTokens map[config.RegionScopeID]*string) tea.Cmd {
 	if m.activeGroupScopeID == "" || len(m.activeGroupMembers) == 0 {
 		return nil
@@ -158,7 +170,7 @@ func (m *model) loadGroupResourcePages(nextTokens map[config.RegionScopeID]*stri
 		}
 		cmds = append(cmds, m.loadGroupResourcePageCmd(member, targetScope, rowScope, nextToken))
 	}
-	m.groupPageLoads = len(cmds)
+	m.groupBrowse.pageLoads = len(cmds)
 	return tea.Batch(cmds...)
 }
 
@@ -170,46 +182,42 @@ func (m *model) loadNextGroupResourcePage(rowScope browseScope, nextToken *strin
 	if member == nil {
 		return nil
 	}
-	m.groupPageLoads++
+	m.groupBrowse.pageLoads++
 	m.spinnerActive = true
 	return m.loadGroupResourcePageCmd(member, groupContextBrowseScope(m.activeGroupScopeID), resourceContextBrowseScope(member.id()), nextToken)
 }
 
 func (m *model) loadGroupResourcePageCmd(member *resourceContextRuntime, targetScope, rowScope browseScope, nextToken *string) tea.Cmd {
-	return loadResourcesForTargetScopeCmd(
+	return browse.LoadPageForTarget(
 		member.resourceLister(),
 		m.gen,
 		m.aws.typeName,
 		targetScope,
 		rowScope,
 		nextToken,
-		m.fetchCfg.PageSize,
+		m.browse.Session.FetchCfg.PageSize,
 	)
 }
 
 func (m *model) groupMemberByScope(scope browseScope) *resourceContextRuntime {
-	if scope.resourceContextID == "" {
+	if scope.RegionID == "" {
 		return nil
 	}
 	for _, member := range m.activeGroupMembers {
-		if member.id() == scope.resourceContextID {
+		if member.id() == scope.RegionID {
 			return member
 		}
 	}
 	return nil
 }
 
-type groupOrigin struct {
-	Context   string
-	Identity  string
-	AccountID string
-	Region    string
-}
+// groupOrigin aliases the browse cluster's row-provenance label type.
+type groupOrigin = browse.Origin
 
 func (m *model) groupOriginForScope(scope browseScope) groupOrigin {
-	out := groupOrigin{Context: string(scope.resourceContextID)}
+	out := groupOrigin{Context: string(scope.RegionID)}
 	if out.Context == "" {
-		out.Context = scope.cacheKey()
+		out.Context = scope.CacheKey()
 	}
 	member := m.groupMemberByScope(scope)
 	if member == nil {
@@ -264,42 +272,42 @@ func (m *model) groupAlias() string {
 	return string(m.activeGroupScopeID)
 }
 
-func (m *model) recordGroupListingError(msg resourcesPageErrMsg) {
-	member := m.groupMemberByScope(msg.scope)
+func (m *model) recordGroupListingError(msg browse.PageErrMsg) {
+	member := m.groupMemberByScope(msg.RowScope)
 	err := listingError{
 		GroupScopeID:  m.activeGroupScopeID,
-		RegionScopeID: msg.scope.resourceContextID,
-		ResourceType:  msg.typeName,
+		RegionScopeID: msg.RowScope.RegionID,
+		ResourceType:  msg.Stamp.TypeName,
 		OccurredAt:    time.Now(),
-		Err:           msg.err,
+		Err:           msg.Err,
 	}
 	if member != nil {
 		err.Alias = member.alias()
 		err.Region = member.region()
 	}
-	m.groupListingErrors = append(m.groupListingErrors, err)
+	m.groupBrowse.listingErrors = append(m.groupBrowse.listingErrors, err)
 }
 
 func (m *model) noteGroupPageDone() {
-	if m.groupPageLoads > 0 {
-		m.groupPageLoads--
+	if m.groupBrowse.pageLoads > 0 {
+		m.groupBrowse.pageLoads--
 	}
-	m.spinnerActive = m.groupPageLoads > 0
+	m.spinnerActive = m.groupBrowse.pageLoads > 0
 }
 
 func (m *model) groupListingErrorCount() int {
 	if m.activeGroupScopeID == "" {
 		return 0
 	}
-	return len(m.groupListingErrors)
+	return len(m.groupBrowse.listingErrors)
 }
 
 func (m *model) loadGroupResourceDetail(ref resourceRef) tea.Cmd {
-	member := m.groupMemberByScope(ref.scope)
+	member := m.groupMemberByScope(ref.Scope)
 	if member == nil {
 		return nil
 	}
-	return loadResourceDetailForRefCmd(member.priorityDetailGetter(), m.gen, m.aws.typeName, ref)
+	return browse.LoadDetail(member.priorityDetailGetter(), m.gen, m.aws.typeName, ref)
 }
 
 func targetRefForRegionScope(id config.RegionScopeID) config.ScopeRef {

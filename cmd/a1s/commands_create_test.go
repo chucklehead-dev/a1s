@@ -73,29 +73,6 @@ func TestCreateResourceCmd_Error(t *testing.T) {
 	}
 }
 
-func TestDeleteResourceCmd_Success(t *testing.T) {
-	mut := &fakeResourceMutator{deleteToken: "tok-d"}
-	msg := deleteResourceCmd(mut, 3, "AWS::S3::Bucket", "111/us-east-1", "my-id")()
-	started, ok := msg.(mutationStartedMsg)
-	if !ok {
-		t.Fatalf("want mutationStartedMsg, got %T", msg)
-	}
-	if started.op != mutationDelete || started.identifier != "my-id" || started.token != "tok-d" {
-		t.Errorf("unexpected started msg: %+v", started)
-	}
-	if mut.gotID != "my-id" {
-		t.Errorf("identifier not forwarded: %q", mut.gotID)
-	}
-}
-
-func TestDeleteResourceCmd_Error(t *testing.T) {
-	mut := &fakeResourceMutator{deleteErr: errors.New("boom")}
-	msg := deleteResourceCmd(mut, 1, "T", "s", "id")()
-	if _, ok := msg.(mutationStartErrMsg); !ok {
-		t.Fatalf("want mutationStartErrMsg, got %T", msg)
-	}
-}
-
 func TestUpdateResourceCmd_Success(t *testing.T) {
 	mut := &fakeResourceMutator{updateToken: "tok-u"}
 	patch := `[{"op":"replace","path":"/A","value":"y"}]`
@@ -129,12 +106,12 @@ func TestUpdateResourceCmd_Error(t *testing.T) {
 
 func TestAwaitMutationCmd_Success(t *testing.T) {
 	w := &fakeMutationWaiter{}
-	msg := awaitMutationCmd(w, mutationDelete, 4, "T", "s", "id", "tok", "")()
+	msg := awaitMutationCmd(w, mutationUpdate, 4, "T", "s", "id", "tok", "")()
 	done, ok := msg.(mutationDoneMsg)
 	if !ok {
 		t.Fatalf("want mutationDoneMsg, got %T", msg)
 	}
-	if done.err != nil || done.gen != 4 || done.identifier != "id" || done.op != mutationDelete {
+	if done.err != nil || done.gen != 4 || done.identifier != "id" || done.op != mutationUpdate {
 		t.Errorf("unexpected done msg: %+v", done)
 	}
 	if w.gotToken != "tok" {

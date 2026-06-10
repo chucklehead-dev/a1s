@@ -6,6 +6,7 @@ package main
 // so it spends most of its generated steps in the column workflow.
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"slices"
 	"testing"
 
@@ -26,7 +27,7 @@ func newColumnPickerMachine(t *testing.T) *columnPickerMachine {
 
 	m := rm.m
 	m.overlay = overlayColumns
-	_ = m.columnPicker.open(resourceListColumns, m.resourceList.cols)
+	_ = m.browse.Columns.Open(resourceListColumns, m.browse.List.Cols)
 	m.propagateSize()
 	return &columnPickerMachine{m: m, schema: slices.Clone(resourceListColumns)}
 }
@@ -37,21 +38,21 @@ func (cm *columnPickerMachine) step(msg tea.Msg) {
 	cm.m = &m
 }
 
-func columnChoiceNames(choices []columnChoice) []string {
+func columnChoiceNames(choices []browse.Choice) []string {
 	names := make([]string, 0, len(choices))
 	for _, choice := range choices {
-		names = append(names, choice.name)
+		names = append(names, choice.Name)
 	}
 	return names
 }
 
-func availableColumnChoiceNames(choices []columnChoice) []string {
+func availableColumnChoiceNames(choices []browse.Choice) []string {
 	names := make([]string, 0, len(choices))
 	for _, choice := range choices {
-		if choice.required || choice.selected {
+		if choice.Required || choice.Selected {
 			continue
 		}
-		names = append(names, choice.name)
+		names = append(names, choice.Name)
 	}
 	return names
 }
@@ -89,31 +90,31 @@ func (cm *columnPickerMachine) RuleMoveCursor(tc hegel.TestCase) {
 
 func (cm *columnPickerMachine) RuleAddHighlightedColumn(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	idxs := columnChoiceIndexes(cm.m.columnPicker.choices, func(choice columnChoice) bool {
-		return !choice.required && !choice.selected
+	idxs := columnChoiceIndexes(cm.m.browse.Columns.Choices, func(choice browse.Choice) bool {
+		return !choice.Required && !choice.Selected
 	})
 	tc.Assume(len(idxs) > 0)
-	cm.m.columnPicker.tbl.SetCursor(hegel.Draw(tc, hegel.SampledFrom(idxs)))
+	cm.m.browse.Columns.Tbl.SetCursor(hegel.Draw(tc, hegel.SampledFrom(idxs)))
 	cm.step(keyPress(tea.KeySpace, " "))
 }
 
 func (cm *columnPickerMachine) RuleRemoveHighlightedColumn(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	idxs := columnChoiceIndexes(cm.m.columnPicker.choices, func(choice columnChoice) bool {
-		return !choice.required && choice.selected
+	idxs := columnChoiceIndexes(cm.m.browse.Columns.Choices, func(choice browse.Choice) bool {
+		return !choice.Required && choice.Selected
 	})
 	tc.Assume(len(idxs) > 0)
-	cm.m.columnPicker.tbl.SetCursor(hegel.Draw(tc, hegel.SampledFrom(idxs)))
+	cm.m.browse.Columns.Tbl.SetCursor(hegel.Draw(tc, hegel.SampledFrom(idxs)))
 	cm.step(keyName(tea.KeyDelete))
 }
 
 func (cm *columnPickerMachine) RuleMoveSelectedColumn(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	idxs := columnChoiceIndexes(cm.m.columnPicker.choices, func(choice columnChoice) bool {
-		return !choice.required
+	idxs := columnChoiceIndexes(cm.m.browse.Columns.Choices, func(choice browse.Choice) bool {
+		return !choice.Required
 	})
 	tc.Assume(len(idxs) > 1)
-	cm.m.columnPicker.tbl.SetCursor(hegel.Draw(tc, hegel.SampledFrom(idxs)))
+	cm.m.browse.Columns.Tbl.SetCursor(hegel.Draw(tc, hegel.SampledFrom(idxs)))
 	key := hegel.Draw(tc, hegel.SampledFrom([]tea.KeyPressMsg{
 		keyPress('J', "J"),
 		keyPress('K', "K"),
@@ -123,9 +124,9 @@ func (cm *columnPickerMachine) RuleMoveSelectedColumn(tc hegel.TestCase) {
 
 func (cm *columnPickerMachine) RuleMarkRange(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	tc.Assume(len(cm.m.columnPicker.choices) > 1)
-	idx := hegel.Draw(tc, hegel.Integers(1, len(cm.m.columnPicker.choices)-1))
-	cm.m.columnPicker.tbl.SetCursor(idx)
+	tc.Assume(len(cm.m.browse.Columns.Choices) > 1)
+	idx := hegel.Draw(tc, hegel.Integers(1, len(cm.m.browse.Columns.Choices)-1))
+	cm.m.browse.Columns.Tbl.SetCursor(idx)
 	cm.step(tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModCtrl})
 }
 
@@ -136,14 +137,14 @@ func (cm *columnPickerMachine) RuleClearMarks(tc hegel.TestCase) {
 
 func (cm *columnPickerMachine) RuleSaveAndReopen(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	want := cm.m.columnPicker.selectedNames()
+	want := cm.m.browse.Columns.SelectedNames()
 	cm.step(keyName(tea.KeyEnter))
 	if cm.m.overlay != overlayNone {
 		tc.Errorf("save left overlay = %v, want overlayNone", cm.m.overlay)
 		tc.FailNow()
 	}
-	if !slices.Equal(cm.m.resourceList.cols, want) {
-		tc.Errorf("save cols = %v, want selected %v", cm.m.resourceList.cols, want)
+	if !slices.Equal(cm.m.browse.List.Cols, want) {
+		tc.Errorf("save cols = %v, want selected %v", cm.m.browse.List.Cols, want)
 		tc.FailNow()
 	}
 	if !slices.Equal(cm.m.cfg.Columns[cm.m.aws.typeName], want) {
@@ -155,10 +156,10 @@ func (cm *columnPickerMachine) RuleSaveAndReopen(tc hegel.TestCase) {
 
 func (cm *columnPickerMachine) RuleCancelAndReopen(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	before := slices.Clone(cm.m.resourceList.cols)
+	before := slices.Clone(cm.m.browse.List.Cols)
 	cm.step(keyName(tea.KeyEscape))
-	if !slices.Equal(cm.m.resourceList.cols, before) {
-		tc.Errorf("cancel changed resourceList.cols: %v -> %v", before, cm.m.resourceList.cols)
+	if !slices.Equal(cm.m.browse.List.Cols, before) {
+		tc.Errorf("cancel changed resourceList.cols: %v -> %v", before, cm.m.browse.List.Cols)
 		tc.FailNow()
 	}
 	cm.step(keyPress('c', "c"))
@@ -172,22 +173,22 @@ func (cm *columnPickerMachine) RuleApplyMatchingSchema(tc hegel.TestCase) {
 		{"DefaultVersionId", "Path", "Tags"},
 		nil,
 	}))
-	cm.step(schemaLoadedMsg{
-		typeName: cm.m.aws.typeName,
-		scopeKey: cm.m.browseScopeKey(),
-		columns:  slices.Clone(columns),
+	cm.step(browse.SchemaColumnsMsg{
+		TypeName: cm.m.aws.typeName,
+		ScopeKey: cm.m.browseScopeKey(),
+		Columns:  slices.Clone(columns),
 	})
 }
 
 func (cm *columnPickerMachine) RuleDropStaleSchema(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	before := availableColumnChoiceNames(cm.m.columnPicker.choices)
-	cm.step(schemaLoadedMsg{
-		typeName: "AWS::S3::Bucket",
-		scopeKey: cm.m.browseScopeKey(),
-		columns:  []string{"BucketName", "Tags"},
+	before := availableColumnChoiceNames(cm.m.browse.Columns.Choices)
+	cm.step(browse.SchemaColumnsMsg{
+		TypeName: "AWS::S3::Bucket",
+		ScopeKey: cm.m.browseScopeKey(),
+		Columns:  []string{"BucketName", "Tags"},
 	})
-	after := availableColumnChoiceNames(cm.m.columnPicker.choices)
+	after := availableColumnChoiceNames(cm.m.browse.Columns.Choices)
 	if !slices.Equal(after, before) {
 		tc.Errorf("stale schema changed available columns: %v -> %v", before, after)
 		tc.FailNow()
@@ -196,7 +197,7 @@ func (cm *columnPickerMachine) RuleDropStaleSchema(tc hegel.TestCase) {
 
 func (cm *columnPickerMachine) RuleAppendPageWhileOpen(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	rm := &resourceListMachine{m: cm.m, nextID: len(cm.m.resourceList.ids)}
+	rm := &resourceListMachine{m: cm.m, nextID: len(cm.m.browse.List.IDs)}
 	rm.step(rm.currentPageMsg(hegel.Draw(tc, hegel.Integers(0, 3))))
 	cm.m = rm.m
 }
@@ -215,11 +216,11 @@ func (cm *columnPickerMachine) InvariantColumnPickerPartition(tc hegel.TestCase)
 	if cm.m.overlay != overlayColumns {
 		return
 	}
-	selected := cm.m.columnPicker.selectedNames()
-	available := availableColumnChoiceNames(cm.m.columnPicker.choices)
+	selected := cm.m.browse.Columns.SelectedNames()
+	available := availableColumnChoiceNames(cm.m.browse.Columns.Choices)
 	assertNoDuplicateColumns(tc, "selected", selected)
 	assertNoDuplicateColumns(tc, "available", available)
-	assertNoDuplicateColumns(tc, "choices", columnChoiceNames(cm.m.columnPicker.choices))
+	assertNoDuplicateColumns(tc, "choices", columnChoiceNames(cm.m.browse.Columns.Choices))
 	selectedSet := make(map[string]bool, len(selected))
 	for _, name := range selected {
 		selectedSet[name] = true
@@ -232,7 +233,7 @@ func (cm *columnPickerMachine) InvariantColumnPickerPartition(tc hegel.TestCase)
 	}
 }
 
-func columnChoiceIndexes(choices []columnChoice, accept func(columnChoice) bool) []int {
+func columnChoiceIndexes(choices []browse.Choice, accept func(browse.Choice) bool) []int {
 	out := make([]int, 0, len(choices))
 	for i, choice := range choices {
 		if accept(choice) {
@@ -243,24 +244,24 @@ func columnChoiceIndexes(choices []columnChoice, accept func(columnChoice) bool)
 }
 
 func (cm *columnPickerMachine) InvariantResourceListTableShape(tc hegel.TestCase) {
-	s := &cm.m.resourceList
-	if len(s.rows) != len(s.ids) {
-		tc.Errorf("rows len = %d, ids len = %d", len(s.rows), len(s.ids))
+	s := &cm.m.browse.List
+	if len(s.Rows) != len(s.IDs) {
+		tc.Errorf("Rows len = %d, IDs len = %d", len(s.Rows), len(s.IDs))
 		tc.FailNow()
 	}
-	wantCells := len(s.cols) + 1
-	for i, row := range s.rows {
+	wantCells := len(s.Cols) + 1
+	for i, row := range s.Rows {
 		if len(row) != wantCells {
-			tc.Errorf("row %d cells = %d, want %d (cols=%v row=%v)", i, len(row), wantCells, s.cols, row)
+			tc.Errorf("row %d cells = %d, want %d (Cols=%v row=%v)", i, len(row), wantCells, s.Cols, row)
 			tc.FailNow()
 		}
 	}
-	wantTableCells := len(s.columns())
-	if gotCols := len(s.tbl.Columns()); gotCols != wantTableCells {
-		tc.Errorf("table columns = %d, want visible %d (resource cols=%v)", gotCols, wantTableCells, s.cols)
+	wantTableCells := len(s.VisibleColumns())
+	if gotCols := len(s.Tbl.Columns()); gotCols != wantTableCells {
+		tc.Errorf("table columns = %d, want visible %d (resource cols=%v)", gotCols, wantTableCells, s.Cols)
 		tc.FailNow()
 	}
-	for i, row := range s.tbl.Rows() {
+	for i, row := range s.Tbl.Rows() {
 		if len(row) != wantTableCells {
 			tc.Errorf("visible row %d cells = %d, want %d (row=%v)", i, len(row), wantTableCells, row)
 			tc.FailNow()

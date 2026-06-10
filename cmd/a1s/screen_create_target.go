@@ -1,6 +1,8 @@
 package main
 
 import (
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -25,7 +27,7 @@ func (i createTargetItem) Title() string {
 	if strings.TrimSpace(i.alias) != "" {
 		return i.alias
 	}
-	return i.scope.cacheKey()
+	return i.scope.CacheKey()
 }
 
 func (i createTargetItem) Description() string {
@@ -48,7 +50,7 @@ func newCreateTargetScreen() createTargetScreen {
 		Title:           "Create in RegionScope",
 		ShowDescription: true,
 		Filterable:      true,
-		Styles:          compactListStyles(),
+		Styles:          theme.CompactListStyles(),
 	})}
 }
 
@@ -102,5 +104,5 @@ func (s *createTargetScreen) view(m *model) string {
 }
 
 func (s *createTargetScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, m.keys.Back, listFilterHelpBinding}
+	return []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down, m.browse.Session.Keys.Select, m.browse.Session.Keys.Back, appkeys.ListFilter}
 }

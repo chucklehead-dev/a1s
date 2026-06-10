@@ -48,6 +48,15 @@ Default tests are appropriate for:
 Default view tests treat `View()` as a pure function of model state. Build the
 model in a known state, render once, and compare output.
 
+## Browse Package Unit Tests
+
+The carved browse cluster (`internal/app/browse`) takes a `browse.Host`
+facade instead of `*model`, so its pure logic — scope/stamp staleness, column
+projection, row building, the picker's choice list — has real unit tests in
+the package itself. Whole-model behavior (routing, golden frames, property
+machines, the harness) stays in `cmd/a1s`, which implements `browse.Host` on
+the root model; the import direction only works that way.
+
 ## Hegel Property Tests
 
 Hegel property-based tests run in the default `go test ./...` tier. Use them
@@ -142,12 +151,18 @@ First run the test without `-update` and inspect the plain-text diff. Then accep
 the new snapshots with `-update`, and review the full golden diff before
 finishing.
 
-Useful helpers:
+Shared helpers live in `cmd/a1s/harness_test.go` (the canonical home — topical
+test files keep only screen-specific helpers):
 
 - `newTestModel(t)`: temp-dir store and fixed `100x30` size.
+- `withSession(m)` / `browsing(t)` / `browsingWithRows(t)`: a fixed session,
+  parked on the resource list, optionally with sample rows loaded.
+- `step(m, msg)` / `drive(m, ...msgs)`: pure-state drivers (Cmds discarded).
 - `frame(m)`: render and strip ANSI.
-- `assertGolden`: compare against snapshot.
-- `testSetScope`: set scope through the same setters production uses.
+- `hotkey(r)` / `keyPress(code, text)` / `keyName(code)` / `spaceKey()` /
+  `ctrlSpaceKey()`: KeyPressMsg constructors matching the terminal driver.
+- `assertGolden` (expect_test.go): compare against snapshot.
+- `drain` (fake_getter_test.go): adapt streamed fetch results into messages.
 
 Reuse sample-data helpers. Do not construct root models from scratch when an
 existing helper expresses the intended setup.

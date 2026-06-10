@@ -1,6 +1,9 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
 
@@ -11,7 +14,6 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/fetch"
-	"github.com/chucklehead-dev/a1s/internal/prefetchstate"
 	"github.com/chucklehead-dev/a1s/internal/props"
 	appruntime "github.com/chucklehead-dev/a1s/internal/runtime"
 	"github.com/chucklehead-dev/a1s/internal/scopecache"
@@ -22,11 +24,14 @@ import (
 type screen int
 
 const (
-	screenDeviceAuth screen = iota
-	screenResourceType
+	screenResourceType screen = iota
 	screenResourceList
 	screenResourceDetail
 	screenContextTable
+
+	// screenEnd marks the end of the enum for registry-completeness tests; keep
+	// it last when adding screens.
+	screenEnd
 )
 
 // overlayKind identifies a modal picker layered over the resource browser.
@@ -47,6 +52,10 @@ const (
 	overlayError
 	overlayCredentialPrompt
 	overlayCredentialEncryption
+
+	// overlayKindEnd marks the end of the enum for registry-completeness tests;
+	// keep it last when adding overlays.
+	overlayKindEnd
 )
 
 type model struct {
@@ -55,52 +64,38 @@ type model struct {
 
 	width, height int
 
-	aws                         *awsSession
-	browseRegionScopeID         config.RegionScopeID
-	contextIndex                config.ScopeIndex
-	contextIssues               []string
-	contextRuntime              *contextRuntime
-	contextTableReturnState     screen
-	contextTableReturnSet       bool
-	activeTarget                config.ScopeRef
-	activeRegionScope           *resourceContextRuntime
-	activeGroupScopeID          config.GroupScopeID
-	activeGroupMembers          []*resourceContextRuntime
-	deviceAuthSso               *ssoClient
-	deviceAuthSSORegistrationID config.CredentialID
-	deviceAuthReturnState       screen
-	groupListingErrors          []listingError
-	groupPageLoads              int
-	deleteBatch                 deleteBatchState
-	deleteBatchSeq              int
-	store                       *config.Store
-	cfg                         config.Config
-	creds                       config.Creds
-	typeCache                   map[string][]list.Item
-	schemaCache                 map[string][]string          // scopeKey/typeName -> available column names
-	listCache                   map[string]*listCacheEntry   // scopeKey/typeName -> paged ListResources rows
-	createSchemaCache           map[string]createSchemaEntry // scopeKey/typeName -> raw+parsed schema for create/edit
-	typeStore                   *typecache.Cache             // persistent (user cache dir) type-description cache; nil = disabled (tests)
-	scopeStore                  *scopecache.Cache            // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
-	prefetchState               *prefetchstate.Store         // persistent (user cache dir) set of types needing detail prefetch; nil = disabled (tests) ⇒ prefetch all
-	fetchCfg                    fetch.Config
-	fetch                       *fetch.Fetcher
-	gen                         int       // current browse generation, for stale-result rejection
-	providers                   providers // test seam for AWS loader construction; zero value = production wiring
-	styles                      Styles
+	aws                 *awsSession
+	browseRegionScopeID config.RegionScopeID
+	contextIndex        config.ScopeIndex
+	contextIssues       []string
+	contextRuntime      *contextRuntime
+	contextTableReturn  contextTableReturn
+	activeTarget        config.ScopeRef
+	activeRegionScope   *resourceContextRuntime
+	activeGroupScopeID  config.GroupScopeID
+	activeGroupMembers  []*resourceContextRuntime
+	groupBrowse         groupBrowse
+	deleteBatch         deleteBatchState
+	deleteBatchSeq      int
+	store               *config.Store
+	cfg                 config.Config
+	creds               config.Creds
+	typeCache           map[string][]list.Item
+	createSchemaCache   map[string]createSchemaEntry // scopeKey/typeName -> raw+parsed schema for create/edit
+	browse              browse.Component             // the browse cluster (internal/app/browse): session caches + deps
+	typeStore           *typecache.Cache             // persistent (user cache dir) type-description cache; nil = disabled (tests)
+	scopeStore          *scopecache.Cache            // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
+	fetch               *fetch.Fetcher
+	gen                 int       // current browse generation, for stale-result rejection
+	providers           providers // test seam for AWS loader construction; zero value = production wiring
+	styles              Styles
 
 	help          help.Model
-	keys          keyMap
 	status        string
 	spinner       spinner.Model
 	spinnerActive bool
 
-	deviceAuth       deviceAuthScreen
 	resourceType     resourceTypeScreen
-	resourceFilter   resourceFilterScreen
-	resourceList     resourceListScreen
-	resourceDtl      resourceDetailScreen
-	columnPicker     columnPickerScreen
 	groupedErrs      groupedErrorsScreen
 	deleteError      deleteErrorScreen
 	createTarget     createTargetScreen
@@ -157,10 +152,10 @@ type createSession struct {
 
 func (s createSession) browseScope(fallback browseScope) browseScope {
 	scope := s.targetScope
-	if scope.empty() && s.scopeKey != "" {
+	if scope.Empty() && s.scopeKey != "" {
 		scope = browseScopeFromCacheKey(s.scopeKey)
 	}
-	return scope.withFallback(fallback)
+	return scope.WithFallback(fallback)
 }
 
 // editSession holds the transient state of one edit-in-$EDITOR (update) flow,
@@ -187,27 +182,13 @@ type editSession struct {
 
 func (s editSession) resourceRef(fallback browseScope) resourceRef {
 	ref := s.ref
-	if ref.identifier == "" {
-		ref.identifier = s.identifier
+	if ref.Identifier == "" {
+		ref.Identifier = s.identifier
 	}
-	if ref.scope.empty() && s.scopeKey != "" {
-		ref.scope = browseScopeFromCacheKey(s.scopeKey)
+	if ref.Scope.Empty() && s.scopeKey != "" {
+		ref.Scope = browseScopeFromCacheKey(s.scopeKey)
 	}
-	return ref.withScopeFallback(fallback)
-}
-
-// listCacheEntry is the session cache of one (scope, type) pair's paginated
-// ListResources results, so switching resource type via the ':' palette and back
-// doesn't re-page from scratch. It stores ONLY raw list data — the identifiers,
-// the parallel per-row raw ListResources Properties JSON, and the pagination
-// cursor. It deliberately does NOT store rendered table rows: rows are re-derived
-// from the live fetch cache on restore (see resourceListScreen.restore), so a
-// detail that was refreshed/refetched while away is reflected, not frozen.
-type listCacheEntry struct {
-	ids       []string
-	scopes    []browseScope
-	listProps []string // parallel to ids; raw ListResources Properties JSON per row
-	nextToken *string  // nil once pagination is complete
+	return ref.WithScopeFallback(fallback)
 }
 
 func newModel(st *config.Store, cfg config.Config, creds config.Creds) model {
@@ -231,37 +212,34 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		cfg:               cfg,
 		creds:             rt.Creds,
 		typeCache:         make(map[string][]list.Item),
-		schemaCache:       make(map[string][]string),
-		listCache:         make(map[string]*listCacheEntry),
 		createSchemaCache: make(map[string]createSchemaEntry),
 		typeStore:         rt.TypeStore,
 		scopeStore:        rt.ScopeStore,
-		prefetchState:     rt.PrefetchState,
-		fetchCfg:          rt.FetchConfig,
 		fetch:             rt.Fetcher,
 		help:              help.New(),
-		keys:              defaultKeyMap().withOverrides(cfg.Keybindings),
 		spinner:           sp,
-		styles:            stylesFromPalette(active),
+		styles:            theme.FromPalette(active),
 	}
 	m.help.Styles.ShortKey = hotkeyLabelStyle
 	m.help.Styles.FullKey = hotkeyLabelStyle
 	m.help.Styles.ShortDesc = hotkeyDescStyle
 	m.help.Styles.FullDesc = hotkeyDescStyle
 	if m.fetch == nil {
-		m.fetch = fetch.New(m.fetchCfg)
+		m.fetch = fetch.New(rt.FetchConfig)
 		m.fetch.SetOnPanic(logFetchPanic)
 	}
+	m.browse = browse.New(browse.Options{
+		Fetch:    m.fetch,
+		FetchCfg: rt.FetchConfig,
+		Prefetch: rt.PrefetchState,
+		Keys:     appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles:   m.styles,
+	})
 	m.contextIndex, m.contextIssues = cfg.ScopeIndex(builtinCommandAliases())
 	if len(m.contextIssues) == 0 {
 		m.contextRuntime = newContextRuntime(m.contextIndex, newContextCredentialResolver(m.contextIndex, m.creds))
 	}
-	m.deviceAuth = newDeviceAuthScreen()
 	m.resourceType = newResourceTypeScreen()
-	m.resourceFilter = newResourceFilterScreen()
-	m.resourceList = newResourceListScreen()
-	m.resourceDtl = newResourceDetailScreen()
-	m.columnPicker = newColumnPickerScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
 	m.deleteError = newDeleteErrorScreen()
 	m.createTarget = newCreateTargetScreen()
@@ -297,7 +275,7 @@ func newModelWithProviders(st *config.Store, cfg config.Config, creds config.Cre
 func (m model) Init() tea.Cmd {
 	// Start draining streamed detail results immediately; the waiter is re-armed
 	// on every delivery so one is always pending (examples/realtime pattern).
-	wait := waitForDetail(m.fetch.Results())
+	wait := browse.WaitForDetail(m.fetch.Results())
 
 	return tea.Batch(wait, func() tea.Msg { return resumeSessionMsg{} })
 }

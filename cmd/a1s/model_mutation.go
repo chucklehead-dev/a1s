@@ -1,6 +1,7 @@
 package main
 
 import tea "charm.land/bubbletea/v2"
+import "github.com/chucklehead-dev/a1s/internal/app/awserror"
 
 func (m *model) handleMutationStarted(msg mutationStartedMsg) tea.Cmd {
 	if !m.acceptMutationResult(msg.op, msg.gen, msg.scopeKey, msg.typeName, msg.sourcePath) {
@@ -20,7 +21,7 @@ func (m *model) handleMutationStarted(msg mutationStartedMsg) tea.Cmd {
 		m.status = msg.op.verb() + " submitted: " + id
 		m.spinnerActive = false
 		if msg.op == mutationUpdate {
-			ref := resourceRef{scope: browseScopeFromCacheKey(msg.scopeKey), identifier: msg.identifier}
+			ref := resourceRef{Scope: browseScopeFromCacheKey(msg.scopeKey), Identifier: msg.identifier}
 			if m.editSess.path == msg.sourcePath {
 				m.clearEditSession()
 			} else {
@@ -60,13 +61,14 @@ func (m *model) handleMutationStartErr(msg mutationStartErrMsg) tea.Cmd {
 		removeIfTemp(msg.sourcePath)
 		return nil
 	}
-	// A synchronous create/update rejection can be fixed by reopening the document.
-	// Delete just surfaces the error.
+	// A synchronous create/update rejection can be fixed by reopening the
+	// document. (Deletes never reach here: they run through the delete-batch
+	// machinery and fail via deleteBatchDoneMsg.)
 	if msg.op == mutationCreate && m.createSess.active && m.createSess.path == msg.sourcePath && msg.sourcePath != "" {
-		return m.reopenCreateWithError("submit rejected: " + formatAWSError(msg.err))
+		return m.reopenCreateWithError("submit rejected: " + awserror.Format(msg.err))
 	}
 	if msg.op == mutationUpdate && m.editSess.active && m.editSess.path == msg.sourcePath && msg.sourcePath != "" {
-		return m.reopenEditWithError("submit rejected: " + formatAWSError(msg.err))
+		return m.reopenEditWithError("submit rejected: " + awserror.Format(msg.err))
 	}
 	removeIfTemp(msg.sourcePath)
 	m.showErrorModal(mutationErrorTitle(msg.op, ""), msg.err, m.resourceErrorFields(mutationErrorOperation(msg.op), msg.typeName, browseScopeFromCacheKey(msg.scopeKey))...)
@@ -83,10 +85,10 @@ func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
 		// Async failure. For a create/update whose session is still current, reopen
 		// the editor with the error annotated so the user can fix and resubmit.
 		if msg.op == mutationCreate && m.createSess.active && m.createSess.path == msg.sourcePath && msg.sourcePath != "" {
-			return m.reopenCreateWithError(formatAWSError(msg.err))
+			return m.reopenCreateWithError(awserror.Format(msg.err))
 		}
 		if msg.op == mutationUpdate && m.editSess.active && m.editSess.path == msg.sourcePath && msg.sourcePath != "" {
-			return m.reopenEditWithError(formatAWSError(msg.err))
+			return m.reopenEditWithError(awserror.Format(msg.err))
 		}
 		removeIfTemp(msg.sourcePath)
 		m.showErrorModal(mutationErrorTitle(msg.op, msg.identifier), msg.err, m.resourceErrorFields(mutationErrorOperation(msg.op), msg.typeName, browseScopeFromCacheKey(msg.scopeKey), errorModalField{Label: "identifier", Value: msg.identifier})...)
@@ -113,7 +115,7 @@ func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
 	}
 	m.status = msg.op.verb() + "d " + id // create->created, delete->deleted, update->updated
 	if msg.op == mutationUpdate {
-		return m.afterUpdate(resourceRef{scope: browseScopeFromCacheKey(msg.scopeKey), identifier: msg.identifier})
+		return m.afterUpdate(resourceRef{Scope: browseScopeFromCacheKey(msg.scopeKey), Identifier: msg.identifier})
 	}
 	return m.reloadResourceList()
 }
@@ -139,25 +141,7 @@ func (m *model) submitCreate() tea.Cmd {
 	m.status = "creating " + typ + "…"
 	m.spinnerActive = true
 	m.propagateSize()
-	return tea.Batch(m.spinner.Tick, createResourceCmd(mut, m.gen, typ, scope.cacheKey(), desired, m.createSess.path))
-}
-
-// submitDelete issues DeleteResource for the confirmed target. When invoked from
-// the detail view it first steps back to the list, so the post-delete refresh is
-// visible and the user isn't left on a doomed detail screen.
-func (m *model) submitDelete() tea.Cmd {
-	if len(m.deleteBatch.Targets) > 0 && m.deleteBatch.Status == deleteBatchConfirming {
-		return m.submitDeleteBatch()
-	}
-	typ, id := m.confirm.typeName, m.confirm.identifier
-	m.closeOverlay()
-	var nav tea.Cmd
-	if m.state == screenResourceDetail {
-		nav = m.goBack() // detail -> list (does not bump gen, so the result still matches)
-	}
-	m.status = "deleting " + id + "…"
-	m.spinnerActive = true
-	return tea.Batch(nav, m.spinner.Tick, deleteResourceCmd(m.mutator(), m.gen, typ, m.browseScopeKey(), id))
+	return tea.Batch(m.spinner.Tick, createResourceCmd(mut, m.gen, typ, scope.CacheKey(), desired, m.createSess.path))
 }
 
 // submitUpdate issues UpdateResource for the validated patch. The session/temp
@@ -170,29 +154,29 @@ func (m *model) submitUpdate() tea.Cmd {
 	}
 	typ, id, patch := m.editSess.typeName, m.editSess.identifier, m.editSess.patch
 	ref := m.editSess.resourceRef(m.browseScope())
-	mut, err := m.mutatorForScope(ref.scope)
+	mut, err := m.mutatorForScope(ref.Scope)
 	if err != nil {
 		m.cancelEdit("")
 		m.showErrorModal("Could not update resource", err,
-			m.resourceErrorFields("UpdateResource", typ, ref.scope, errorModalField{Label: "identifier", Value: id})...)
+			m.resourceErrorFields("UpdateResource", typ, ref.Scope, errorModalField{Label: "identifier", Value: id})...)
 		return nil
 	}
 	m.overlay = overlayNone
 	m.status = "updating " + id + "…"
 	m.spinnerActive = true
 	m.propagateSize()
-	return tea.Batch(m.spinner.Tick, updateResourceCmd(mut, m.gen, typ, ref.scope.cacheKey(), id, patch, m.editSess.path))
+	return tea.Batch(m.spinner.Tick, updateResourceCmd(mut, m.gen, typ, ref.Scope.CacheKey(), id, patch, m.editSess.path))
 }
 
 // afterUpdate refreshes the UI after a successful update: it invalidates the
 // resource's cached detail, then refreshes the open detail view in place when
 // we're on it, else re-pages the whole list.
 func (m *model) afterUpdate(ref resourceRef) tea.Cmd {
-	ref = ref.withScopeFallback(m.browseScope())
-	if m.fetch != nil && ref.identifier != "" {
-		m.fetch.Invalidate(ref.scope.cacheKey(), m.aws.typeName, ref.identifier)
+	ref = ref.WithScopeFallback(m.browseScope())
+	if m.fetch != nil && ref.Identifier != "" {
+		m.fetch.Invalidate(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier)
 	}
-	if m.state == screenResourceDetail && m.resourceDtl.ref(m).matches(ref) {
+	if m.state == screenResourceDetail && m.browse.Detail.Ref(m.browseScope()).Matches(ref) {
 		return m.refreshDetail()
 	}
 	return m.reloadResourceList()
@@ -207,7 +191,7 @@ func (m *model) acceptMutationResult(op mutationOp, gen int, scopeKey, typeName,
 			if m.createSess.path != sourcePath {
 				return false
 			}
-			return scopeKey == m.createSess.browseScope(m.browseScope()).cacheKey()
+			return scopeKey == m.createSess.browseScope(m.browseScope()).CacheKey()
 		}
 		return scopeKey == m.browseScopeKey()
 	}
@@ -220,15 +204,12 @@ func (m *model) acceptMutationResult(op mutationOp, gen int, scopeKey, typeName,
 	if m.editSess.path != sourcePath {
 		return false
 	}
-	return scopeKey == m.editSess.resourceRef(m.browseScope()).scope.cacheKey()
+	return scopeKey == m.editSess.resourceRef(m.browseScope()).Scope.CacheKey()
 }
 
 func mutationErrorTitle(op mutationOp, identifier string) string {
 	title := "Create failed"
-	switch op {
-	case mutationDelete:
-		title = "Delete failed"
-	case mutationUpdate:
+	if op == mutationUpdate {
 		title = "Update failed"
 	}
 	if identifier != "" {
@@ -238,12 +219,8 @@ func mutationErrorTitle(op mutationOp, identifier string) string {
 }
 
 func mutationErrorOperation(op mutationOp) string {
-	switch op {
-	case mutationDelete:
-		return "DeleteResource"
-	case mutationUpdate:
+	if op == mutationUpdate {
 		return "UpdateResource"
-	default:
-		return "CreateResource"
 	}
+	return "CreateResource"
 }

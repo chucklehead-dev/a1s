@@ -460,7 +460,7 @@ func TestPromptViewHidesOpeningColonAndDropdown(t *testing.T) {
 func TestPromptOverlayKeepsUnderlyingBodyVisible(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m = step(m, samplePageMsg(m))
 	m.overlay = overlayTypePalette
 	m.resourceType.prompt.SetValue("sco")

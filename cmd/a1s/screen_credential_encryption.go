@@ -1,6 +1,7 @@
 package main
 
 import (
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -158,7 +159,7 @@ func (s *credentialEncryptionScreen) view(m *model) string {
 }
 
 func (s *credentialEncryptionScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+	return []key.Binding{m.browse.Session.Keys.Select, appkeys.FieldSwitch, m.browse.Session.Keys.Back}
 }
 
 func (m *model) credentialEncryptionReady() bool {

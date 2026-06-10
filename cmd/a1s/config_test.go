@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"reflect"
 	"testing"
 )
@@ -34,7 +35,7 @@ func TestColumnsForActiveScope_GroupAddsOriginMetadata(t *testing.T) {
 	m.activeGroupScopeID = "both"
 
 	got := m.columnsForActiveScope("AWS::EC2::Instance")
-	want := []string{resourceColumnAccountID, resourceColumnRegion, "Arn", "Tags"}
+	want := []string{browse.ColumnAccountID, browse.ColumnRegion, "Arn", "Tags"}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("group columns = %v, want %v", got, want)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -36,17 +37,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ssoAccountRolesStreamMsg:
 		return m, m.handleSsoAccountRolesStream(msg)
 
-	case resourcesPageMsg:
+	case browse.PageMsg:
 		return m, m.handleResourcesPage(msg)
 
-	case resourcesPageErrMsg:
+	case browse.PageErrMsg:
 		m.handleResourcesPageErr(msg)
 		return m, nil
 
-	case resourceDetailReadyMsg:
+	case browse.DetailReadyMsg:
 		return m, m.handleResourceDetailReady(msg)
 
-	case resourceFilterDebouncedMsg:
+	case browse.FilterDebouncedMsg:
 		return m, m.handleResourceFilterDebounced(msg)
 
 	case createSchemaLoadedMsg:
@@ -117,65 +118,75 @@ func (m *model) handleSsoAccountRolesStream(msg ssoAccountRolesStreamMsg) tea.Cm
 	return nil
 }
 
-func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
+func (m *model) handleResourcesPage(msg browse.PageMsg) tea.Cmd {
 	// List data is handled at the top level so an in-flight page that lands while
-	// a picker overlay is open is still applied; the screen owns stale-guarding and
-	// row building.
-	return m.resourceList.update(m, msg)
+	// a picker overlay is open is still applied. The app owns the stale-guard and
+	// the group fan-out bookkeeping (PageFlow); the screen owns row building.
+	if msg.Stamp.StaleFor(m.browseSnapshot()) {
+		return nil
+	}
+	flow := browse.PageFlow{}
+	if m.activeGroupScopeID != "" {
+		m.noteGroupPageDone()
+		flow = browse.PageFlow{
+			Group:   true,
+			Loading: func() bool { return m.groupBrowse.pageLoads > 0 },
+			Continue: func(rowScope browse.Scope, nextToken *string) tea.Cmd {
+				return m.loadNextGroupResourcePage(rowScope, nextToken)
+			},
+		}
+	}
+	return m.browse.ApplyPage(m, msg, flow)
 }
 
-func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
+func (m *model) handleResourcesPageErr(msg browse.PageErrMsg) {
 	// Clear the list loading flag only for the current generation's page load.
-	if msg.gen != m.gen ||
-		(msg.typeName != "" && (m.aws == nil || msg.typeName != m.aws.typeName)) ||
-		!msg.browseScope(m).matches(m.browseScope()) {
+	if msg.Stamp.StaleFor(m.browseSnapshot()) {
 		return
 	}
 	if m.activeGroupScopeID != "" {
 		m.recordGroupListingError(msg)
 		m.noteGroupPageDone()
-		m.resourceList.loading = m.groupPageLoads > 0
+		m.browse.List.Loading = m.groupBrowse.pageLoads > 0
 		return
 	}
-	m.resourceList.err = ""
+	m.browse.List.Err = ""
 	m.spinnerActive = false
-	m.resourceList.loading = false
-	m.showErrorModal("Could not load resources", msg.err, m.resourceErrorFields("ListResources", msg.typeName, msg.browseScope(m))...)
+	m.browse.List.Loading = false
+	m.showErrorModal("Could not load resources", msg.Err, m.resourceErrorFields("ListResources", msg.Stamp.TypeName, msg.Stamp.TargetScope(m.browseSnapshot()))...)
 }
 
-func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
+func (m *model) handleResourceDetailReady(msg browse.DetailReadyMsg) tea.Cmd {
 	// Always re-arm the waiter so streamed results never back up.
-	wait := waitForDetail(m.fetch.Results())
-	// Drop stale results from a superseded browse generation.
-	if msg.gen != m.gen {
+	wait := browse.WaitForDetail(m.fetch.Results())
+	// Drop stale results (superseded generation or a different type). The stamp
+	// carries no target scope — details patch by row ref below.
+	if msg.Stamp.StaleFor(m.browseSnapshot()) {
 		return wait
 	}
-	ref := msg.resourceRef(m)
-	if msg.typeName != "" && m.aws != nil && msg.typeName != m.aws.typeName {
-		return wait
-	}
-	detailOpen := m.state == screenResourceDetail && m.resourceDtl.ref(m).matches(ref)
-	renderDetail := detailOpen && !m.resourceDtl.loaded
-	if msg.err == nil {
+	ref := msg.Ref(m.browseScope())
+	detailOpen := m.state == screenResourceDetail && m.browse.Detail.Ref(m.browseScope()).Matches(ref)
+	renderDetail := detailOpen && !m.browse.Detail.Loaded()
+	if msg.Err == nil {
 		if m.fetch != nil {
-			typeName := msg.typeName
+			typeName := msg.Stamp.TypeName
 			if typeName == "" && m.aws != nil {
 				typeName = m.aws.typeName
 			}
 			if typeName != "" {
-				m.fetch.Store(ref.scope.cacheKey(), typeName, msg.identifier, msg.json)
+				m.fetch.Store(ref.Scope.CacheKey(), typeName, msg.Identifier, msg.JSON)
 			}
 		}
-		m.resourceList.patchDetailRef(m, ref)
+		m.browse.List.PatchDetailRef(m, ref)
 		// Detail opened before its fetch landed (cache miss / single-resource
 		// refresh): render it from the freshly-cached JSON.
 		if renderDetail {
-			m.resourceDtl.showRef(ref, props.PropertiesToYAML(msg.json))
+			m.browse.Detail.ShowRef(ref, props.PropertiesToYAML(msg.JSON))
 		}
 	} else if renderDetail {
 		// Surface the error only for the fetch the open detail view is waiting on.
-		m.resourceDtl.showErrorRef(ref, msg.err)
-		m.showErrorModal("Could not load resource detail", msg.err, m.resourceErrorFields("GetResource", msg.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
+		m.browse.Detail.ShowErrorRef(ref, msg.Err)
+		m.showErrorModal("Could not load resource detail", msg.Err, m.resourceErrorFields("GetResource", msg.Stamp.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
 	}
 	m.handleExportDetailReady(msg, ref)
 	m.spinnerActive = m.saveExport.job.active || !m.fetch.Idle()
@@ -197,7 +208,7 @@ func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
 	}
 	parsed, _ := props.ParseSchemaForCreate(msg.schema)
 	if msg.schema != "" || msg.provisioning != "" {
-		scope := browseScopeFromCacheKey(msg.scopeKey).withFallback(m.browseScope())
+		scope := browseScopeFromCacheKey(msg.scopeKey).WithFallback(m.browseScope())
 		m.createSchemaCache[schemaKeyForScope(scope, msg.typeName)] = createSchemaEntry{raw: msg.schema, parsed: parsed, provisioning: msg.provisioning}
 	}
 	if m.createSess.active && m.createSess.pending && m.createSess.typeName == msg.typeName {
@@ -258,7 +269,7 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 
 	switch {
-	case key.Matches(msg, m.keys.Help):
+	case key.Matches(msg, m.browse.Session.Keys.Help):
 		m.help.ShowAll = !m.help.ShowAll
 		m.propagateSize()
 		return nil, true
@@ -266,40 +277,40 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case resourceFilterKey(msg) && m.resourceFilterAvailable():
 		return m.openResourceFilter(), true
 
-	case key.Matches(msg, m.keys.Filter) && m.commandPaletteAvailable():
+	case key.Matches(msg, m.browse.Session.Keys.Filter) && m.commandPaletteAvailable():
 		return m.openTypePalette(), true
 	}
 
 	// Browser-only navigation hotkeys (no overlay already open).
 	if m.overlay == overlayNone && (m.state == screenResourceList || m.state == screenResourceDetail) {
 		switch {
-		case key.Matches(msg, m.keys.Columns):
+		case key.Matches(msg, m.browse.Session.Keys.Columns):
 			// Columns apply to the list; only open the picker from the list screen.
 			if m.state == screenResourceList {
 				return m.openColumnPicker(), true
 			}
-		case key.Matches(msg, m.keys.Errors):
+		case key.Matches(msg, m.browse.Session.Keys.Errors):
 			if m.state == screenResourceList {
 				return m.openGroupedErrors(), true
 			}
-		case key.Matches(msg, m.keys.Prefetch):
+		case key.Matches(msg, m.browse.Session.Keys.Prefetch):
 			if m.state == screenResourceList {
 				return m.beginPrefetchAll(), true
 			}
-		case key.Matches(msg, m.keys.Create):
+		case key.Matches(msg, m.browse.Session.Keys.Create):
 			// Create is list-only: it seeds a new resource of the current type.
 			if m.state == screenResourceList {
 				return m.openCreate(), true
 			}
-		case key.Matches(msg, m.keys.Edit):
+		case key.Matches(msg, m.browse.Session.Keys.Edit):
 			// Edit works from the list (selected row) AND the detail view (the open
 			// resource), like Delete. A no-op with no target (openEdit returns nil).
 			return m.openEdit(), true
-		case key.Matches(msg, m.keys.Delete):
+		case key.Matches(msg, m.browse.Session.Keys.Delete):
 			// Delete works from the list (selected row) AND the detail view (the open
 			// resource). A no-op with no target (openDeleteOverlay returns nil).
 			return m.openDeleteOverlay(), true
-		case key.Matches(msg, m.keys.Save):
+		case key.Matches(msg, m.browse.Session.Keys.Save):
 			if m.state == screenResourceList {
 				return m.openSaveExport(), true
 			}

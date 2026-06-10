@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
 	"sort"
 	"strings"
 
@@ -23,7 +26,7 @@ type contextRegionScopeFlow struct {
 	fingerprint     string
 	fingerprints    map[config.CredentialID]string
 	regionSources   map[string][]config.CredentialID
-	load            loadProgress
+	load            loadprogress.Tracker
 	regions         []regionItem
 	regionTbl       tableview.Model[string]
 	err             string
@@ -126,13 +129,13 @@ func (f *contextRegionScopeFlow) update(s *contextTableScreen, m *model, msg tea
 func (f *contextRegionScopeFlow) updateCredentialSelect(s *contextTableScreen, m *model, msg tea.Msg) tea.Cmd {
 	if km, ok := msg.(tea.KeyPressMsg); ok {
 		switch {
-		case resourceMarkRangeKey(km):
+		case browse.MarkRangeKey(km):
 			f.markCredentialRangeToCursor(s)
 			return nil
-		case resourceClearMarksKey(km):
+		case browse.ClearMarksKey(km):
 			f.clearCredentialMarks(s)
 			return nil
-		case resourceToggleMarkKey(km):
+		case browse.ToggleMarkKey(km):
 			f.toggleCurrentCredentialMark(s)
 			return nil
 		}
@@ -245,20 +248,20 @@ func (f *contextRegionScopeFlow) updateRegionPicker(s *contextTableScreen, m *mo
 		}) {
 			return nil
 		}
-		f.err = formatAWSError(msg.err)
+		f.err = awserror.Format(msg.err)
 		if len(f.regions) > 0 {
 			m.status = "⚠ could not refresh regions; using cached regions"
 		}
 		return nil
 	case tea.KeyPressMsg:
 		switch {
-		case resourceMarkRangeKey(msg):
+		case browse.MarkRangeKey(msg):
 			f.markRegionRangeToCursor(s)
 			return nil
-		case resourceClearMarksKey(msg):
+		case browse.ClearMarksKey(msg):
 			f.clearRegionMarks(s)
 			return nil
-		case resourceToggleMarkKey(msg):
+		case browse.ToggleMarkKey(msg):
 			f.toggleCurrentRegionMark(s)
 			return nil
 		}
@@ -415,42 +418,37 @@ func (f *contextRegionScopeFlow) createRegionScopes(s *contextTableScreen, m *mo
 		}
 	}
 
-	oldResourceLen := len(m.cfg.RegionScopes)
-	oldGroupLen := len(m.cfg.GroupScopes)
-	oldReservationLen := len(m.cfg.ScopeAliasReservations)
-	members := make([]config.RegionScopeID, 0, len(plans))
-	for _, plan := range plans {
-		id := newRegionScopeID(plan.alias, m.cfg)
-		m.cfg.RegionScopes = append(m.cfg.RegionScopes, config.RegionScope{
-			ID:           id,
-			Alias:        plan.alias,
-			CredentialID: plan.credentialID,
-			Region:       plan.region,
-		})
-		m.cfg.ScopeAliasReservations = append(m.cfg.ScopeAliasReservations, config.ScopeAliasReservation{
-			Alias:     plan.alias,
-			OwnerKind: config.AliasOwnerRegionScope,
-			OwnerID:   string(id),
-		})
-		members = append(members, id)
-	}
-	if groupAlias != "" {
-		groupID := newGroupScopeID(groupAlias, m.cfg)
-		m.cfg.GroupScopes = append(m.cfg.GroupScopes, config.GroupScope{
-			ID:             groupID,
-			Alias:          groupAlias,
-			RegionScopeIDs: members,
-		})
-		m.cfg.ScopeAliasReservations = append(m.cfg.ScopeAliasReservations, config.ScopeAliasReservation{
-			Alias:     groupAlias,
-			OwnerKind: config.AliasOwnerGroupScope,
-			OwnerID:   string(groupID),
-		})
-	}
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		m.cfg.RegionScopes = m.cfg.RegionScopes[:oldResourceLen]
-		m.cfg.GroupScopes = m.cfg.GroupScopes[:oldGroupLen]
-		m.cfg.ScopeAliasReservations = m.cfg.ScopeAliasReservations[:oldReservationLen]
+	if issues := m.applyConfigMutation(func(cfg *config.Config) {
+		members := make([]config.RegionScopeID, 0, len(plans))
+		for _, plan := range plans {
+			id := newRegionScopeID(plan.alias, *cfg)
+			cfg.RegionScopes = append(cfg.RegionScopes, config.RegionScope{
+				ID:           id,
+				Alias:        plan.alias,
+				CredentialID: plan.credentialID,
+				Region:       plan.region,
+			})
+			cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
+				Alias:     plan.alias,
+				OwnerKind: config.AliasOwnerRegionScope,
+				OwnerID:   string(id),
+			})
+			members = append(members, id)
+		}
+		if groupAlias != "" {
+			groupID := newGroupScopeID(groupAlias, *cfg)
+			cfg.GroupScopes = append(cfg.GroupScopes, config.GroupScope{
+				ID:             groupID,
+				Alias:          groupAlias,
+				RegionScopeIDs: members,
+			})
+			cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
+				Alias:     groupAlias,
+				OwnerKind: config.AliasOwnerGroupScope,
+				OwnerID:   string(groupID),
+			})
+		}
+	}); len(issues) > 0 {
 		m.status = "⚠ could not create region scopes: " + strings.Join(issues, "; ")
 		return nil
 	}

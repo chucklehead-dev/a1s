@@ -39,30 +39,19 @@ func (s *contextTableScreen) openRenamePrompt(m *model) tea.Cmd {
 	return s.forms.rename.Focus(contextRenameAliasField)
 }
 
-func (s *contextTableScreen) updateRenamePrompt(m *model, msg tea.Msg) tea.Cmd {
-	if km, ok := msg.(tea.KeyPressMsg); ok {
-		switch km.String() {
-		case "enter":
-			return s.submitRename(m)
-		case "esc":
-			s.mode = contextTableModeTable
-			s.forms.rename.Blur()
-			m.status = "rename cancelled"
-			return nil
-		}
+func (s *contextTableScreen) renamePromptSpec() contextFormPrompt {
+	return contextFormPrompt{
+		form:         &s.forms.rename,
+		title:        "Rename Scope Alias",
+		footer:       "enter save | esc cancel",
+		cancelStatus: "rename cancelled",
+		fields:       []contextFormPromptField{{name: contextRenameAliasField, label: "Alias"}},
+		submit:       s.submitRename,
 	}
-	return s.forms.rename.Update(msg)
 }
 
-func (s *contextTableScreen) renamePromptView() string {
-	return strings.Join([]string{
-		accentStyle.Render("Rename Scope Alias"),
-		"",
-		dimStyle.Render("Alias"),
-		s.forms.rename.InputView(contextRenameAliasField),
-		"",
-		dimStyle.Render("enter save | esc cancel"),
-	}, "\n")
+func (s *contextTableScreen) updateRenamePrompt(m *model, msg tea.Msg) tea.Cmd {
+	return s.updateFormPrompt(m, msg, s.renamePromptSpec())
 }
 
 func (s *contextTableScreen) submitRename(m *model) tea.Cmd {
@@ -71,16 +60,19 @@ func (s *contextTableScreen) submitRename(m *model) tea.Cmd {
 		m.status = "⚠ alias is required"
 		return nil
 	}
+	var mutate func(cfg *config.Config)
 	switch {
 	case s.renameCredID != "":
 		if conflict := credentialAliasConflict(m.cfg, alias, s.renameCredID); conflict != "" {
 			m.status = "⚠ credential alias already exists: " + conflict
 			return nil
 		}
-		for i := range m.cfg.Credentials {
-			if m.cfg.Credentials[i].ID == s.renameCredID {
-				m.cfg.Credentials[i].Alias = alias
-				break
+		mutate = func(cfg *config.Config) {
+			for i := range cfg.Credentials {
+				if cfg.Credentials[i].ID == s.renameCredID {
+					cfg.Credentials[i].Alias = alias
+					break
+				}
 			}
 		}
 	case s.renameTarget.Complete():
@@ -88,11 +80,14 @@ func (s *contextTableScreen) submitRename(m *model) tea.Cmd {
 			m.status = "⚠ scope alias already exists: " + conflict
 			return nil
 		}
-		renameTargetAlias(&m.cfg, s.renameTarget, alias)
+		mutate = func(cfg *config.Config) { renameTargetAlias(cfg, s.renameTarget, alias) }
 	default:
 		return nil
 	}
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
+	// applyConfigMutation restores the snapshot on validation failure — the
+	// rename previously left the new alias in m.cfg when ScopeIndex rejected
+	// it, to be silently persisted by the next successful flow.
+	if issues := m.applyConfigMutation(mutate); len(issues) > 0 {
 		m.status = "⚠ could not rename alias: " + strings.Join(issues, "; ")
 		return nil
 	}

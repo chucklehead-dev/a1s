@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"strconv"
 	"strings"
@@ -146,23 +147,19 @@ func (s *saveExportScreen) shouldWarn(m *model) bool {
 	if cfg.DismissedDefault {
 		return false
 	}
-	return len(m.resourceList.ids) >= cfg.InitialThreshold
+	return len(m.browse.List.IDs) >= cfg.InitialThreshold
 }
 
 func (s *saveExportScreen) export(m *model) tea.Cmd {
 	path := strings.TrimSpace(s.form.Value(saveExportPathField))
-	if s.mode == saveExportAllProperties && m.exportAllPropertiesMissingDetails() > 0 {
+	if s.mode == saveExportAllProperties {
+		// Always the async job, even with every detail cached: the job's flush
+		// loop writes cache-only rows and finishes synchronously in that case,
+		// while any cache miss is fetched through the priority lane instead of
+		// blocking the Update goroutine on a direct AWS call.
 		return m.startAllPropertiesExportJob(path)
 	}
-	var (
-		count int
-		err   error
-	)
-	if s.mode == saveExportAllProperties {
-		count, err = m.exportAllPropertiesJSONL(path)
-	} else {
-		count, err = m.exportShownColumnsJSONL(path)
-	}
+	count, err := m.exportShownColumnsJSONL(path)
 	if err != nil {
 		m.showErrorModal("Export failed", err, m.resourceErrorFields("ExportResources", "", m.browseScope(), errorModalField{Label: "path", Value: path})...)
 		return nil
@@ -216,7 +213,7 @@ func (s *saveExportScreen) view(m *model) string {
 		lines := []string{
 			accentStyle.Render("Large Export"),
 			"",
-			fmt.Sprintf("%s meets warning threshold %d", pluralize(len(m.resourceList.ids), "loaded row"), s.warningThreshold),
+			fmt.Sprintf("%s meets warning threshold %d", pluralize(len(m.browse.List.IDs), "loaded row"), s.warningThreshold),
 			"",
 			fmt.Sprintf("[%s] dismiss further warnings for this batch", checked),
 			"",
@@ -276,7 +273,7 @@ func exportProgressBar(done, total, width int) string {
 		progress.WithWidth(width),
 		progress.WithoutPercentage(),
 		progress.WithFillCharacters(progress.DefaultFullCharFullBlock, progress.DefaultEmptyCharBlock),
-		progress.WithColors(lipgloss.Color(active.titleScope)),
+		progress.WithColors(lipgloss.Color(active.TitleScope)),
 	)
 	return bar.ViewAs(pct)
 }
@@ -285,7 +282,7 @@ func (s *saveExportScreen) helpBindings(m *model) []key.Binding {
 	if s.job.active {
 		return nil
 	}
-	return []key.Binding{m.keys.Select, fieldSwitchHelpBinding, m.keys.Back}
+	return []key.Binding{m.browse.Session.Keys.Select, appkeys.FieldSwitch, m.browse.Session.Keys.Back}
 }
 
 func pluralize(n int, singular string) string {

@@ -2,12 +2,14 @@ package main
 
 import (
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/chucklehead-dev/a1s/internal/config"
 	tuiprompt "github.com/chucklehead-dev/a1s/internal/tui/prompt"
 	tuishell "github.com/chucklehead-dev/a1s/internal/tui/shell"
 )
@@ -45,7 +47,7 @@ func (s *resourceTypeScreen) showCommands(m *model) tea.Cmd {
 // enter populates the candidate item set from the session cache if available,
 // else fires a fetch. The visible prompt starts empty and focused.
 func (s *resourceTypeScreen) enter(m *model) tea.Cmd {
-	if m.aws == nil || m.browseScope().empty() {
+	if m.aws == nil || m.browseScope().Empty() {
 		return s.showCommands(m)
 	}
 	key := m.browseScopeKey()
@@ -67,7 +69,7 @@ func (s *resourceTypeScreen) update(m *model, msg tea.Msg) tea.Cmd {
 		// user opened the palette in account A (slow fetch), closed it, switched
 		// to B, and reopened before A's fetch returned. The type fetch carries no
 		// generation, so without this scope guard A's types would paint into B's
-		// picker and clear the spinner. Mirrors the schemaLoadedMsg guard.
+		// picker and clear the spinner. Mirrors the browse.SchemaColumnsMsg guard.
 		m.typeCache[msg.scopeKey] = msg.items
 		if msg.scopeKey != m.browseScopeKey() {
 			return nil
@@ -162,36 +164,19 @@ func (s *resourceTypeScreen) confirmCommandText(m *model, text string) (tea.Cmd,
 }
 
 func (s *resourceTypeScreen) runBuiltInCommand(m *model, command string) tea.Cmd {
-	switch command {
-	case "credentials":
-		return m.openContextTable(contextTableCredentials)
-	case "scope":
-		return m.openContextTable(contextTableResources)
-	case "aliases":
-		return m.openContextTable(contextTableAliases)
-	case "alias":
-		m.status = aliasCommandUsage()
-		return nil
-	case "q!":
-		return tea.Quit
-	default:
-		return nil
+	if cmd, ok := builtinCommandByAlias(command); ok && cmd.run != nil {
+		return cmd.run(m)
 	}
+	return nil
 }
 
 func (s *resourceTypeScreen) createResourceTypeAlias(m *model, alias, typeName string) tea.Cmd {
-	if m.cfg.ResourceTypeAliases == nil {
-		m.cfg.ResourceTypeAliases = make(map[string]string)
-	}
-	oldType, existed := m.cfg.ResourceTypeAliases[alias]
-	m.cfg.ResourceTypeAliases[alias] = typeName
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		if existed {
-			m.cfg.ResourceTypeAliases[alias] = oldType
-		} else {
-			delete(m.cfg.ResourceTypeAliases, alias)
+	if issues := m.applyConfigMutation(func(cfg *config.Config) {
+		if cfg.ResourceTypeAliases == nil {
+			cfg.ResourceTypeAliases = make(map[string]string)
 		}
-		_ = m.refreshContextRuntimeFromConfig()
+		cfg.ResourceTypeAliases[alias] = typeName
+	}); len(issues) > 0 {
 		m.status = "⚠ could not create resource type alias: " + strings.Join(issues, "; ")
 		return nil
 	}
@@ -205,9 +190,9 @@ func (s *resourceTypeScreen) createResourceTypeAlias(m *model, alias, typeName s
 
 // helpBindings is the prompt set: completion cycle, completion accept, submit,
 // and cancel. Browser hotkeys are gated to no-ops here, so they're omitted.
-// help/quit are unioned in by footerView.
+// help is unioned in by helpKeyMap (rendered in shellFooter).
 func (s *resourceTypeScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Up, m.keys.Down, promptCompleteHelpBinding, m.keys.Select, m.keys.Back}
+	return []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down, appkeys.PromptComplete, m.browse.Session.Keys.Select, m.browse.Session.Keys.Back}
 }
 
 func (s *resourceTypeScreen) view(m *model) string {

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,6 +207,38 @@ func TestStreamSsoAccountRolesCmdEmitsBatchesThenDone(t *testing.T) {
 	}
 	if !done.event.done || done.event.err != nil {
 		t.Fatalf("done event = %#v, want terminal success", done.event)
+	}
+}
+
+// panickingAccountLister stands in for an AWS pagination bug: the stream
+// goroutine must recover and surface the panic as a stream error event rather
+// than crashing the program (runSsoAccountRolesStream's recovery invariant).
+type panickingAccountLister struct{}
+
+func (panickingAccountLister) ListAccountsAndRoles(context.Context, string) ([]awsclient.AccountRole, error) {
+	panic("account listing exploded")
+}
+
+func TestStreamSsoAccountRolesCmdRecoversPanic(t *testing.T) {
+	c := tokenClient("access-token")
+
+	first, ok := streamSsoAccountRolesCmd("corp-sso", "fp", c, panickingAccountLister{}, nil)().(ssoAccountRolesStreamMsg)
+	if !ok {
+		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", first)
+	}
+	if first.event.err == nil || !strings.Contains(first.event.err.Error(), "panicked") {
+		t.Fatalf("first event = %#v, want stream error carrying the recovered panic", first.event)
+	}
+	if first.event.ssoRegistrationID != "corp-sso" || first.event.fingerprint != "fp" {
+		t.Fatalf("error event routing = %#v, want id corp-sso fingerprint fp", first.event)
+	}
+
+	done, ok := waitForSsoAccountRolesStream(first.events)().(ssoAccountRolesStreamMsg)
+	if !ok {
+		t.Fatalf("got %T, want ssoAccountRolesStreamMsg", done)
+	}
+	if !done.event.done || done.event.err != nil {
+		t.Fatalf("done event = %#v, want terminal done after channel close", done.event)
 	}
 }
 
@@ -415,26 +449,29 @@ func TestLoadResourcesCmd_Success(t *testing.T) {
 		props: []string{`{"Arn":"a1"}`, `{"Arn":"a2"}`},
 		next:  &next,
 	}
-	msg := loadResourcesForScopeCmd(lister, 7, "AWS::EC2::Instance", scope, nil, 25)()
+	msg := browse.LoadPage(lister, 7, "AWS::EC2::Instance", scope, nil, 25)()
 
-	got, ok := msg.(resourcesPageMsg)
+	got, ok := msg.(browse.PageMsg)
 	if !ok {
-		t.Fatalf("got %T, want resourcesPageMsg", msg)
+		t.Fatalf("got %T, want browse.PageMsg", msg)
 	}
-	if got.gen != 7 {
-		t.Errorf("gen = %d, want 7 (captured at enqueue)", got.gen)
+	if got.Stamp.Gen != 7 {
+		t.Errorf("gen = %d, want 7 (captured at enqueue)", got.Stamp.Gen)
 	}
-	if got.typeName != "AWS::EC2::Instance" {
-		t.Errorf("typeName = %q", got.typeName)
+	if got.Stamp.TypeName != "AWS::EC2::Instance" {
+		t.Errorf("typeName = %q", got.Stamp.TypeName)
 	}
-	if got.scopeKey != "resourceContext:east" {
-		t.Errorf("scopeKey = %q", got.scopeKey)
+	if got.Stamp.Scope.CacheKey() != "resourceContext:east" {
+		t.Errorf("stamped scope = %q", got.Stamp.Scope.CacheKey())
 	}
-	if len(got.ids) != 2 || got.ids[0] != "i-1" {
-		t.Errorf("ids = %v", got.ids)
+	if got.RowScope.CacheKey() != "resourceContext:east" {
+		t.Errorf("RowScope = %q", got.RowScope.CacheKey())
 	}
-	if got.nextToken == nil || *got.nextToken != "tok" {
-		t.Errorf("nextToken = %v, want tok", got.nextToken)
+	if len(got.IDs) != 2 || got.IDs[0] != "i-1" {
+		t.Errorf("IDs = %v", got.IDs)
+	}
+	if got.NextToken == nil || *got.NextToken != "tok" {
+		t.Errorf("NextToken = %v, want tok", got.NextToken)
 	}
 	if lister.gotPageSize != 25 {
 		t.Errorf("pageSize passed = %d, want 25", lister.gotPageSize)
@@ -443,7 +480,7 @@ func TestLoadResourcesCmd_Success(t *testing.T) {
 
 func TestLoadResourcesCmd_DefaultPageSize(t *testing.T) {
 	lister := &fakeResourceLister{}
-	loadResourcesForScopeCmd(lister, 1, "AWS::EC2::Instance", resourceContextBrowseScope("east"), nil, 0)()
+	browse.LoadPage(lister, 1, "AWS::EC2::Instance", resourceContextBrowseScope("east"), nil, 0)()
 	if lister.gotPageSize != 25 {
 		t.Errorf("pageSize = %d, want 25 (default applied for <=0)", lister.gotPageSize)
 	}
@@ -451,13 +488,13 @@ func TestLoadResourcesCmd_DefaultPageSize(t *testing.T) {
 
 func TestLoadResourcesCmd_Error(t *testing.T) {
 	lister := &fakeResourceLister{err: errors.New("not listable")}
-	msg := loadResourcesForScopeCmd(lister, 3, "AWS::EC2::Instance", resourceContextBrowseScope("east"), nil, 25)()
-	got, ok := msg.(resourcesPageErrMsg)
+	msg := browse.LoadPage(lister, 3, "AWS::EC2::Instance", resourceContextBrowseScope("east"), nil, 25)()
+	got, ok := msg.(browse.PageErrMsg)
 	if !ok {
-		t.Fatalf("got %T, want resourcesPageErrMsg on lister error", msg)
+		t.Fatalf("got %T, want browse.PageErrMsg on lister error", msg)
 	}
-	if got.gen != 3 {
-		t.Errorf("gen = %d, want 3 (carried so only the current page load clears loading)", got.gen)
+	if got.Stamp.Gen != 3 {
+		t.Errorf("gen = %d, want 3 (carried so only the current page load clears loading)", got.Stamp.Gen)
 	}
 }
 
@@ -466,36 +503,36 @@ func TestLoadResourcesCmd_Error(t *testing.T) {
 func TestLoadResourceSchemaCmd_Success(t *testing.T) {
 	// Columns are now derived from the fetched schema (ParseSchemaProperties sorts).
 	d := &fakeSchemaDescriber{schema: `{"properties":{"Arn":{},"BucketName":{}}}`}
-	msg := loadResourceSchemaCmd(d, nil, "AWS::S3::Bucket", "123/us-east-1")()
+	msg := browse.LoadSchemaColumns(d, nil, "AWS::S3::Bucket", "123/us-east-1")()
 
-	got, ok := msg.(schemaLoadedMsg)
+	got, ok := msg.(browse.SchemaColumnsMsg)
 	if !ok {
-		t.Fatalf("got %T, want schemaLoadedMsg", msg)
+		t.Fatalf("got %T, want browse.SchemaColumnsMsg", msg)
 	}
-	if got.typeName != "AWS::S3::Bucket" || got.scopeKey != "123/us-east-1" {
-		t.Errorf("attribution wrong: %q / %q", got.typeName, got.scopeKey)
+	if got.TypeName != "AWS::S3::Bucket" || got.ScopeKey != "123/us-east-1" {
+		t.Errorf("attribution wrong: %q / %q", got.TypeName, got.ScopeKey)
 	}
-	if len(got.columns) != 2 || got.columns[0] != "Arn" {
-		t.Errorf("columns = %v, want [Arn BucketName]", got.columns)
+	if len(got.Columns) != 2 || got.Columns[0] != "Arn" {
+		t.Errorf("Columns = %v, want [Arn BucketName]", got.Columns)
 	}
 }
 
 // On a describer error, the schema loader emits a fallback signal
-// (columns=nil) inside a schemaLoadedMsg — NOT an errMsg — so the picker falls
+// (columns=nil) inside a browse.SchemaColumnsMsg — NOT an errMsg — so the picker falls
 // back to observed keys instead of surfacing a failure.
 func TestLoadResourceSchemaCmd_ErrorYieldsNilColumns(t *testing.T) {
 	d := &fakeSchemaDescriber{err: errors.New("describe failed")}
-	msg := loadResourceSchemaCmd(d, nil, "AWS::S3::Bucket", "123/us-east-1")()
+	msg := browse.LoadSchemaColumns(d, nil, "AWS::S3::Bucket", "123/us-east-1")()
 
-	got, ok := msg.(schemaLoadedMsg)
+	got, ok := msg.(browse.SchemaColumnsMsg)
 	if !ok {
-		t.Fatalf("got %T, want schemaLoadedMsg (fallback), not errMsg", msg)
+		t.Fatalf("got %T, want browse.SchemaColumnsMsg (fallback), not errMsg", msg)
 	}
-	if got.columns != nil {
-		t.Errorf("columns = %v, want nil (fallback signal)", got.columns)
+	if got.Columns != nil {
+		t.Errorf("Columns = %v, want nil (fallback signal)", got.Columns)
 	}
-	if got.typeName != "AWS::S3::Bucket" || got.scopeKey != "123/us-east-1" {
-		t.Errorf("attribution lost on fallback: %q / %q", got.typeName, got.scopeKey)
+	if got.TypeName != "AWS::S3::Bucket" || got.ScopeKey != "123/us-east-1" {
+		t.Errorf("attribution lost on fallback: %q / %q", got.TypeName, got.ScopeKey)
 	}
 }
 
@@ -504,9 +541,9 @@ func TestLoadResourceSchemaCmd_ErrorYieldsNilColumns(t *testing.T) {
 func TestLoadResourceSchemaCmd_EmptyColumns(t *testing.T) {
 	// Schema present but with no properties → ParseSchemaProperties yields nil.
 	d := &fakeSchemaDescriber{schema: `{}`}
-	got := loadResourceSchemaCmd(d, nil, "AWS::S3::Bucket", "123/us-east-1")().(schemaLoadedMsg)
-	if got.columns != nil {
-		t.Errorf("columns = %v, want nil", got.columns)
+	got := browse.LoadSchemaColumns(d, nil, "AWS::S3::Bucket", "123/us-east-1")().(browse.SchemaColumnsMsg)
+	if got.Columns != nil {
+		t.Errorf("Columns = %v, want nil", got.Columns)
 	}
 }
 
@@ -516,7 +553,7 @@ func TestLoadResourceSchemaCmd_EmptyColumns(t *testing.T) {
 // awsCallTimeout) (commands.go). These tests exercise that the loader (a) plumbs
 // the bounded ctx through to the lister, and (b) surfaces a context-cancelled /
 // deadline-exceeded error as an errMsg (or, for the resources loader, a
-// resourcesPageErrMsg) rather than hanging.
+// browse.PageErrMsg) rather than hanging.
 //
 // awsCallTimeout is a package const (30s) with no per-test injection seam, so we
 // don't wait for the real deadline. Instead each blocking fake derives a tiny
@@ -575,21 +612,21 @@ func TestLoadSsoAccountRolesCmd_DeadlineExceeded(t *testing.T) {
 
 func TestLoadResourcesCmd_DeadlineExceeded(t *testing.T) {
 	lister := &blockingResourceLister{}
-	msg := loadResourcesForScopeCmd(lister, 9, "AWS::EC2::Instance", resourceContextBrowseScope("east"), nil, 25)()
+	msg := browse.LoadPage(lister, 9, "AWS::EC2::Instance", resourceContextBrowseScope("east"), nil, 25)()
 
 	// The resources loader surfaces failures as the discriminated
-	// resourcesPageErrMsg (carrying gen), not the generic errMsg.
-	got, ok := msg.(resourcesPageErrMsg)
+	// browse.PageErrMsg (carrying gen), not the generic errMsg.
+	got, ok := msg.(browse.PageErrMsg)
 	if !ok {
-		t.Fatalf("got %T, want resourcesPageErrMsg on context deadline", msg)
+		t.Fatalf("got %T, want browse.PageErrMsg on context deadline", msg)
 	}
 	if !lister.called {
 		t.Error("lister was never invoked; the bounded ctx was not plumbed through")
 	}
-	if got.gen != 9 {
-		t.Errorf("gen = %d, want 9 (carried so only the current load clears loading)", got.gen)
+	if got.Stamp.Gen != 9 {
+		t.Errorf("gen = %d, want 9 (carried so only the current load clears loading)", got.Stamp.Gen)
 	}
-	if !errors.Is(got.err, context.DeadlineExceeded) && !errors.Is(got.err, context.Canceled) {
-		t.Errorf("err = %v, want a context deadline/cancelled error", got.err)
+	if !errors.Is(got.Err, context.DeadlineExceeded) && !errors.Is(got.Err, context.Canceled) {
+		t.Errorf("Err = %v, want a context deadline/cancelled error", got.Err)
 	}
 }

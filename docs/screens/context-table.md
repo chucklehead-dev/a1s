@@ -87,11 +87,18 @@ surface after the initial component extraction.
 
 ## Split Files
 
-- `screen_context_table.go`: screen state, key routing, table rendering, marks,
-  activation, and the single workflow mode enum used by prompts and picker
-  subflows.
-- `context_table_chrome.go`: title/empty text, help placement, footer bindings,
-  and table column sizing for the top-level context tables and picker subflows.
+- `screen_context_table.go`: screen state, the base table's key routing
+  (`updateTableMode`), table rendering, marks, activation, and the workflow
+  mode enum.
+- `context_modes.go`: `contextModeRegistry` — the single registration point
+  for the modal sub-modes. Each entry declares the mode's update handler,
+  prompt body, mode-specific sizing, help bindings/layout, text-entry focus,
+  and loading status; the screen's dispatch methods are registry lookups, with
+  table mode (deliberately unregistered) keeping the default arms. Adding a
+  mode means one enum value before `contextTableModeEnd` plus one entry here
+  (`TestEveryContextModeIsRegistered` enforces both).
+- `context_table_chrome.go`: title/empty text, the base table's help placement
+  and footer bindings, and table column sizing.
 - `context_forms.go`: form field constants, shared prompt form construction,
   shared form prompt update/view helpers, and text-entry focus checks.
 - `context_assume_role_prompt.go`: assume-role credential prompt spec,

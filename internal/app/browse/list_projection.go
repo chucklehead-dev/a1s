@@ -1,0 +1,240 @@
+package browse
+
+import (
+	"strings"
+
+	"charm.land/bubbles/v2/table"
+)
+
+type columnWindowSpec struct {
+	columns []table.Column
+	indexes []int
+}
+
+const minDataColumnWidth = 8
+
+func (s *ListScreen) columnWindow() columnWindowSpec {
+	width := s.tableWidth()
+	indexes := []int{}
+	columns := []table.Column{}
+	rowOffset := 0
+	markWidth := 0
+	if s.showMarkColumn() {
+		columns = append(columns, table.Column{Title: "M", Width: 1})
+		indexes = append(indexes, 0)
+		rowOffset = 1
+		markWidth = 1
+	}
+	idBudget := width - markWidth
+	if idBudget < 1 {
+		idBudget = 1
+	}
+	idWidth := idBudget
+	if len(s.Cols) > 0 {
+		idWidth = IdentifierColumnWidth(idBudget, len(s.Cols), s.IDs)
+		if idWidth > idBudget {
+			idWidth = idBudget
+		}
+		if idWidth < 1 {
+			idWidth = 1
+		}
+	}
+	columns = append(columns, table.Column{Title: "Identifier", Width: idWidth})
+	indexes = append(indexes, rowOffset)
+	if len(s.Cols) == 0 {
+		return columnWindowSpec{columns: columns, indexes: indexes}
+	}
+	offset := s.clampedColumnOffset()
+	remaining := len(s.Cols) - offset
+	visible := visibleDataColumnCount(width-markWidth-idWidth, remaining)
+	for i, colWidth := range distributeDataColumnWidths(width-markWidth-idWidth, visible) {
+		colIdx := offset + i
+		columns = append(columns, table.Column{Title: s.Cols[colIdx], Width: colWidth})
+		indexes = append(indexes, rowOffset+1+colIdx)
+	}
+	return columnWindowSpec{columns: columns, indexes: indexes}
+}
+
+func (s *ListScreen) tableWidth() int {
+	if s.width > 0 {
+		return s.width
+	}
+	return 80
+}
+
+func (s *ListScreen) maxColumnOffset() int {
+	if len(s.Cols) <= 1 {
+		return 0
+	}
+	return len(s.Cols) - 1
+}
+
+func (s *ListScreen) clampedColumnOffset() int {
+	maxOffset := s.maxColumnOffset()
+	if s.ColumnOffset < 0 {
+		return 0
+	}
+	if s.ColumnOffset > maxOffset {
+		return maxOffset
+	}
+	return s.ColumnOffset
+}
+
+func (s *ListScreen) clampColumnOffset() {
+	s.ColumnOffset = s.clampedColumnOffset()
+}
+
+func (s *ListScreen) panColumns(h Host, delta int) {
+	old := s.ColumnOffset
+	s.ColumnOffset += delta
+	s.clampColumnOffset()
+	if s.ColumnOffset == old {
+		return
+	}
+	s.setTable(h, s.VisibleColumns(), s.Rows)
+}
+
+func (s *ListScreen) FilterActive() bool {
+	return strings.TrimSpace(s.FilterQuery) != ""
+}
+
+func (s *ListScreen) MatchCount() int {
+	if !s.FilterActive() {
+		return len(s.Rows)
+	}
+	return len(s.filteredRowIndexes(s.columnWindow(), s.Rows))
+}
+
+func (s *ListScreen) ApplyFilter(h Host, query string) {
+	if s.FilterQuery == query {
+		return
+	}
+	s.FilterQuery = query
+	s.setTable(h, s.VisibleColumns(), s.Rows)
+	s.Tbl.SetCursor(0)
+}
+
+func visibleDataColumnCount(width, remaining int) int {
+	if remaining <= 0 {
+		return 0
+	}
+	if width < minDataColumnWidth {
+		return 1
+	}
+	count := width / minDataColumnWidth
+	if count < 1 {
+		count = 1
+	}
+	if count > remaining {
+		count = remaining
+	}
+	return count
+}
+
+func distributeDataColumnWidths(width, count int) []int {
+	if count <= 0 {
+		return nil
+	}
+	if width < count {
+		width = count
+	}
+	per := width / count
+	extra := width % count
+	out := make([]int, count)
+	for i := range out {
+		out[i] = per
+		if i < extra {
+			out[i]++
+		}
+	}
+	return out
+}
+
+func (s *ListScreen) filteredRowIndexes(window columnWindowSpec, rows []table.Row) []int {
+	out := make([]int, 0, len(rows))
+	query := strings.ToLower(strings.TrimSpace(s.FilterQuery))
+	if query == "" {
+		for i := range rows {
+			out = append(out, i)
+		}
+		return out
+	}
+	for i, row := range rows {
+		if rowMatchesFilter(row, window, query) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func rowMatchesFilter(row table.Row, window columnWindowSpec, query string) bool {
+	for i, idx := range window.indexes {
+		if i < len(window.columns) && window.columns[i].Title == "M" {
+			continue
+		}
+		if idx < 0 || idx >= len(row) {
+			continue
+		}
+		if strings.Contains(strings.ToLower(row[idx]), query) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *ListScreen) visibleRowsForIndexes(rows []table.Row, window columnWindowSpec, indexes []int) []table.Row {
+	out := make([]table.Row, 0, len(indexes))
+	for _, rowIdx := range indexes {
+		if rowIdx < 0 || rowIdx >= len(rows) {
+			continue
+		}
+		row := rows[rowIdx]
+		projected := make(table.Row, 0, len(window.indexes))
+		for _, idx := range window.indexes {
+			if idx >= 0 && idx < len(row) {
+				projected = append(projected, row[idx])
+			} else {
+				projected = append(projected, "")
+			}
+		}
+		out = append(out, projected)
+	}
+	return out
+}
+
+func (s *ListScreen) visibleRows(rows []table.Row) []table.Row {
+	window := s.columnWindow()
+	return s.visibleRowsForIndexes(rows, window, s.filteredRowIndexes(window, rows))
+}
+
+func (s *ListScreen) setVisibleTable() {
+	s.setTable(nil, s.VisibleColumns(), s.Rows)
+}
+
+func IdentifierColumnWidth(tableWidth, propertyColumnCount int, ids []string) int {
+	content := len("Identifier")
+	for _, id := range ids {
+		if len(id) > content {
+			content = len(id)
+		}
+	}
+	want := content + 2
+	if want < len("Identifier") {
+		want = len("Identifier")
+	}
+	historicalMax := tableWidth * 40 / 100
+	if historicalMax < 20 {
+		historicalMax = 20
+	}
+	if want > historicalMax {
+		want = historicalMax
+	}
+	maxWithoutStarvingProperties := tableWidth - propertyColumnCount*8
+	if maxWithoutStarvingProperties < len("Identifier") {
+		return len("Identifier")
+	}
+	if want > maxWithoutStarvingProperties {
+		return maxWithoutStarvingProperties
+	}
+	return want
+}

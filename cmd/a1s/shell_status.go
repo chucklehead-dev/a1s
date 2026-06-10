@@ -2,20 +2,18 @@ package main
 
 import (
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 func (m model) shellBreadcrumbs() string {
 	parts := []string{}
 	resourceCrumbs := m.aws != nil && m.aws.typeName != "" && (m.state == screenResourceList || m.state == screenResourceDetail)
 	switch m.state {
-	case screenDeviceAuth:
-		parts = append(parts, breadcrumbBox("auth"))
 	case screenContextTable:
 		parts = append(parts, breadcrumbBox(m.contextTable.title()))
 	}
@@ -62,10 +60,10 @@ func (m model) loadingStatusText() string {
 			return status
 		}
 	}
-	if m.state == screenResourceList && m.resourceList.loading {
-		loaded := len(m.resourceList.ids)
-		if m.groupPageLoads > 0 {
-			return fmt.Sprintf("listing resources: %d pending, %d loaded", m.groupPageLoads, loaded)
+	if m.state == screenResourceList && m.browse.List.Loading {
+		loaded := len(m.browse.List.IDs)
+		if m.groupBrowse.pageLoads > 0 {
+			return fmt.Sprintf("listing resources: %d pending, %d loaded", m.groupBrowse.pageLoads, loaded)
 		}
 		return fmt.Sprintf("listing resources: 1 pending, %d loaded", loaded)
 	}
@@ -87,38 +85,46 @@ func (m model) loadingStatusText() string {
 }
 
 func (s contextTableScreen) loadingStatusText() string {
-	switch s.mode {
-	case contextTableModeA1SSSOAccountRoles:
-		if !s.ssoRoleFlow.load.Active() {
-			return ""
-		}
-		status := s.ssoRoleFlow.load.Summary("SSO roles")
-		accountsKnown := s.ssoRoleFlow.accountsKnown
-		accountsDone := s.ssoRoleFlow.accountsDone
-		if accountsDone > accountsKnown {
-			accountsDone = accountsKnown
-		}
-		if accountsKnown > 0 {
-			status += fmt.Sprintf(", accounts %d/%d", accountsDone, accountsKnown)
-		}
-		if len(s.ssoRoleFlow.rows) > 0 {
-			status += fmt.Sprintf(", %d rows", len(s.ssoRoleFlow.rows))
-		}
-		return status
-	case contextTableModeResourceRegionPicker:
-		if !s.regionFlow.load.Active() {
-			return ""
-		}
-		status := s.regionFlow.load.Summary("regions")
-		if len(s.regionFlow.regions) > 0 {
-			status += fmt.Sprintf(", %d regions", len(s.regionFlow.regions))
-		}
-		return status
-	default:
-		return ""
+	if e, ok := contextModeRegistry[s.mode]; ok && e.loadingStatus != nil {
+		return e.loadingStatus(&s)
 	}
+	return ""
 }
 
+func (s *contextTableScreen) ssoRolesLoadingStatus() string {
+	if !s.ssoRoleFlow.load.Active() {
+		return ""
+	}
+	status := s.ssoRoleFlow.load.Summary("SSO roles")
+	accountsKnown := s.ssoRoleFlow.accountsKnown
+	accountsDone := s.ssoRoleFlow.accountsDone
+	if accountsDone > accountsKnown {
+		accountsDone = accountsKnown
+	}
+	if accountsKnown > 0 {
+		status += fmt.Sprintf(", accounts %d/%d", accountsDone, accountsKnown)
+	}
+	if len(s.ssoRoleFlow.rows) > 0 {
+		status += fmt.Sprintf(", %d rows", len(s.ssoRoleFlow.rows))
+	}
+	return status
+}
+
+func (s *contextTableScreen) regionPickerLoadingStatus() string {
+	if !s.regionFlow.load.Active() {
+		return ""
+	}
+	status := s.regionFlow.load.Summary("regions")
+	if len(s.regionFlow.regions) > 0 {
+		status += fmt.Sprintf(", %d regions", len(s.regionFlow.regions))
+	}
+	return status
+}
+
+// shellToast collapses m.status to a single line: AWS SDK error strings (set by
+// the errMsg handler) can be long and can embed newlines, and frame heights are
+// fixed contracts (see bodyHeight), so a multi-line status would push the body
+// out of the AltScreen frame.
 func (m model) shellToast() string {
 	return strings.TrimSpace(strings.ReplaceAll(m.status, "\n", " "))
 }
@@ -132,49 +138,20 @@ func (m model) shellFooter() string {
 	return helpView
 }
 
-// footerView renders the transient status line plus the help. The status is
-// collapsed to a single, width-clamped line: AWS SDK error strings (set into
-// m.status by the errMsg handler) can be long and can embed newlines, and the
-// status style carries no width bound, so without this a multi-line error would
-// inflate the footer past its reserved height and push the body out of the
-// AltScreen frame. bodyHeight() measures this view's real height, so keeping it
-// to one status line keeps the layout honest.
-//
-// The help is context-sensitive: it renders the active screen/overlay's live
-// bindings (see helpKeyMap) rather than the global keyMap superset, so e.g. the
-// SSO-config and device-auth screens no longer advertise a/g/s/c hotkeys that
-// handleGlobalKeys gates to no-ops there. This stays a side-effect-free read —
-// propagateSize renders this view to MEASURE the footer height, so it must not
-// mutate model state.
-func (m model) footerView() string {
-	status := ""
-	if m.status != "" {
-		style := dimStyle
-		if strings.HasPrefix(m.status, "⚠") {
-			style = errStyle
-		}
-		if m.width > 0 {
-			style = style.MaxWidth(m.width)
-		}
-		status = style.Render(strings.ReplaceAll(m.status, "\n", " "))
-	}
-	helpView := m.help.View(m.helpKeyMap())
-	if m.width > 0 {
-		helpView = clampLines(helpView, m.width)
-	}
-	return clearLinesToEnd(lipgloss.JoinVertical(lipgloss.Left, status, helpView))
-}
-
-// helpKeyMap returns the help.KeyMap the footer renders. Screens with an explicit
+// helpKeyMap returns the help.KeyMap the footer renders. The help is
+// context-sensitive: it renders the active screen/overlay's live bindings
+// rather than the global keyMap superset, so e.g. the SSO-config and
+// device-auth screens do not advertise a/g/s/c hotkeys that handleGlobalKeys
+// gates to no-ops there. Screens with an explicit
 // help layout can keep stable navigation/global table help in the footer while
 // the header carries context-specific actions. Screens without a layout fall
 // back to their legacy helpBindings split by activeHelpLayout.
 func (m model) helpKeyMap() help.KeyMap {
 	layout := m.activeHelpLayout()
 	if layout.Footer == nil {
-		return m.keys
+		return m.browse.Session.Keys
 	}
-	return bindingHelp(append(append([]key.Binding{}, layout.Footer...), m.keys.Help))
+	return appkeys.BindingHelp(append(append([]key.Binding{}, layout.Footer...), m.browse.Session.Keys.Help))
 }
 
 func (m model) activeHelpLayout() helpLayout {
@@ -235,14 +212,6 @@ func clearLinesToEnd(s string) string {
 	lines := strings.Split(s, "\n")
 	for i, line := range lines {
 		lines[i] = line + "\x1b[K"
-	}
-	return strings.Join(lines, "\n")
-}
-
-func clampLines(s string, width int) string {
-	lines := strings.Split(s, "\n")
-	for i, line := range lines {
-		lines[i] = ansi.Truncate(line, width, "…")
 	}
 	return strings.Join(lines, "\n")
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -276,6 +277,63 @@ func TestRetrieveToken_NoAccessWithRefreshTokenRefreshes(t *testing.T) {
 	if tok != "new-access" || c.refreshToken != "new-refresh" {
 		t.Fatalf("refreshed token material = %q/%q, want new-access/new-refresh", tok, c.refreshToken)
 	}
+}
+
+// statelessOIDC is a record-free ssooidcAPI fake for concurrency tests:
+// fakeOIDC mutates createCalls/lastInput without a lock, which the race
+// detector would flag as a fake artifact rather than a production race.
+type statelessOIDC struct{}
+
+func (statelessOIDC) RegisterClient(context.Context, *ssooidc.RegisterClientInput, ...func(*ssooidc.Options)) (*ssooidc.RegisterClientOutput, error) {
+	return nil, nil
+}
+
+func (statelessOIDC) StartDeviceAuthorization(context.Context, *ssooidc.StartDeviceAuthorizationInput, ...func(*ssooidc.Options)) (*ssooidc.StartDeviceAuthorizationOutput, error) {
+	return nil, nil
+}
+
+func (statelessOIDC) CreateToken(context.Context, *ssooidc.CreateTokenInput, ...func(*ssooidc.Options)) (*ssooidc.CreateTokenOutput, error) {
+	return &ssooidc.CreateTokenOutput{
+		AccessToken:  aws.String("fresh-access"),
+		RefreshToken: aws.String("fresh-refresh"),
+		ExpiresIn:    3600,
+	}, nil
+}
+
+// TestSSOClientConcurrentAccess drives the shared *ssoClient from the three
+// goroutine classes that touch it in production — Update-loop writers
+// (setToken/setRegistration), command/stream snapshot readers, and SDK
+// credential-cache refreshers (RetrieveToken) — so `go test -race` proves the
+// client's internal locking instead of relying on message ordering.
+func TestSSOClientConcurrentAccess(t *testing.T) {
+	c := &ssoClient{
+		clientID:     "cid",
+		clientSecret: "csecret",
+		refreshToken: "seed-refresh",
+		oidc:         statelessOIDC{},
+	}
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			if token, err := c.RetrieveToken(ctx); err == nil && token == "" {
+				t.Error("RetrieveToken returned empty token without error")
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			c.setToken("rotated-access", "rotated-refresh", time.Now().Add(time.Hour))
+			c.setRegistration("cid2", "csecret2", time.Now().Add(2*time.Hour))
+		}()
+		go func() {
+			defer wg.Done()
+			_ = c.credsSnapshot()
+			_ = c.clientRegistrationValidAt(time.Now())
+		}()
+	}
+	wg.Wait()
 }
 
 func TestAuthorizeSSOClientCmdRefreshesBeforeDeviceFlow(t *testing.T) {

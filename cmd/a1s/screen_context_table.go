@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -36,6 +38,10 @@ const (
 	contextTableModeResourceCredentialSelect
 	contextTableModeResourceRegionPicker
 	contextTableModeDeletePrompt
+
+	// contextTableModeEnd marks the end of the enum for registry-completeness
+	// tests; keep it last when adding modes.
+	contextTableModeEnd
 )
 
 func (mode contextTableMode) resourceContextFlow() bool {
@@ -70,7 +76,7 @@ type contextTableScreen struct {
 
 func newContextTableScreen() contextTableScreen {
 	return contextTableScreen{
-		tbl:         table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
+		tbl:         table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles())),
 		ssoRoleFlow: newContextSSORoleFlow(),
 		regionFlow:  newContextRegionScopeFlow(),
 		forms:       newContextTableForms(),
@@ -78,13 +84,34 @@ func newContextTableScreen() contextTableScreen {
 }
 
 func newAppTableView[K comparable]() tableview.Model[K] {
-	return tableview.New[K](table.New(table.WithFocused(true), table.WithStyles(appTableStyles())))
+	return tableview.New[K](table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles())))
+}
+
+// contextTableReturn remembers the screen to restore when the context table
+// closes. Captured by whoever routes INTO the table (openContextTable, or a
+// flow that interposes the table mid-journey) and consumed exactly once by
+// backFromContextTable.
+type contextTableReturn struct {
+	state screen
+	set   bool
+}
+
+func (r *contextTableReturn) capture(s screen) {
+	r.state = s
+	r.set = true
+}
+
+// consume returns the captured screen and clears it, reporting whether one was
+// set.
+func (r *contextTableReturn) consume() (screen, bool) {
+	s, ok := r.state, r.set
+	*r = contextTableReturn{}
+	return s, ok
 }
 
 func (m *model) openContextTable(kind contextTableKind) tea.Cmd {
 	if m.state != screenContextTable {
-		m.contextTableReturnState = m.state
-		m.contextTableReturnSet = true
+		m.contextTableReturn.capture(m.state)
 	}
 	m.state = screenContextTable
 	m.overlay = overlayNone
@@ -131,76 +158,54 @@ func (s *contextTableScreen) setSize(w, h int) {
 		h = 1
 	}
 	s.tbl.SetHeight(h)
-	switch s.mode {
-	case contextTableModeA1SSSOAccountRoles:
-		s.ssoRoleFlow.tbl.SetSize(w, h)
-		s.ssoRoleFlow.tbl.SetColumns(s.a1sAccountRoleColumns())
-	case contextTableModeSSORegistrationModal:
-		s.tbl.SetColumns(s.columns())
-	case contextTableModeResourceCredentialSelect:
-		s.regionFlow.credentialTbl.SetSize(w, h)
-		s.regionFlow.credentialTbl.SetColumns(s.resCredentialColumns())
-	case contextTableModeResourceRegionPicker:
-		s.regionFlow.regionTbl.SetSize(w, h)
-		s.regionFlow.regionTbl.SetColumns(s.resRegionColumns())
-	default:
-		s.tbl.SetColumns(s.columns())
+	if e, ok := contextModeRegistry[s.mode]; ok && e.setSize != nil {
+		e.setSize(s, w, h)
+		return
 	}
+	s.tbl.SetColumns(s.columns())
 }
 
 func (s *contextTableScreen) update(m *model, msg tea.Msg) tea.Cmd {
-	switch s.mode {
-	case contextTableModeGroupPrompt:
-		return s.updateGroupPrompt(m, msg)
-	case contextTableModeSDKPrompt:
-		return s.updateSDKPrompt(m, msg)
-	case contextTableModeAssumeRolePrompt:
-		return s.updateAssumeRolePrompt(m, msg)
-	case contextTableModeSSOPrompt:
-		return s.updateSSOPrompt(m, msg)
-	case contextTableModeA1SSSOAccountRoles:
-		return s.updateA1SSSOAccountRoles(m, msg)
-	case contextTableModeA1SSOAliasPrompt:
-		return s.updateA1SSOAliasPrompt(m, msg)
-	case contextTableModeSSORegistrationModal:
-		return s.updateSSORegistrationModal(m, msg)
-	case contextTableModeRenamePrompt:
-		return s.updateRenamePrompt(m, msg)
-	case contextTableModeResourceCredentialSelect, contextTableModeResourceRegionPicker:
-		return s.updateRegionScopePrompt(m, msg)
-	case contextTableModeDeletePrompt:
-		return s.updateDeletePrompt(m, msg)
+	if e, ok := contextModeRegistry[s.mode]; ok {
+		return e.update(s, m, msg)
 	}
+	return s.updateTableMode(m, msg)
+}
+
+// updateTableMode is the base table's own interaction: marks, delete, the
+// per-kind creation hotkeys, and cursor movement. Modal modes interpose via
+// contextModeRegistry before any of this runs.
+func (s *contextTableScreen) updateTableMode(m *model, msg tea.Msg) tea.Cmd {
 	if km, ok := msg.(tea.KeyPressMsg); ok {
 		if s.kind == contextTableCredentials {
-			if resourceMarkRangeKey(km) {
+			if browse.MarkRangeKey(km) {
 				s.markCredentialRangeToCursor(m)
 				return nil
 			}
-			if resourceClearMarksKey(km) {
+			if browse.ClearMarksKey(km) {
 				s.clearCredentialMarks()
 				return nil
 			}
-			if resourceToggleMarkKey(km) {
+			if browse.ToggleMarkKey(km) {
 				s.toggleCurrentCredentialMark(m)
 				return nil
 			}
 		}
 		if s.kind == contextTableResources {
-			if resourceMarkRangeKey(km) {
+			if browse.MarkRangeKey(km) {
 				s.markRangeToCursor()
 				return nil
 			}
-			if resourceClearMarksKey(km) {
+			if browse.ClearMarksKey(km) {
 				s.clearMarks()
 				return nil
 			}
-			if resourceToggleMarkKey(km) {
+			if browse.ToggleMarkKey(km) {
 				s.toggleCurrentMark()
 				return nil
 			}
 		}
-		if key.Matches(km, m.keys.Delete) && s.kind != contextTableAliases {
+		if key.Matches(km, m.browse.Session.Keys.Delete) && s.kind != contextTableAliases {
 			return s.openDeletePrompt(m)
 		}
 		switch km.String() {
@@ -299,25 +304,6 @@ func (s *contextTableScreen) markRangeToCursor() {
 	if s.marks.MarkRange(s.target, s.tbl.Cursor(), selectableScopeRef) {
 		s.rebuildRows()
 	}
-}
-
-func (s *contextTableScreen) nearestMarkedRow(cursor int) int {
-	best := -1
-	bestDist := len(s.target) + 1
-	for i := range s.target {
-		if !s.rowMarked(i) {
-			continue
-		}
-		dist := i - cursor
-		if dist < 0 {
-			dist = -dist
-		}
-		if dist < bestDist || (dist == bestDist && (best < 0 || i < best)) {
-			best = i
-			bestDist = dist
-		}
-	}
-	return best
 }
 
 func (s *contextTableScreen) clearMarks() {

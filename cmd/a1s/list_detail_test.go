@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"strings"
 	"testing"
 
@@ -21,12 +22,12 @@ func listWithPage(t *testing.T, cols []string) model {
 	m := newTestModel(t)
 	m = withSession(m)
 	m.state = screenResourceList
-	m.resourceList.cols = cols
+	m.browse.List.Cols = cols
 	m.gen = 1
 	g := newFakeGetter()
 	g.release = make(chan struct{}) // never closed: getDetail blocks forever
 	m.fetch.Reset(1, g, m.browseScopeKey(), m.aws.typeName)
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m.propagateSize()
 	m = step(m, samplePageMsg(m))
 	return m
@@ -35,7 +36,7 @@ func listWithPage(t *testing.T, cols []string) model {
 func TestResourceDetailShellShowsYAMLBreadcrumbAndContextTitle(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 
 	out := frame(m)
 
@@ -61,10 +62,10 @@ func TestArnPopulatedFromDetail(t *testing.T) {
 	// Cache a detail for bucket-gamma and deliver the ready message.
 	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "bucket-gamma",
 		`{"BucketName":"bucket-gamma","Arn":"arn:aws:s3:::bucket-gamma"}`)
-	m = step(m, resourceDetailReadyMsg{
-		gen:        m.gen,
-		identifier: "bucket-gamma",
-		json:       `{"BucketName":"bucket-gamma","Arn":"arn:aws:s3:::bucket-gamma"}`,
+	m = step(m, browse.DetailReadyMsg{
+		Stamp:      browseStamp{Gen: m.gen},
+		Identifier: "bucket-gamma",
+		JSON:       `{"BucketName":"bucket-gamma","Arn":"arn:aws:s3:::bucket-gamma"}`,
 	})
 
 	after := frame(m)
@@ -82,10 +83,10 @@ func TestStaleGenerationDropped(t *testing.T) {
 	// Cache a detail but deliver it tagged with an old generation.
 	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "bucket-gamma",
 		`{"Arn":"arn:aws:s3:::bucket-gamma"}`)
-	m = step(m, resourceDetailReadyMsg{
-		gen:        m.gen - 1, // stale
-		identifier: "bucket-gamma",
-		json:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
+	m = step(m, browse.DetailReadyMsg{
+		Stamp:      browseStamp{Gen: m.gen - 1}, // stale
+		Identifier: "bucket-gamma",
+		JSON:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
 	})
 
 	after := frame(m)
@@ -104,8 +105,8 @@ func TestColumnRebuild_NoRefetch(t *testing.T) {
 		`{"Arn":"arn:aws:s3:::bucket-alpha","State":"active"}`)
 
 	// Switch columns to include State; rebuild from cache (no refetch).
-	m.resourceList.cols = []string{"State", "Arn"}
-	m.resourceList.rebuildAllRows(&m)
+	m.browse.List.Cols = []string{"State", "Arn"}
+	m.browse.List.RebuildAllRows(&m)
 
 	out := frame(m)
 	if !strings.Contains(out, "active") {
@@ -117,7 +118,7 @@ func TestColumnRebuild_NoRefetch(t *testing.T) {
 }
 
 // TestPageColumnsMatchRows guards a table panic found by the integration suite:
-// if the table's columns were last set while s.cols was still empty (or sizing
+// if the table's columns were last set while s.Cols was still empty (or sizing
 // was skipped at width 0), a page of multi-column rows must still render, because
 // the page handler now sets columns to match the rows. Before the fix this
 // panicked in table.renderRow (row had more cells than the table had columns).
@@ -126,10 +127,10 @@ func TestPageColumnsMatchRows(t *testing.T) {
 	m.state = screenResourceList
 	// Reproduce the precondition: table sized to 1 column while cols was empty,
 	// then the column selection grows to 2 without an intervening re-size.
-	m.resourceList.cols = nil
-	m.resourceList.setSize(100, 20)                // table => 1 column (Identifier)
-	m.resourceList.cols = []string{"Arn", "State"} // 2 cols; table still 1 column
-	m.resourceList.reset()
+	m.browse.List.Cols = nil
+	m.browse.List.SetSize(100, 20)                // table => 1 column (Identifier)
+	m.browse.List.Cols = []string{"Arn", "State"} // 2 cols; table still 1 column
+	m.browse.List.Reset()
 
 	m = step(m, pageMsg(m, []string{"i-1"}, []string{`{"Arn":"arn:i-1","State":"running"}`}))
 
@@ -145,8 +146,8 @@ func TestPageColumnsMatchRows(t *testing.T) {
 // enterOnRow positions the cursor on the row for id and sends an enter keypress
 // through the list screen, returning the resulting (model, cmd).
 func enterOnRow(m model, id string) (model, tea.Cmd) {
-	m.resourceList.tbl.SetCursor(m.resourceList.idIndex[id])
-	cmd := m.resourceList.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.browse.List.Tbl.SetCursor(m.browse.List.IDIndex[id])
+	cmd := m.browse.UpdateList(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	return m, cmd
 }
 
@@ -169,7 +170,7 @@ func TestDetailReusesCachedDetail(t *testing.T) {
 	if m.spinnerActive {
 		t.Error("cache hit should not activate the spinner")
 	}
-	if !m.resourceDtl.ready {
+	if !m.browse.Detail.Ready() {
 		t.Error("detail screen should be ready from cache")
 	}
 	out := frame(m)
@@ -230,26 +231,24 @@ func newListFillModel(t *testing.T, frl resourceLister) model {
 	m = withSession(m)
 	m.state = screenResourceList
 	m.gen = 1
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m.propagateSize()
 	return m
 }
 
-// pageWithToken builds a resourcesPageMsg with a next-page token for the model's
+// pageWithToken builds a browse.PageMsg with a next-page token for the model's
 // scope, so the page-fill logic sees that more pages exist.
-func pageWithToken(m model, ids []string) resourcesPageMsg {
+func pageWithToken(m model, ids []string) browse.PageMsg {
 	props := make([]string, len(ids))
 	for i := range ids {
 		props[i] = "{}"
 	}
 	tok := "next-page-token"
-	return resourcesPageMsg{
-		gen:       m.gen,
-		ids:       ids,
-		props:     props,
-		nextToken: &tok,
-		typeName:  m.aws.typeName,
-		scopeKey:  m.browseScopeKey(),
+	return browse.PageMsg{
+		Stamp:     m.currentStamp(),
+		IDs:       ids,
+		Props:     props,
+		NextToken: &tok,
 	}
 }
 
@@ -258,12 +257,12 @@ func pageWithToken(m model, ids []string) resourcesPageMsg {
 // off the next page fetch — proactively filling ahead without the user scrolling.
 func TestPageFill_ChainsWhenBufferShallow(t *testing.T) {
 	m := newListFillModel(t, &fakeResourceLister{})
-	m.fetchCfg.PrefetchAhead = 100
-	m.fetchCfg.PageSize = 25
+	m.browse.Session.FetchCfg.PrefetchAhead = 100
+	m.browse.Session.FetchCfg.PageSize = 25
 
-	cmd := m.resourceList.update(&m, pageWithToken(m, []string{"a", "b", "c"}))
+	cmd := m.handleResourcesPage(pageWithToken(m, []string{"a", "b", "c"}))
 
-	if !m.resourceList.loading {
+	if !m.browse.List.Loading {
 		t.Error("expected loading=true (next page in flight) after a shallow page with a next token")
 	}
 	if cmd == nil {
@@ -278,14 +277,14 @@ func TestPageFillContinuesWithInFlightPriorityFetch(t *testing.T) {
 	g := newFakeGetter()
 	g.release = make(chan struct{}) // the priority fetch blocks, staying in flight
 	m := newListFillModel(t, &fakeResourceLister{})
-	m.fetchCfg.PrefetchAhead = 100
-	m.fetchCfg.PageSize = 25
+	m.browse.Session.FetchCfg.PrefetchAhead = 100
+	m.browse.Session.FetchCfg.PageSize = 25
 	m.fetch.Reset(m.gen, g, m.browseScopeKey(), m.aws.typeName)
 	m.fetch.EnqueueDetailPriority("open-row") // prioActive > 0 from here
 
-	cmd := m.resourceList.update(&m, pageWithToken(m, []string{"a", "b"}))
+	cmd := m.handleResourcesPage(pageWithToken(m, []string{"a", "b"}))
 
-	if !m.resourceList.loading {
+	if !m.browse.List.Loading {
 		t.Error("page-fill should continue while a foreground detail fetch is in flight")
 	}
 	if cmd == nil {
@@ -298,12 +297,12 @@ func TestPageFillContinuesWithInFlightPriorityFetch(t *testing.T) {
 // next token exists — the buffer is deep enough.
 func TestPageFill_StopsWhenBufferDeep(t *testing.T) {
 	m := newListFillModel(t, &fakeResourceLister{})
-	m.fetchCfg.PrefetchAhead = 1 // clamps up to PageSize (1) -> buffer of 3 is deep enough
-	m.fetchCfg.PageSize = 1
+	m.browse.Session.FetchCfg.PrefetchAhead = 1 // clamps up to PageSize (1) -> buffer of 3 is deep enough
+	m.browse.Session.FetchCfg.PageSize = 1
 
-	cmd := m.resourceList.update(&m, pageWithToken(m, []string{"a", "b", "c"}))
+	cmd := m.handleResourcesPage(pageWithToken(m, []string{"a", "b", "c"}))
 
-	if m.resourceList.loading {
+	if m.browse.List.Loading {
 		t.Error("expected loading=false: the buffer already exceeds prefetchAhead, so no chaining")
 	}
 	if cmd != nil {
@@ -320,7 +319,7 @@ func TestDetailFetchErrorSurfaced(t *testing.T) {
 		t.Fatalf("state = %v, want screenResourceDetail", m.state)
 	}
 
-	m = step(m, resourceDetailReadyMsg{gen: m.gen, identifier: "bucket-gamma", err: errStub("access denied")})
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("access denied")})
 
 	out := frame(m)
 	if !strings.Contains(out, "could not load") || !strings.Contains(out, "access denied") {
@@ -339,14 +338,14 @@ func TestDetailLateErrorDoesNotClobberSuccess(t *testing.T) {
 	m := listWithPage(t, []string{"Arn"})
 	m, _ = enterOnRow(m, "bucket-gamma") // cache miss -> detail screen, loading
 
-	m = step(m, resourceDetailReadyMsg{gen: m.gen, identifier: "bucket-gamma",
-		json: `{"BucketName":"bucket-gamma","Arn":"arn:ok"}`})
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma",
+		JSON: `{"BucketName":"bucket-gamma","Arn":"arn:ok"}`})
 	if out := frame(m); !strings.Contains(out, "arn:ok") {
 		t.Fatalf("expected the successful detail shown, got:\n%s", out)
 	}
 
 	// A late duplicate result errors — the already-shown success must survive.
-	m = step(m, resourceDetailReadyMsg{gen: m.gen, identifier: "bucket-gamma", err: errStub("throttled")})
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("throttled")})
 	out := frame(m)
 	if strings.Contains(out, "could not load") || strings.Contains(out, "throttled") {
 		t.Errorf("a late error clobbered the successfully-shown detail:\n%s", out)
@@ -362,13 +361,13 @@ func TestDetailSuccessReplacesEarlierError(t *testing.T) {
 	m := listWithPage(t, []string{"Arn"})
 	m, _ = enterOnRow(m, "bucket-gamma")
 
-	m = step(m, resourceDetailReadyMsg{gen: m.gen, identifier: "bucket-gamma", err: errStub("temporary")})
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma", Err: errStub("temporary")})
 	if out := frame(m); !strings.Contains(out, "could not load") {
 		t.Fatalf("expected the error shown first, got:\n%s", out)
 	}
 
-	m = step(m, resourceDetailReadyMsg{gen: m.gen, identifier: "bucket-gamma",
-		json: `{"Arn":"arn:ok"}`})
+	m = step(m, browse.DetailReadyMsg{Stamp: browseStamp{Gen: m.gen}, Identifier: "bucket-gamma",
+		JSON: `{"Arn":"arn:ok"}`})
 	out := frame(m)
 	if !strings.Contains(out, "arn:ok") || strings.Contains(out, "could not load") {
 		t.Errorf("a later success did not replace the earlier error:\n%s", out)
@@ -380,24 +379,24 @@ func TestDetailSuccessReplacesEarlierError(t *testing.T) {
 // appended onto the freshly-reset rows.
 func TestStalePageGenerationDropped_List(t *testing.T) {
 	m := newListFillModel(t, &fakeResourceLister{}) // gen = 1
-	m.resourceList.update(&m, pageWithToken(m, []string{"a", "b"}))
-	if len(m.resourceList.ids) != 2 {
-		t.Fatalf("setup: want 2 ids loaded, got %d", len(m.resourceList.ids))
+	m.handleResourcesPage(pageWithToken(m, []string{"a", "b"}))
+	if len(m.browse.List.IDs) != 2 {
+		t.Fatalf("setup: want 2 ids loaded, got %d", len(m.browse.List.IDs))
 	}
 
 	// Simulate 'r' refresh: new generation + reset clears the rows.
 	m.gen++ // gen = 2
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
 	// A page from the prior generation (same type/scope) arrives late.
-	stale := resourcesPageMsg{
-		gen: 1, ids: []string{"x", "y"}, props: []string{"{}", "{}"},
-		typeName: m.aws.typeName, scopeKey: m.browseScopeKey(),
+	stale := browse.PageMsg{
+		Stamp: browseStamp{Gen: 1, TypeName: m.aws.typeName, Scope: m.browseScope()},
+		IDs:   []string{"x", "y"}, Props: []string{"{}", "{}"},
 	}
-	m.resourceList.update(&m, stale)
+	m.handleResourcesPage(stale)
 
-	if len(m.resourceList.ids) != 0 {
-		t.Errorf("stale-generation page was appended (ids=%v); want dropped", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 0 {
+		t.Errorf("stale-generation page was appended (ids=%v); want dropped", m.browse.List.IDs)
 	}
 }
 
@@ -408,27 +407,27 @@ func TestStalePageGenerationDropped_List(t *testing.T) {
 func TestPageErrClearsLoadingOnlyForCurrentGen(t *testing.T) {
 	m := newListFillModel(t, &fakeResourceLister{})
 	m.gen = 5
-	m.resourceList.loading = true
+	m.browse.List.Loading = true
 
-	m = step(m, resourcesPageErrMsg{gen: 4, err: errStub("stale page load")})
-	if !m.resourceList.loading {
+	m = step(m, browse.PageErrMsg{Stamp: browseStamp{Gen: 4}, Err: errStub("stale page load")})
+	if !m.browse.List.Loading {
 		t.Error("a stale-generation page error cleared loading")
 	}
 
 	m = step(m, errMsg{err: errStub("accounts list failed")})
-	if !m.resourceList.loading {
+	if !m.browse.List.Loading {
 		t.Error("an unrelated generic errMsg cleared the list loading flag (double-fetch risk)")
 	}
 	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "accounts list failed") {
 		t.Fatalf("generic errMsg overlay = %v reason = %q, want error modal", m.overlay, m.errorModal.reason)
 	}
 
-	m = step(m, resourcesPageErrMsg{gen: 5, err: errStub("not listable")})
-	if m.resourceList.loading {
+	m = step(m, browse.PageErrMsg{Stamp: browseStamp{Gen: 5}, Err: errStub("not listable")})
+	if m.browse.List.Loading {
 		t.Error("the current-generation page error did not clear loading")
 	}
-	if m.resourceList.err != "" {
-		t.Errorf("resourceList.err = %q, want page errors surfaced by modal only", m.resourceList.err)
+	if m.browse.List.Err != "" {
+		t.Errorf("resourceList.err = %q, want page errors surfaced by modal only", m.browse.List.Err)
 	}
 	if m.overlay != overlayError {
 		t.Fatalf("overlay = %v, want error modal", m.overlay)
@@ -457,7 +456,7 @@ func TestListBodyHeightHonest(t *testing.T) {
 	for _, h := range []int{5, 6, 8, 12, 30} {
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		m = step(m, samplePageMsg(m))
 		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: h})
 
@@ -494,11 +493,11 @@ func TestDetailRefreshSingleResource(t *testing.T) {
 	m := newTestModel(t)
 	m = withSession(m)
 	m.state = screenResourceList
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 	m.gen = 1
 	g := &gatedGetter{value: `{"BucketName":"bucket-beta","Arn":"arn:new"}`, gate: make(chan struct{})}
 	m.fetch.Reset(1, g, m.browseScopeKey(), m.aws.typeName)
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m.propagateSize()
 	m = step(m, samplePageMsg(m)) // prefetch fires but blocks on the gate
 
@@ -514,7 +513,7 @@ func TestDetailRefreshSingleResource(t *testing.T) {
 	// still-blocked prefetch) can complete. The refresh invalidated the stale
 	// cache entry; the fresh fetch — or the inflight prefetch it rides, which is
 	// fresh within this generation — repopulates it.
-	cmd := m.resourceDtl.update(&m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	cmd := m.browse.Detail.Update(&m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if cmd == nil {
 		t.Fatal("detail ctrl+r should return a (spinner) command")
 	}
@@ -525,7 +524,7 @@ func TestDetailRefreshSingleResource(t *testing.T) {
 	for {
 		got := drain(t, m.fetch, 1)[0]
 		m = step(m, got)
-		if got.identifier == "bucket-beta" {
+		if got.Identifier == "bucket-beta" {
 			break
 		}
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"reflect"
 	"strings"
 	"sync"
@@ -31,32 +32,6 @@ func (g *recordingDetailGetter) callCount() int {
 	return len(g.calls)
 }
 
-func TestBrowseScopeRegionScopeCacheKeyIsIsolated(t *testing.T) {
-	opaque := opaqueBrowseScope("east")
-	east := resourceContextBrowseScope(config.RegionScopeID("east"))
-	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	group := groupContextBrowseScope(config.GroupScopeID("east"))
-
-	if opaque.cacheKey() == east.cacheKey() {
-		t.Fatalf("opaque scope and RegionScopeID scope collided at %q", opaque.cacheKey())
-	}
-	if east.cacheKey() == west.cacheKey() {
-		t.Fatalf("distinct RegionScopeIDs collided at %q", east.cacheKey())
-	}
-	if east.cacheKey() == group.cacheKey() {
-		t.Fatalf("RegionScopeID and GroupScopeID scopes collided at %q", east.cacheKey())
-	}
-
-	roundTrip := browseScopeFromCacheKey(east.cacheKey())
-	if roundTrip.resourceContextID != "east" {
-		t.Fatalf("round-trip resourceContextID = %q, want east", roundTrip.resourceContextID)
-	}
-	groupRoundTrip := browseScopeFromCacheKey(group.cacheKey())
-	if groupRoundTrip.groupContextID != "east" {
-		t.Fatalf("round-trip groupContextID = %q, want east", groupRoundTrip.groupContextID)
-	}
-}
-
 func TestDetailRateKeyUsesCredentialAndRegion(t *testing.T) {
 	m := withSession(newTestModel(t))
 
@@ -80,39 +55,38 @@ func TestDetailRateKeyUsesCredentialAndRegion(t *testing.T) {
 func TestResourceListPatchesDuplicateIdentifiersByOrigin(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.ids = []string{"shared-id", "shared-id"}
-	m.resourceList.scopes = []browseScope{east, west}
-	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
-	m.resourceList.refIndex = map[resourceRef]int{
-		{scope: east, identifier: "shared-id"}: 0,
-		{scope: west, identifier: "shared-id"}: 1,
+	m.browse.List.IDs = []string{"shared-id", "shared-id"}
+	m.browse.List.Scopes = []browseScope{east, west}
+	m.browse.List.ListProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
+	m.browse.List.RefIndex = map[resourceRef]int{
+		{Scope: east, Identifier: "shared-id"}: 0,
+		{Scope: west, Identifier: "shared-id"}: 1,
 	}
-	m.resourceList.rows = m.resourceList.buildRows(&m)
-	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
+	m.browse.List.RebuildAllRows(&m)
 
-	m.fetch.Store(west.cacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
-	if !m.resourceList.patchDetailRef(&m, resourceRef{scope: west, identifier: "shared-id"}) {
+	m.fetch.Store(west.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
+	if !m.browse.List.PatchDetailRef(&m, resourceRef{Scope: west, Identifier: "shared-id"}) {
 		t.Fatal("expected west row to patch")
 	}
-	if got := m.resourceList.rows[0][1]; got != "" {
+	if got := m.browse.List.Rows[0][1]; got != "" {
 		t.Fatalf("east row Arn = %q, want unchanged empty cell", got)
 	}
-	if got := m.resourceList.rows[1][1]; got != "arn:west" {
+	if got := m.browse.List.Rows[1][1]; got != "arn:west" {
 		t.Fatalf("west row Arn = %q, want arn:west", got)
 	}
 
-	m.fetch.Store(east.cacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
-	if !m.resourceList.patchDetailRef(&m, resourceRef{scope: east, identifier: "shared-id"}) {
+	m.fetch.Store(east.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
+	if !m.browse.List.PatchDetailRef(&m, resourceRef{Scope: east, Identifier: "shared-id"}) {
 		t.Fatal("expected east row to patch")
 	}
-	if got := m.resourceList.rows[0][1]; got != "arn:east" {
+	if got := m.browse.List.Rows[0][1]; got != "arn:east" {
 		t.Fatalf("east row Arn = %q, want arn:east", got)
 	}
-	if got := m.resourceList.rows[1][1]; got != "arn:west" {
+	if got := m.browse.List.Rows[1][1]; got != "arn:west" {
 		t.Fatalf("west row Arn = %q, want still arn:west", got)
 	}
 }
@@ -127,18 +101,17 @@ func TestGroupedPrefetchAllQueuesScopedDetails(t *testing.T) {
 	m.gen = 1
 	m.activeGroupScopeID = config.GroupScopeID("both")
 	m.fetch.Reset(m.gen, nil, m.browseScopeKey(), m.aws.typeName)
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.ids = []string{"shared-id", "shared-id"}
-	m.resourceList.scopes = []browseScope{east, west}
-	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
-	m.resourceList.refIndex = map[resourceRef]int{
-		{scope: east, identifier: "shared-id"}: 0,
-		{scope: west, identifier: "shared-id"}: 1,
+	m.browse.List.IDs = []string{"shared-id", "shared-id"}
+	m.browse.List.Scopes = []browseScope{east, west}
+	m.browse.List.ListProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
+	m.browse.List.RefIndex = map[resourceRef]int{
+		{Scope: east, Identifier: "shared-id"}: 0,
+		{Scope: west, Identifier: "shared-id"}: 1,
 	}
-	m.resourceList.rows = m.resourceList.buildRows(&m)
-	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
+	m.browse.List.RebuildAllRows(&m)
 
 	cmd := m.startPrefetchAll()
 	if cmd != nil {
@@ -148,11 +121,11 @@ func TestGroupedPrefetchAllQueuesScopedDetails(t *testing.T) {
 
 	got := map[string]bool{}
 	for _, msg := range msgs {
-		got[msg.scope.cacheKey()+"/"+msg.identifier] = true
+		got[msg.Scope.CacheKey()+"/"+msg.Identifier] = true
 	}
 	for _, want := range []string{
-		east.cacheKey() + "/shared-id",
-		west.cacheKey() + "/shared-id",
+		east.CacheKey() + "/shared-id",
+		west.CacheKey() + "/shared-id",
 	} {
 		if !got[want] {
 			t.Fatalf("missing scoped detail result %q in %+v", want, msgs)
@@ -168,32 +141,28 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 	m.state = screenResourceList
 	m.gen = 1
 	m.browseRegionScopeID = config.RegionScopeID("east")
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m = step(m, resourcesPageMsg{
-		gen:      m.gen,
-		typeName: m.aws.typeName,
-		scope:    west,
-		scopeKey: west.cacheKey(),
-		ids:      []string{"wrong-context"},
-		props:    []string{`{"Arn":"arn:west"}`},
+	m = step(m, browse.PageMsg{
+		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: west},
+		RowScope: west,
+		IDs:      []string{"wrong-context"},
+		Props:    []string{`{"Arn":"arn:west"}`},
 	})
-	if len(m.resourceList.ids) != 0 {
-		t.Fatalf("stale west page appended ids %v", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 0 {
+		t.Fatalf("stale west page appended ids %v", m.browse.List.IDs)
 	}
 
 	east := m.browseScope()
-	m = step(m, resourcesPageMsg{
-		gen:      m.gen,
-		typeName: m.aws.typeName,
-		scope:    east,
-		scopeKey: east.cacheKey(),
-		ids:      []string{"right-context"},
-		props:    []string{`{"Arn":"arn:east"}`},
+	m = step(m, browse.PageMsg{
+		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: east},
+		RowScope: east,
+		IDs:      []string{"right-context"},
+		Props:    []string{`{"Arn":"arn:east"}`},
 	})
-	if len(m.resourceList.ids) != 1 || m.resourceList.ids[0] != "right-context" {
-		t.Fatalf("east page ids = %v, want [right-context]", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 1 || m.browse.List.IDs[0] != "right-context" {
+		t.Fatalf("east page ids = %v, want [right-context]", m.browse.List.IDs)
 	}
 }
 
@@ -220,30 +189,27 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 			},
 		},
 	}
-	m.groupPageLoads = 2
-	m.resourceList.cols = withResourceMetadataColumns([]string{"Name"})
-	m.resourceList.showGroupOrigins = true
+	m.groupBrowse.pageLoads = 2
+	m.browse.List.Cols = browse.WithMetadataColumns([]string{"Name"})
+	m.browse.List.ShowGroupOrigins = true
 	group := m.browseScope()
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
-	m = step(m, resourcesPageMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: group,
-		scope:       west,
-		scopeKey:    west.cacheKey(),
-		ids:         []string{"shared-id"},
-		props:       []string{`{"Name":"west"}`},
+	m = step(m, browse.PageMsg{
+		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
+		RowScope: west,
+		IDs:      []string{"shared-id"},
+		Props:    []string{`{"Name":"west"}`},
 	})
-	if len(m.resourceList.ids) != 1 || m.resourceList.ids[0] != "shared-id" {
-		t.Fatalf("ids after west page = %v, want [shared-id]", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 1 || m.browse.List.IDs[0] != "shared-id" {
+		t.Fatalf("ids after west page = %v, want [shared-id]", m.browse.List.IDs)
 	}
-	if got := m.resourceList.scopes[0]; got.resourceContextID != "west" {
+	if got := m.browse.List.Scopes[0]; got.RegionID != "west" {
 		t.Fatalf("row scope = %#v, want west RegionScope", got)
 	}
-	row := m.resourceList.rows[0]
+	row := m.browse.List.Rows[0]
 	if got := row[0]; got != "shared-id" {
 		t.Fatalf("row identifier = %q, want shared-id", got)
 	}
@@ -256,40 +222,37 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	if got := row[3]; got != "west" {
 		t.Fatalf("row Name cell = %q, want west", got)
 	}
-	if _, ok := m.resourceList.refIndex[resourceRef{scope: west, identifier: "shared-id"}]; !ok {
+	if _, ok := m.browse.List.RefIndex[resourceRef{Scope: west, Identifier: "shared-id"}]; !ok {
 		t.Fatal("west row was not indexed by origin+identifier")
 	}
-	if m.groupPageLoads != 1 || !m.spinnerActive {
-		t.Fatalf("after first group page: loads=%d spinner=%v, want loads=1 spinner=true", m.groupPageLoads, m.spinnerActive)
+	if m.groupBrowse.pageLoads != 1 || !m.spinnerActive {
+		t.Fatalf("after first group page: loads=%d spinner=%v, want loads=1 spinner=true", m.groupBrowse.pageLoads, m.spinnerActive)
 	}
 
-	m = step(m, resourcesPageErrMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: group,
-		scope:       east,
-		scopeKey:    east.cacheKey(),
-		err:         errStub("denied"),
+	m = step(m, browse.PageErrMsg{
+		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
+		RowScope: east,
+		Err:      errStub("denied"),
 	})
-	if len(m.resourceList.ids) != 1 {
-		t.Fatalf("group error removed successful rows: %v", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 1 {
+		t.Fatalf("group error removed successful rows: %v", m.browse.List.IDs)
 	}
-	if m.groupPageLoads != 0 || m.spinnerActive {
-		t.Fatalf("after group error: loads=%d spinner=%v, want loads=0 spinner=false", m.groupPageLoads, m.spinnerActive)
+	if m.groupBrowse.pageLoads != 0 || m.spinnerActive {
+		t.Fatalf("after group error: loads=%d spinner=%v, want loads=0 spinner=false", m.groupBrowse.pageLoads, m.spinnerActive)
 	}
-	if len(m.groupListingErrors) != 1 || m.groupListingErrors[0].RegionScopeID != "east" {
-		t.Fatalf("groupListingErrors = %#v, want one east error", m.groupListingErrors)
+	if len(m.groupBrowse.listingErrors) != 1 || m.groupBrowse.listingErrors[0].RegionScopeID != "east" {
+		t.Fatalf("groupListingErrors = %#v, want one east error", m.groupBrowse.listingErrors)
 	}
-	if got := m.groupListingErrors[0].Alias; got != "east-prod" {
+	if got := m.groupBrowse.listingErrors[0].Alias; got != "east-prod" {
 		t.Fatalf("group listing error alias = %q, want east-prod", got)
 	}
-	if got := m.groupListingErrors[0].Region; got != "us-east-1" {
+	if got := m.groupBrowse.listingErrors[0].Region; got != "us-east-1" {
 		t.Fatalf("group listing error region = %q, want us-east-1", got)
 	}
-	if m.groupListingErrors[0].OccurredAt.IsZero() {
+	if m.groupBrowse.listingErrors[0].OccurredAt.IsZero() {
 		t.Fatal("group listing error did not record an occurrence timestamp")
 	}
-	if got := m.resourceList.statusLine(&m); !strings.Contains(got, "1 errors") {
+	if got := m.browse.List.StatusLine(&m); !strings.Contains(got, "1 errors") {
 		t.Fatalf("statusLine = %q, want error count", got)
 	}
 }
@@ -303,48 +266,42 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 		context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
 		creds:   staticProvider("west-key"),
 	}}
-	m.groupPageLoads = 1
-	m.resourceList.cols = []string{"Name"}
-	m.resourceList.showGroupOrigins = true
+	m.groupBrowse.pageLoads = 1
+	m.browse.List.Cols = []string{"Name"}
+	m.browse.List.ShowGroupOrigins = true
 	group := m.browseScope()
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
 	next := "page-2"
-	m = step(m, resourcesPageMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: group,
-		scope:       west,
-		scopeKey:    west.cacheKey(),
-		ids:         []string{"west-1"},
-		props:       []string{`{"Name":"first"}`},
-		nextToken:   &next,
+	m = step(m, browse.PageMsg{
+		Stamp:     browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
+		RowScope:  west,
+		IDs:       []string{"west-1"},
+		Props:     []string{`{"Name":"first"}`},
+		NextToken: &next,
 	})
-	if got := m.groupPageLoads; got != 1 {
+	if got := m.groupBrowse.pageLoads; got != 1 {
 		t.Fatalf("groupPageLoads after queued next page = %d, want 1", got)
 	}
-	if !m.spinnerActive || !m.resourceList.loading {
-		t.Fatalf("loading flags after queued next page: spinner=%v list=%v, want both true", m.spinnerActive, m.resourceList.loading)
+	if !m.spinnerActive || !m.browse.List.Loading {
+		t.Fatalf("loading flags after queued next page: spinner=%v list=%v, want both true", m.spinnerActive, m.browse.List.Loading)
 	}
 
-	m = step(m, resourcesPageMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: group,
-		scope:       west,
-		scopeKey:    west.cacheKey(),
-		ids:         []string{"west-2"},
-		props:       []string{`{"Name":"second"}`},
+	m = step(m, browse.PageMsg{
+		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
+		RowScope: west,
+		IDs:      []string{"west-2"},
+		Props:    []string{`{"Name":"second"}`},
 	})
-	if got := m.resourceList.ids; !reflect.DeepEqual(got, []string{"west-1", "west-2"}) {
+	if got := m.browse.List.IDs; !reflect.DeepEqual(got, []string{"west-1", "west-2"}) {
 		t.Fatalf("group ids = %v, want both pages", got)
 	}
-	if got := m.groupPageLoads; got != 0 {
+	if got := m.groupBrowse.pageLoads; got != 0 {
 		t.Fatalf("groupPageLoads after final page = %d, want 0", got)
 	}
-	if m.spinnerActive || m.resourceList.loading {
-		t.Fatalf("loading flags after final page: spinner=%v list=%v, want both false", m.spinnerActive, m.resourceList.loading)
+	if m.spinnerActive || m.browse.List.Loading {
+		t.Fatalf("loading flags after final page: spinner=%v list=%v, want both false", m.spinnerActive, m.browse.List.Loading)
 	}
 }
 
@@ -355,7 +312,7 @@ func TestGroupedErrorHotkeyOpensTable(t *testing.T) {
 	m.contextIndex.GroupScopes = map[config.GroupScopeID]config.GroupScope{
 		"both": {ID: "both", Alias: "both-prod"},
 	}
-	m.groupListingErrors = []listingError{{
+	m.groupBrowse.listingErrors = []listingError{{
 		GroupScopeID:  "both",
 		RegionScopeID: "east",
 		ResourceType:  m.aws.typeName,
@@ -399,21 +356,18 @@ func TestGroupedResourcePageStaleGuardUsesGroupScopeID(t *testing.T) {
 	m.state = screenResourceList
 	m.gen = 1
 	m.activeGroupScopeID = config.GroupScopeID("both")
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
 	otherGroup := groupContextBrowseScope(config.GroupScopeID("other"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m = step(m, resourcesPageMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: otherGroup,
-		scope:       west,
-		scopeKey:    west.cacheKey(),
-		ids:         []string{"wrong-group"},
-		props:       []string{`{"Name":"west"}`},
+	m = step(m, browse.PageMsg{
+		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: otherGroup},
+		RowScope: west,
+		IDs:      []string{"wrong-group"},
+		Props:    []string{`{"Name":"west"}`},
 	})
-	if len(m.resourceList.ids) != 0 {
-		t.Fatalf("stale group page appended ids %v", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 0 {
+		t.Fatalf("stale group page appended ids %v", m.browse.List.IDs)
 	}
 }
 
@@ -424,35 +378,31 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 	m.browseRegionScopeID = config.RegionScopeID("east")
 	east := m.browseScope()
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceDtl.resetRef(resourceRef{scope: east, identifier: "shared-id"})
+	m.browse.Detail.ResetRef(resourceRef{Scope: east, Identifier: "shared-id"})
 
-	m = step(m, resourceDetailReadyMsg{
-		gen:        m.gen,
-		typeName:   m.aws.typeName,
-		scope:      west,
-		scopeKey:   west.cacheKey(),
-		identifier: "shared-id",
-		json:       `{"Arn":"arn:west"}`,
+	m = step(m, browse.DetailReadyMsg{
+		Stamp:      browseStamp{Gen: m.gen, TypeName: m.aws.typeName},
+		Scope:      west,
+		Identifier: "shared-id",
+		JSON:       `{"Arn":"arn:west"}`,
 	})
-	if m.resourceDtl.loaded {
+	if m.browse.Detail.Loaded() {
 		t.Fatal("west detail result loaded the east detail view")
 	}
-	if got := m.resourceDtl.vp.View(); strings.Contains(got, "arn:west") {
+	if got := m.browse.Detail.View(&m); strings.Contains(got, "arn:west") {
 		t.Fatalf("west detail rendered into east view:\n%s", got)
 	}
 
-	m = step(m, resourceDetailReadyMsg{
-		gen:        m.gen,
-		typeName:   m.aws.typeName,
-		scope:      east,
-		scopeKey:   east.cacheKey(),
-		identifier: "shared-id",
-		json:       `{"Arn":"arn:east"}`,
+	m = step(m, browse.DetailReadyMsg{
+		Stamp:      browseStamp{Gen: m.gen, TypeName: m.aws.typeName},
+		Scope:      east,
+		Identifier: "shared-id",
+		JSON:       `{"Arn":"arn:east"}`,
 	})
-	if !m.resourceDtl.loaded {
+	if !m.browse.Detail.Loaded() {
 		t.Fatal("east detail result did not load the east detail view")
 	}
-	if got := m.resourceDtl.vp.View(); !strings.Contains(got, "arn:east") {
+	if got := m.browse.Detail.View(&m); !strings.Contains(got, "arn:east") {
 		t.Fatalf("east detail did not render:\n%s", got)
 	}
 }

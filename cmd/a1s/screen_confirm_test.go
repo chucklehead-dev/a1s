@@ -2,6 +2,9 @@ package main
 
 import (
 	"errors"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"reflect"
 	"strings"
@@ -11,10 +14,6 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/props"
 )
-
-// keyPress builds a printable single-char KeyPressMsg (mirrors hotkey in
-// dispatch_test.go) for driving the confirm overlay's literal-key switch.
-func keyConfirm(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
 
 const confirmTestSchema = `{"properties":{"BucketName":{"type":"string"},"Tags":{"type":"array"}},"required":["BucketName"]}`
 
@@ -27,7 +26,7 @@ func confirmTestParsed() props.CreateSchema {
 
 func TestDeleteOverlayOpensSeeded(t *testing.T) {
 	m := browsingWithRows(t)
-	id := m.resourceList.selectedID()
+	id := m.browse.List.SelectedID()
 	if id == "" {
 		t.Fatal("setup: no selected row")
 	}
@@ -45,8 +44,8 @@ func TestDeleteOverlayOpensSeeded(t *testing.T) {
 
 func TestDeleteOverlayNoOpWhenEmpty(t *testing.T) {
 	m := browsing(t)
-	m.resourceList.reset()
-	m = step(m, resourcesPageMsg{gen: m.gen, typeName: m.aws.typeName, scopeKey: m.browseScopeKey()})
+	m.browse.List.Reset()
+	m = step(m, browse.PageMsg{Stamp: m.currentStamp()})
 	cmd := m.openDeleteOverlay()
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone on an empty list", m.overlay)
@@ -58,9 +57,9 @@ func TestDeleteOverlayNoOpWhenEmpty(t *testing.T) {
 
 func TestDeleteConfirmIssuesDelete(t *testing.T) {
 	m := browsingWithRows(t)
-	id := m.resourceList.selectedID()
+	id := m.browse.List.SelectedID()
 	m.openDeleteOverlay()
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after confirm", m.overlay)
 	}
@@ -80,7 +79,7 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	m.cfg.Delete.ParallelChunkSize = 2
 	m.cfg.Delete.IgnoreFurtherErrorsDefault = true
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(2)
+	m.browse.List.Tbl.SetCursor(2)
 	m = drive(m, spaceKey())
 
 	cmd := m.openDeleteOverlay()
@@ -100,7 +99,7 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	if !m.deleteBatch.IgnoreFurtherErrors {
 		t.Fatal("delete ignore-further-errors default was not copied from config")
 	}
-	gotIDs := []string{m.deleteBatch.Targets[0].Ref.identifier, m.deleteBatch.Targets[1].Ref.identifier}
+	gotIDs := []string{m.deleteBatch.Targets[0].Ref.Identifier, m.deleteBatch.Targets[1].Ref.Identifier}
 	wantIDs := []string{sampleIDs[0], sampleIDs[2]}
 	if !reflect.DeepEqual(gotIDs, wantIDs) {
 		t.Fatalf("batch target ids = %v, want marked row order %v", gotIDs, wantIDs)
@@ -117,13 +116,13 @@ func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 	m := browsingWithRows(t)
 	m.cfg.Delete.ParallelChunkSize = 2
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(1)
+	m.browse.List.Tbl.SetCursor(1)
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(2)
+	m.browse.List.Tbl.SetCursor(2)
 	m = drive(m, spaceKey())
 	m.openDeleteOverlay()
 
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 
 	if cmd == nil {
 		t.Fatal("confirm should launch delete commands")
@@ -140,7 +139,7 @@ func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 }
 
 func TestDeleteCancel(t *testing.T) {
-	for _, k := range []tea.KeyPressMsg{keyConfirm('n'), {Code: tea.KeyEscape}} {
+	for _, k := range []tea.KeyPressMsg{hotkey('n'), {Code: tea.KeyEscape}} {
 		m := browsingWithRows(t)
 		m.openDeleteOverlay()
 		cmd := m.confirm.update(&m, k)
@@ -173,7 +172,7 @@ func TestDeleteHotkeyOpensFromList(t *testing.T) {
 func TestDeleteHotkeyWorksFromDetail(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	_, handled := m.handleGlobalKeys(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
 	if !handled {
 		t.Fatal("'ctrl+d' should be handled on the detail view")
@@ -190,9 +189,9 @@ func TestDeleteHotkeyWorksFromDetail(t *testing.T) {
 func TestDeleteFromDetailReturnsToList(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	m.openDeleteOverlay()
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.state != screenResourceList {
 		t.Errorf("state = %v, want screenResourceList (delete from detail steps back)", m.state)
 	}
@@ -209,7 +208,7 @@ func TestDeleteFromDetailReturnsToList(t *testing.T) {
 func TestCreateHotkeyGatedNotOnDetail(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	_, handled := m.handleGlobalKeys(tea.KeyPressMsg{Code: '+', Text: "+"})
 	if handled {
 		t.Error("'+' fired from the detail view; create is list-only")
@@ -280,8 +279,8 @@ func TestCreateFromGroupOpensTargetSelection(t *testing.T) {
 	if !m.createSess.active || !m.createSess.pending {
 		t.Fatalf("createSess = %+v, want active pending", m.createSess)
 	}
-	if got := m.createSess.scopeKey; got != west.cacheKey() {
-		t.Fatalf("createSess.scopeKey = %q, want %q", got, west.cacheKey())
+	if got := m.createSess.scopeKey; got != west.CacheKey() {
+		t.Fatalf("createSess.scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if cmd == nil {
 		t.Fatal("expected schema load command after target selection")
@@ -315,10 +314,10 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 		pending:     true,
 		typeName:    m.aws.typeName,
 		targetScope: west,
-		scopeKey:    west.cacheKey(),
+		scopeKey:    west.CacheKey(),
 	}
 	if cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
-		scopeKey: east.cacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
+		scopeKey: east.CacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
 	}); cmd != nil {
 		t.Fatal("stale schema load from another origin should not launch the editor")
 	}
@@ -327,7 +326,7 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 	}
 
 	cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
-		scopeKey: west.cacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
+		scopeKey: west.CacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
 	})
 	if cmd == nil {
 		t.Fatal("expected editor command for selected origin schema")
@@ -351,7 +350,7 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 	path := newCreateSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
 	m.createSess.targetScope = west
-	m.createSess.scopeKey = west.cacheKey()
+	m.createSess.scopeKey = west.CacheKey()
 	m.createSess.desired = `{"BucketName":"b"}`
 
 	cmd := m.submitCreate()
@@ -368,8 +367,8 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 	if !ok {
 		t.Fatalf("create command returned %T, want mutationStartedMsg", createMsg)
 	}
-	if got := started.scopeKey; got != west.cacheKey() {
-		t.Fatalf("mutation scopeKey = %q, want %q", got, west.cacheKey())
+	if got := started.scopeKey; got != west.CacheKey() {
+		t.Fatalf("mutation scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if mut.gotDesired != m.createSess.desired {
 		t.Fatalf("mutator desired = %q, want %q", mut.gotDesired, m.createSess.desired)
@@ -387,7 +386,7 @@ func newCreateSess(m *model, body string) string {
 		active:      true,
 		typeName:    m.aws.typeName,
 		targetScope: scope,
-		scopeKey:    scope.cacheKey(),
+		scopeKey:    scope.CacheKey(),
 		path:        path,
 		schema:      confirmTestSchema,
 		parsed:      confirmTestParsed(),
@@ -426,7 +425,7 @@ func TestEditorClosedInvalidReopens(t *testing.T) {
 		t.Error("lastHash not recorded for the no-change guard")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) {
 		t.Errorf("file not annotated with errors:\n%s", b)
 	}
 }
@@ -491,7 +490,7 @@ func TestEditorClosedNoChangeCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	body := "BucketName: x\n"
 	path := newCreateSess(&m, body)
-	m.createSess.lastHash = bodyHash(body) // simulate a prior errored reopen, unchanged
+	m.createSess.lastHash = editbuf.BodyHash(body) // simulate a prior errored reopen, unchanged
 	cmd := m.handleEditorClosed(editorClosedMsg{path: path})
 	if cmd != nil {
 		t.Error("unchanged document after an error should cancel, not loop")
@@ -524,7 +523,7 @@ func TestCreateConfirmSubmits(t *testing.T) {
 	m.createSess = createSession{active: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey(), desired: `{"BucketName":"b"}`}
 	m.overlay = overlayConfirm
 	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after submit", m.overlay)
 	}
@@ -543,7 +542,7 @@ func TestCreateConfirmEditAgain(t *testing.T) {
 	m.createSess.desired = `{"BucketName":"b"}`
 	m.overlay = overlayConfirm
 	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, keyConfirm('e'))
+	cmd := m.confirm.update(&m, hotkey('e'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
@@ -560,7 +559,7 @@ func TestCreateConfirmCancelRemovesTempFile(t *testing.T) {
 	path := newCreateSess(&m, "BucketName: b\n")
 	m.overlay = overlayConfirm
 	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, keyConfirm('n'))
+	cmd := m.confirm.update(&m, hotkey('n'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after cancel", m.overlay)
 	}
@@ -580,7 +579,7 @@ func TestCreateConfirmCancelRemovesTempFile(t *testing.T) {
 func TestMutationStartedArmsWaiter(t *testing.T) {
 	m := browsingWithRows(t)
 	next, cmd := m.Update(mutationStartedMsg{
-		op: mutationDelete, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		identifier: "id", token: "tok",
 	})
 	m = next.(model)
@@ -652,10 +651,10 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 	m, east, west := groupedEditModel(t)
 	path := newCreateSess(&m, "BucketName: b\n")
 	m.createSess.targetScope = west
-	m.createSess.scopeKey = west.cacheKey()
+	m.createSess.scopeKey = west.CacheKey()
 
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: east.cacheKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: east.CacheKey(), typeName: m.aws.typeName,
 		identifier: "wrong", sourcePath: path,
 	})
 	m = next.(model)
@@ -664,7 +663,7 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 	}
 
 	next, cmd = m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: west.cacheKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: west.CacheKey(), typeName: m.aws.typeName,
 		identifier: "created", sourcePath: path,
 	})
 	m = next.(model)
@@ -702,7 +701,7 @@ func TestMutationDoneAsyncCreateFailureReopens(t *testing.T) {
 		t.Error("the create session must stay active for the reopen")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "Failure") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "Failure") {
 		t.Errorf("temp file not annotated with the async failure:\n%s", b)
 	}
 }
@@ -711,12 +710,12 @@ func TestMutationDoneSuccessRefreshes(t *testing.T) {
 	m := browsingWithRows(t)
 	gen := m.gen
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationDelete, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		identifier: "my-id",
 	})
 	m = next.(model)
-	if !strings.Contains(m.status, "deleted my-id") {
-		t.Errorf("status = %q, want 'deleted my-id'", m.status)
+	if !strings.Contains(m.status, "created my-id") {
+		t.Errorf("status = %q, want 'created my-id'", m.status)
 	}
 	if m.gen != gen+1 || cmd == nil {
 		t.Error("success should refresh the list (bump gen + command)")
@@ -746,7 +745,7 @@ func TestMutationDoneStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	m.status = "unchanged"
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationDelete, gen: m.gen - 1, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen - 1, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		identifier: "id",
 	})
 	m = next.(model)
@@ -758,18 +757,21 @@ func TestMutationDoneStaleDropped(t *testing.T) {
 	}
 }
 
-func TestMutationStartErrDeleteSurfaces(t *testing.T) {
+// TestMutationStartErrWithoutSessionSurfaces pins handleMutationStartErr's
+// error-modal fall-through: a synchronous rejection with no live create/edit
+// session (nothing to reopen) surfaces in the shared error modal.
+func TestMutationStartErrWithoutSessionSurfaces(t *testing.T) {
 	m := browsingWithRows(t)
 	next, _ := m.Update(mutationStartErrMsg{
-		op: mutationDelete, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		err: errors.New("access denied"),
 	})
 	m = next.(model)
 	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "access denied") {
 		t.Fatalf("error modal = %v/%q, want access denied", m.overlay, m.errorModal.reason)
 	}
-	if !containsErrorField(m.errorModal.fields, "operation", "DeleteResource") {
-		t.Errorf("error fields = %#v, want delete operation context", m.errorModal.fields)
+	if !containsErrorField(m.errorModal.fields, "operation", "CreateResource") {
+		t.Errorf("error fields = %#v, want create operation context", m.errorModal.fields)
 	}
 }
 
@@ -786,7 +788,7 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 		t.Error("a create submit error should reopen the editor")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "server rejected") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "server rejected") {
 		t.Errorf("file not annotated with the submit error:\n%s", b)
 	}
 }
@@ -797,14 +799,14 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 // can't ride TestRebindReachesDispatchAllActions's overlay assertion.)
 func TestCreateRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
-	m.keys = defaultKeyMap().withOverrides(map[string][]string{"create": {"X"}})
-	if _, handled := m.handleGlobalKeys(keyConfirm('X')); !handled || !m.createSess.active {
+	m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
+	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.createSess.active {
 		t.Errorf("rebound create key 'X' did not start the flow (handled=%v active=%v)", handled, m.createSess.active)
 	}
 
 	m2 := browsingWithRows(t)
-	m2.keys = defaultKeyMap().withOverrides(map[string][]string{"create": {"X"}})
-	if _, handled := m2.handleGlobalKeys(keyConfirm('+')); handled {
+	m2.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
+	if _, handled := m2.handleGlobalKeys(hotkey('+')); handled {
 		t.Error("default '+' still triggered create after rebind (dispatch uses a literal, not key.Matches)")
 	}
 }

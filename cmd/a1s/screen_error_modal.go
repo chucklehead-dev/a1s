@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -80,7 +81,7 @@ func wrapModalText(text string, width int) []string {
 }
 
 func (s *errorModalScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Back, m.keys.Select}
+	return []key.Binding{m.browse.Session.Keys.Back, m.browse.Session.Keys.Select}
 }
 
 func (m *model) showErrorModal(title string, err error, fields ...errorModalField) {
@@ -90,7 +91,7 @@ func (m *model) showErrorModal(title string, err error, fields ...errorModalFiel
 	m.status = ""
 	m.spinnerActive = false
 	m.overlay = overlayError
-	m.errorModal.open(title, fields, formatAWSError(err))
+	m.errorModal.open(title, fields, awserror.Format(err))
 	m.propagateSize()
 }
 
@@ -106,11 +107,11 @@ func (m *model) resourceErrorFields(operation, typeName string, scope browseScop
 		fields = append(fields, errorModalField{Label: "type", Value: typeName})
 	}
 	if m != nil {
-		scope = scope.withFallback(m.browseScope())
+		scope = scope.WithFallback(m.browseScope())
 		origin := m.originForScope(scope)
 		if origin.Context != "" {
 			fields = append(fields, errorModalField{Label: "scope", Value: origin.Context})
-		} else if key := scope.cacheKey(); key != "" {
+		} else if key := scope.CacheKey(); key != "" {
 			fields = append(fields, errorModalField{Label: "scope", Value: key})
 		}
 		if origin.Identity != "" {

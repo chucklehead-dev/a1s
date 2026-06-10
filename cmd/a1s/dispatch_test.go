@@ -8,42 +8,13 @@ package main
 // rendered frames, so they live here rather than in the golden suite.
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"strings"
 	"testing"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 )
-
-// browsing builds a model parked on the resource list with a full scope, the
-// state from which browser hotkeys are live.
-func browsing(t *testing.T) model {
-	t.Helper()
-	m := withSession(newTestModel(t))
-	m.state = screenResourceList
-	m.overlay = overlayNone
-	return m
-}
-
-// browsingWithRows is browsing() with a page of sample rows loaded and the cursor
-// placed on the first row, so hotkeys whose dispatch needs a selected list row
-// can run against a stable target. A fresh page leaves the table cursor at -1 in
-// the harness because no navigation has occurred.
-func browsingWithRows(t *testing.T) model {
-	t.Helper()
-	m := browsing(t)
-	m.resourceList.reset()
-	m = step(m, samplePageMsg(m))
-	m.resourceList.tbl.SetCursor(0)
-	return m
-}
-
-// hotkey builds a printable single-char KeyPressMsg the way the runtime delivers
-// one (Code rune + Text), so msg.String() matches the binding keys in keys.go.
-// Mirrors keyPress in screen_columns_test.go.
-func hotkey(r rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: r, Text: string(r)}
-}
 
 func TestOIsNotAGlobalBrowserHotkey(t *testing.T) {
 	m := browsingWithRows(t)
@@ -95,40 +66,43 @@ func TestResourceFilterPromptDebouncesTypedQuery(t *testing.T) {
 	if m.overlay != overlayResourceFilter {
 		t.Fatalf("overlay = %v, want resource filter", m.overlay)
 	}
-	if got := m.resourceFilter.prompt.Value(); got != "b" {
+	if got := m.browse.Filter.Value(); got != "b" {
 		t.Fatalf("prompt value = %q, want b", got)
 	}
-	if got := m.resourceList.filterQuery; got != "" {
+	if got := m.browse.List.FilterQuery; got != "" {
 		t.Fatalf("filter applied before debounce: %q", got)
 	}
 
-	m = step(m, resourceFilterDebouncedMsg{seq: m.resourceFilter.seq, query: "bucket-beta"})
+	m = step(m, browse.FilterDebouncedMsg{Seq: m.browse.Filter.Seq(), Query: "bucket-beta"})
 
-	if got := m.resourceList.filterQuery; got != "bucket-beta" {
+	if got := m.browse.List.FilterQuery; got != "bucket-beta" {
 		t.Fatalf("filter query = %q, want bucket-beta", got)
 	}
-	if got := m.resourceList.tbl.Rows(); len(got) != 1 || got[0][0] != "bucket-beta" {
+	if got := m.browse.List.Tbl.Rows(); len(got) != 1 || got[0][0] != "bucket-beta" {
 		t.Fatalf("filtered rows = %#v, want bucket-beta only", got)
 	}
 }
 
 func TestResourceFilterIgnoresStaleDebounce(t *testing.T) {
 	m := browsingWithRows(t)
-	m.resourceFilter.seq = 2
+	// Each typed character bumps the debounce seq; type two so seq >= 2.
+	m = drive(m, hotkey('/'), hotkey('x'), hotkey('y'))
+	m = drive(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	cur := m.browse.Filter.Seq()
 
-	m = step(m, resourceFilterDebouncedMsg{seq: 1, query: "bucket-beta"})
-	if got := m.resourceList.filterQuery; got != "" {
+	m = step(m, browse.FilterDebouncedMsg{Seq: cur - 1, Query: "bucket-beta"})
+	if got := m.browse.List.FilterQuery; got != "" {
 		t.Fatalf("stale debounce applied filter %q", got)
 	}
-	if got := len(m.resourceList.tbl.Rows()); got != len(sampleIDs) {
+	if got := len(m.browse.List.Tbl.Rows()); got != len(sampleIDs) {
 		t.Fatalf("rows after stale debounce = %d, want %d", got, len(sampleIDs))
 	}
 
-	m = step(m, resourceFilterDebouncedMsg{seq: 2, query: "bucket-beta"})
-	if got := m.resourceList.filterQuery; got != "bucket-beta" {
+	m = step(m, browse.FilterDebouncedMsg{Seq: cur, Query: "bucket-beta"})
+	if got := m.browse.List.FilterQuery; got != "bucket-beta" {
 		t.Fatalf("latest debounce filter = %q, want bucket-beta", got)
 	}
-	if got := m.resourceList.tbl.Rows(); len(got) != 1 || got[0][0] != "bucket-beta" {
+	if got := m.browse.List.Tbl.Rows(); len(got) != 1 || got[0][0] != "bucket-beta" {
 		t.Fatalf("filtered rows = %#v, want bucket-beta only", got)
 	}
 }
@@ -290,56 +264,56 @@ func TestCommandAndContextTableBreadcrumbsAreIsolated(t *testing.T) {
 	}
 }
 
-// TestStaleDetailResultDropped: a resourceDetailReadyMsg from a superseded
+// TestStaleDetailResultDropped: a browse.DetailReadyMsg from a superseded
 // generation must be dropped — neither the open detail view nor the list row may
-// change. This is the gen guard in Update's resourceDetailReadyMsg handler,
+// change. This is the gen guard in Update's browse.DetailReadyMsg handler,
 // exercised here through the detail screen (TestStaleGenerationDropped covers the
 // list-row side; this asserts the open viewport is untouched).
 func TestStaleDetailResultDropped(t *testing.T) {
 	m := browsing(t)
 	m.gen = 5
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("bucket-gamma") // identifier set, loaded=false, "loading…"
-	before := m.resourceDtl.vp.View()
+	m.browse.Detail.Reset("bucket-gamma") // identifier set, loaded=false, "loading…"
+	before := m.browse.Detail.View(&m)
 
 	// A successful result tagged with an OLD generation: had it not been dropped,
 	// the !loaded detail view would have rendered the fresh JSON.
-	m = drive(m, resourceDetailReadyMsg{
-		gen:        m.gen - 1,
-		identifier: "bucket-gamma",
-		json:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
+	m = drive(m, browse.DetailReadyMsg{
+		Stamp:      browseStamp{Gen: m.gen - 1},
+		Identifier: "bucket-gamma",
+		JSON:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
 	})
 
-	if m.resourceDtl.loaded {
+	if m.browse.Detail.Loaded() {
 		t.Error("stale detail result marked the detail view loaded")
 	}
-	if got := m.resourceDtl.vp.View(); got != before {
+	if got := m.browse.Detail.View(&m); got != before {
 		t.Errorf("stale detail result mutated the open detail view\nbefore:\n%s\nafter:\n%s", before, got)
 	}
 }
 
-// TestStalePageResultDroppedViaUpdate: a resourcesPageMsg from a superseded
+// TestStalePageResultDroppedViaUpdate: a browse.PageMsg from a superseded
 // generation (same type/scope, older gen — the in-flight page-fill that 'r'
 // refresh leaves running) must be dropped. The list screen's gen guard is already
 // unit-tested directly (TestStalePageGenerationDropped_List); the distinct value
-// here is that it survives top-level routing — Update dispatches resourcesPageMsg
+// here is that it survives top-level routing — Update dispatches browse.PageMsg
 // to the screen handler even with no overlay, and the stale page is dropped end
 // to end through drive(), not just when the screen.update is called by hand.
 func TestStalePageResultDroppedViaUpdate(t *testing.T) {
 	m := browsing(t)
 	m.gen = 3
-	m.resourceList.reset()
-	before := len(m.resourceList.ids)
+	m.browse.List.Reset()
+	before := len(m.browse.List.IDs)
 
 	stale := samplePageMsg(m)
-	stale.gen = m.gen - 1 // superseded generation of the same type/scope
+	stale.Stamp.Gen = m.gen - 1 // superseded generation of the same type/scope
 
 	m = drive(m, stale)
 
-	if got := len(m.resourceList.ids); got != before {
+	if got := len(m.browse.List.IDs); got != before {
 		t.Errorf("stale page appended rows: ids = %d, want %d", got, before)
 	}
-	if !m.resourceList.loading {
+	if !m.browse.List.Loading {
 		t.Error("stale page cleared the loading flag (it must be ignored entirely)")
 	}
 }

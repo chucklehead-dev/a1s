@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"io"
 	"log"
 	"os"
@@ -118,7 +119,7 @@ func rootCmd() *cobra.Command {
 			// vanish without a trace. Surface those once here at load time — to
 			// stderr, before the alt-screen takes over — without changing how the
 			// overrides are applied.
-			for _, w := range validateKeybindings(cfg.Keybindings) {
+			for _, w := range appkeys.Validate(cfg.Keybindings) {
 				fmt.Fprintln(os.Stderr, w)
 			}
 

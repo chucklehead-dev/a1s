@@ -64,7 +64,7 @@ func (s *deleteErrorScreen) view(m *model) string {
 		"",
 		dimStyle.Render("scope:   ") + target.ContextAlias,
 		dimStyle.Render("region:  ") + target.Region,
-		dimStyle.Render("id:      ") + target.Ref.identifier,
+		dimStyle.Render("id:      ") + target.Ref.Identifier,
 		"",
 		dimStyle.Render("reason:"),
 		m.deleteBatch.LastError,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"testing"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
@@ -21,31 +22,31 @@ func TestApplyThemeOverlaysDefaults(t *testing.T) {
 	})
 
 	applyTheme(config.Theme{Accent: "5", Crumb: "11"})
-	if active.accent != "5" {
-		t.Errorf("accent = %q, want overridden 5", active.accent)
+	if active.Accent != "5" {
+		t.Errorf("accent = %q, want overridden 5", active.Accent)
 	}
-	if active.crumb != "11" {
-		t.Errorf("crumb = %q, want overridden 11", active.crumb)
+	if active.Crumb != "11" {
+		t.Errorf("crumb = %q, want overridden 11", active.Crumb)
 	}
 	// Unset fields keep the built-in defaults.
-	if active.dim != defaultPalette.dim || active.err != defaultPalette.err {
-		t.Errorf("unset fields drifted: dim=%q err=%q", active.dim, active.err)
+	if active.Dim != theme.Default.Dim || active.Err != theme.Default.Err {
+		t.Errorf("unset fields drifted: dim=%q err=%q", active.Dim, active.Err)
 	}
 
 	// Non-ANSI16 values are rejected by validANSI16Color, so the default survives.
 	applyTheme(config.Theme{Accent: "purple"})
-	if active.accent != defaultPalette.accent {
-		t.Errorf("non-ANSI16 accent should fall back to default, got %q", active.accent)
+	if active.Accent != theme.Default.Accent {
+		t.Errorf("non-ANSI16 accent should fall back to default, got %q", active.Accent)
 	}
 	applyTheme(config.Theme{Accent: "#010203"})
-	if active.accent != defaultPalette.accent {
-		t.Errorf("hex accent should fall back to default, got %q", active.accent)
+	if active.Accent != theme.Default.Accent {
+		t.Errorf("hex accent should fall back to default, got %q", active.Accent)
 	}
 
 	// An empty theme is identity onto the defaults.
 	applyTheme(config.Theme{})
-	if active != defaultPalette {
-		t.Errorf("empty theme should equal defaultPalette, got %+v", active)
+	if active != theme.Default {
+		t.Errorf("empty theme should equal theme.Default, got %+v", active)
 	}
 }
 
@@ -57,8 +58,8 @@ func TestDefaultStyleValueRendersByteIdentical(t *testing.T) {
 		installStyles(savedStyles)
 	})
 
-	active = defaultPalette
-	rebuildStyles(defaultPalette)
+	active = theme.Default
+	rebuildStyles(theme.Default)
 	m := newTestModel(t)
 	before := m.View().Content
 
@@ -66,21 +67,5 @@ func TestDefaultStyleValueRendersByteIdentical(t *testing.T) {
 	after := m.View().Content
 	if after != before {
 		t.Fatal("model Styles value should render byte-identically to default global style shims")
-	}
-}
-
-// TestValidANSI16Color exercises validANSI16Color directly (never via
-// applyTheme, which mutates package state): Lip Gloss ANSI16 indexes pass
-// through, and anything else is rejected to "".
-func TestValidANSI16Color(t *testing.T) {
-	for _, s := range []string{"0", "1", "8", "15"} {
-		if got := validANSI16Color(s); got != s {
-			t.Errorf("validANSI16Color(%q) = %q, want it accepted", s, got)
-		}
-	}
-	for _, s := range []string{"", "01", " 1", "1 ", "-1", "16", "abc", "#001122", "purple"} {
-		if got := validANSI16Color(s); got != "" {
-			t.Errorf("validANSI16Color(%q) = %q, want rejected to \"\"", s, got)
-		}
 	}
 }

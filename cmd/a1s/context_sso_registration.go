@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"strings"
 	"time"
 
@@ -106,7 +107,7 @@ func (s *contextTableScreen) updateSSORegistrationModal(m *model, msg tea.Msg) t
 		return nil
 	case errMsg:
 		s.ssoAuthWaiting = false
-		s.ssoAuthErr = formatAWSError(msg.err)
+		s.ssoAuthErr = awserror.Format(msg.err)
 		m.spinnerActive = false
 		return nil
 	case tea.KeyPressMsg:
@@ -202,6 +203,8 @@ func (c *ssoClient) clientRegistrationValidAt(now time.Time) bool {
 	if c == nil {
 		return false
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.clientID != "" &&
 		c.clientSecret != "" &&
 		!c.registrationExpires.IsZero() &&
@@ -295,4 +298,33 @@ func credentialExpiryStatus(valid bool, expires time.Time) string {
 		return state
 	}
 	return fmt.Sprintf("%s, expires %s", state, expires.Format(time.RFC3339))
+}
+
+// syncContextResolverCreds and persistSsoCreds live here with the modal that
+// owns SSO credential persistence (relocated from the deleted full-screen
+// device-auth surface; the SSO role flow also persists through them).
+func (m *model) syncContextResolverCreds() {
+	if m.contextRuntime == nil {
+		return
+	}
+	m.contextRuntime.resolved = map[config.RegionScopeID]*resourceContextRuntime{}
+	if resolver, ok := m.contextRuntime.resolver.(*contextCredentialResolver); ok {
+		resolver.syncCreds(m.creds)
+	}
+}
+
+func (m *model) persistSsoCreds(id config.CredentialID, creds config.SSOCreds) {
+	if id == "" || creds.AccessToken == "" {
+		return
+	}
+	if err := m.updateCreds(func(c *config.Creds) {
+		if c.SSORegistrations == nil {
+			c.SSORegistrations = make(map[config.CredentialID]config.SSOCreds)
+		}
+		c.SSORegistrations[id] = creds
+	}); err != nil {
+		m.status = "⚠ " + err.Error()
+		return
+	}
+	m.syncContextResolverCreds()
 }

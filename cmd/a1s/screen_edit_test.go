@@ -2,6 +2,9 @@ package main
 
 import (
 	"errors"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"strings"
 	"testing"
@@ -36,12 +39,12 @@ func editTestParsed() props.CreateSchema {
 // newCreateSess.
 func newEditSess(m *model, body string) string {
 	path, _ := writeEditTempFile(body)
-	ref := resourceRef{scope: m.browseScope(), identifier: "my-id"}
+	ref := resourceRef{Scope: m.browseScope(), Identifier: "my-id"}
 	m.editSess = editSession{
 		active:     true,
 		typeName:   m.aws.typeName,
 		ref:        ref,
-		scopeKey:   ref.scope.cacheKey(),
+		scopeKey:   ref.Scope.CacheKey(),
 		identifier: "my-id",
 		path:       path,
 		schema:     editTestSchema,
@@ -79,20 +82,19 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 	}
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.reset()
-	m.resourceList.cols = []string{"Name"}
-	m.resourceList.showGroupOrigins = true
-	m.resourceList.ids = []string{"shared-id", "shared-id"}
-	m.resourceList.scopes = []browseScope{east, west}
-	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
-	m.resourceList.idIndex = map[string]int{"shared-id": 1}
-	m.resourceList.refIndex = map[resourceRef]int{
-		{scope: east, identifier: "shared-id"}: 0,
-		{scope: west, identifier: "shared-id"}: 1,
+	m.browse.List.Reset()
+	m.browse.List.Cols = []string{"Name"}
+	m.browse.List.ShowGroupOrigins = true
+	m.browse.List.IDs = []string{"shared-id", "shared-id"}
+	m.browse.List.Scopes = []browseScope{east, west}
+	m.browse.List.ListProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
+	m.browse.List.IDIndex = map[string]int{"shared-id": 1}
+	m.browse.List.RefIndex = map[resourceRef]int{
+		{Scope: east, Identifier: "shared-id"}: 0,
+		{Scope: west, Identifier: "shared-id"}: 1,
 	}
-	m.resourceList.rows = m.resourceList.buildRows(&m)
-	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
-	m.resourceList.tbl.SetCursor(1)
+	m.browse.List.RebuildAllRows(&m)
+	m.browse.List.Tbl.SetCursor(1)
 	return m, east, west
 }
 
@@ -100,7 +102,7 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 
 func TestEditHotkeyOpensFromList(t *testing.T) {
 	m := browsingWithRows(t)
-	id := m.resourceList.selectedID()
+	id := m.browse.List.SelectedID()
 	if id == "" {
 		t.Fatal("setup: no selected row")
 	}
@@ -122,7 +124,7 @@ func TestEditHotkeyOpensFromList(t *testing.T) {
 func TestEditHotkeyWorksFromDetail(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	cmd, handled := m.handleGlobalKeys(hotkey('e'))
 	if !handled {
 		t.Fatal("'e' should be handled on the detail view")
@@ -141,11 +143,11 @@ func TestEditFromGroupedListUsesSelectedRowOrigin(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected an edit-load command")
 	}
-	if got := m.editSess.ref; !got.matches(resourceRef{scope: west, identifier: "shared-id"}) {
+	if got := m.editSess.ref; !got.Matches(resourceRef{Scope: west, Identifier: "shared-id"}) {
 		t.Fatalf("editSess.ref = %#v, want west/shared-id", got)
 	}
-	if got := m.editSess.scopeKey; got != west.cacheKey() {
-		t.Fatalf("editSess.scopeKey = %q, want %q", got, west.cacheKey())
+	if got := m.editSess.scopeKey; got != west.CacheKey() {
+		t.Fatalf("editSess.scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if m.editSess.identifier != "shared-id" {
 		t.Fatalf("editSess.identifier = %q, want shared-id", m.editSess.identifier)
@@ -154,8 +156,8 @@ func TestEditFromGroupedListUsesSelectedRowOrigin(t *testing.T) {
 
 func TestEditNoOpWhenEmpty(t *testing.T) {
 	m := browsing(t)
-	m.resourceList.reset()
-	m = step(m, resourcesPageMsg{gen: m.gen, typeName: m.aws.typeName, scopeKey: m.browseScopeKey()})
+	m.browse.List.Reset()
+	m = step(m, browse.PageMsg{Stamp: m.currentStamp()})
 	cmd := m.openEdit()
 	if m.editSess.active {
 		t.Error("openEdit should be a no-op on an empty list")
@@ -263,7 +265,7 @@ func TestEditEditorClosedReadOnlyChangeReopens(t *testing.T) {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "read-only") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "read-only") {
 		t.Errorf("file not annotated with the read-only error:\n%s", b)
 	}
 }
@@ -272,7 +274,7 @@ func TestEditEditorClosedNoChangeCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	body := "BucketName: b\nVersioningStatus: Suspended\nArn: arn:x\n"
 	path := newEditSess(&m, body)
-	m.editSess.lastHash = bodyHash(body) // closed unchanged since presented
+	m.editSess.lastHash = editbuf.BodyHash(body) // closed unchanged since presented
 	cmd := m.handleEditEditorClosed(editorClosedMsg{path: path})
 	if cmd != nil {
 		t.Error("an unchanged edit should cancel, not reopen")
@@ -335,7 +337,7 @@ func seedUpdateConfirm(m *model, immutable bool) {
 func TestUpdateConfirmSubmits(t *testing.T) {
 	m := browsingWithRows(t)
 	seedUpdateConfirm(&m, false)
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after submit", m.overlay)
 	}
@@ -353,8 +355,8 @@ func TestSubmitUpdateAttributesMutationToEditOrigin(t *testing.T) {
 	m.providers.mutator = func(*awsSession) resourceMutator { return mut }
 	path := newEditSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
-	m.editSess.ref = resourceRef{scope: west, identifier: "shared-id"}
-	m.editSess.scopeKey = west.cacheKey()
+	m.editSess.ref = resourceRef{Scope: west, Identifier: "shared-id"}
+	m.editSess.scopeKey = west.CacheKey()
 	m.editSess.identifier = "shared-id"
 	m.editSess.patch = `[{"op":"replace","path":"/VersioningStatus","value":"Enabled"}]`
 
@@ -372,8 +374,8 @@ func TestSubmitUpdateAttributesMutationToEditOrigin(t *testing.T) {
 	if !ok {
 		t.Fatalf("update command returned %T, want mutationStartedMsg", updateMsg)
 	}
-	if got := started.scopeKey; got != west.cacheKey() {
-		t.Fatalf("mutation scopeKey = %q, want %q", got, west.cacheKey())
+	if got := started.scopeKey; got != west.CacheKey() {
+		t.Fatalf("mutation scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if mut.gotID != "shared-id" || mut.gotPatch != m.editSess.patch {
 		t.Fatalf("mutator saw id=%q patch=%q", mut.gotID, mut.gotPatch)
@@ -381,7 +383,7 @@ func TestSubmitUpdateAttributesMutationToEditOrigin(t *testing.T) {
 }
 
 func TestUpdateConfirmCancel(t *testing.T) {
-	for _, k := range []tea.KeyPressMsg{keyConfirm('n'), {Code: tea.KeyEscape}} {
+	for _, k := range []tea.KeyPressMsg{hotkey('n'), {Code: tea.KeyEscape}} {
 		m := browsingWithRows(t)
 		seedUpdateConfirm(&m, false)
 		cmd := m.confirm.update(&m, k)
@@ -402,7 +404,7 @@ func TestUpdateConfirmEditAgain(t *testing.T) {
 	m.editSess.patch = `[{"op":"replace","path":"/VersioningStatus","value":"Enabled"}]`
 	m.overlay = overlayConfirm
 	m.confirm.openUpdate(m.aws.typeName, "my-id", "a\n", "b\n", m.editSess.patch, false)
-	cmd := m.confirm.update(&m, keyConfirm('e'))
+	cmd := m.confirm.update(&m, hotkey('e'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
@@ -495,11 +497,11 @@ func TestUpdateMutationDoneSuccessRefreshesList(t *testing.T) {
 func TestUpdateMutationDoneSuccessRefreshesDetailInPlace(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	gen := m.gen
 	path := newEditSess(&m, "x: 1\n")
 	m.editSess.identifier = "i-0abc123"
-	m.editSess.ref = resourceRef{scope: m.browseScope(), identifier: "i-0abc123"}
+	m.editSess.ref = resourceRef{Scope: m.browseScope(), Identifier: "i-0abc123"}
 	next, cmd := m.Update(mutationDoneMsg{
 		op: mutationUpdate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		identifier: "i-0abc123", sourcePath: path,
@@ -520,23 +522,23 @@ func TestUpdateMutationDoneInvalidatesEditedOriginOnly(t *testing.T) {
 	m, east, west := groupedEditModel(t)
 	path := newEditSess(&m, "x: 1\n")
 	m.editSess.identifier = "shared-id"
-	m.editSess.ref = resourceRef{scope: west, identifier: "shared-id"}
-	m.editSess.scopeKey = west.cacheKey()
-	m.fetch.Store(east.cacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
-	m.fetch.Store(west.cacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
+	m.editSess.ref = resourceRef{Scope: west, Identifier: "shared-id"}
+	m.editSess.scopeKey = west.CacheKey()
+	m.fetch.Store(east.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
+	m.fetch.Store(west.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
 
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationUpdate, gen: m.gen, scopeKey: west.cacheKey(), typeName: m.aws.typeName,
+		op: mutationUpdate, gen: m.gen, scopeKey: west.CacheKey(), typeName: m.aws.typeName,
 		identifier: "shared-id", sourcePath: path,
 	})
 	m = next.(model)
 	if cmd == nil {
 		t.Fatal("expected a reload command after update success")
 	}
-	if _, ok := m.fetch.Cached(west.cacheKey(), m.aws.typeName, "shared-id"); ok {
+	if _, ok := m.fetch.Cached(west.CacheKey(), m.aws.typeName, "shared-id"); ok {
 		t.Fatal("west origin detail cache was not invalidated")
 	}
-	if got, ok := m.fetch.Cached(east.cacheKey(), m.aws.typeName, "shared-id"); !ok || !strings.Contains(got, "arn:east") {
+	if got, ok := m.fetch.Cached(east.CacheKey(), m.aws.typeName, "shared-id"); !ok || !strings.Contains(got, "arn:east") {
 		t.Fatalf("east origin cache = %q ok=%v, want untouched east detail", got, ok)
 	}
 }
@@ -557,7 +559,7 @@ func TestUpdateMutationDoneAsyncFailureReopens(t *testing.T) {
 		t.Error("the edit session must stay active for the reopen")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "Failure") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "Failure") {
 		t.Errorf("temp file not annotated with the async failure:\n%s", b)
 	}
 }
@@ -575,7 +577,7 @@ func TestUpdateMutationStartErrReopens(t *testing.T) {
 		t.Error("an update submit error should reopen the editor")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "ValidationException") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "ValidationException") {
 		t.Errorf("file not annotated with the submit error:\n%s", b)
 	}
 }
@@ -607,7 +609,7 @@ func TestCreateCompletionPreservesActiveEdit(t *testing.T) {
 func TestUpdateMutationStartedNoTokenFromDetailRefreshesInPlace(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	gen := m.gen
 	path := newEditSess(&m, "x: 1\n")
 	m.editSess.identifier = "i-0abc123"
@@ -636,14 +638,14 @@ func TestUpdateMutationStartedNoTokenFromDetailRefreshesInPlace(t *testing.T) {
 // ride TestRebindReachesDispatchAllActions's overlay assertion.)
 func TestEditRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
-	m.keys = defaultKeyMap().withOverrides(map[string][]string{"edit": {"X"}})
-	if _, handled := m.handleGlobalKeys(keyConfirm('X')); !handled || !m.editSess.active {
+	m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"edit": {"X"}})
+	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.editSess.active {
 		t.Errorf("rebound edit key 'X' did not start the flow (handled=%v active=%v)", handled, m.editSess.active)
 	}
 
 	m2 := browsingWithRows(t)
-	m2.keys = defaultKeyMap().withOverrides(map[string][]string{"edit": {"X"}})
-	if _, handled := m2.handleGlobalKeys(keyConfirm('e')); handled {
+	m2.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"edit": {"X"}})
+	if _, handled := m2.handleGlobalKeys(hotkey('e')); handled {
 		t.Error("default 'e' still triggered edit after rebind (dispatch uses a literal, not key.Matches)")
 	}
 }
