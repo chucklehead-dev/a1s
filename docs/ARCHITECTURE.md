@@ -84,6 +84,14 @@ routing in the same relative position unless a focused test proves the new order
 Mutation, page-error, and screen-local error messages must not be hidden by an
 open overlay.
 
+Screen/overlay transitions are deliberately NOT funneled through a single
+helper: each `m.overlay`/`m.state` write site carries flow-specific status,
+spinner, and size-propagation ordering, and a parameterized transition helper
+was evaluated (2026-06) and rejected as hiding those semantics. The shared
+rituals that do exist are `goBack()`, `closeOverlay()`, the registry back
+handlers, and `contextTableReturn` — use those where they fit; otherwise write
+the transition inline next to its flow.
+
 ## Overlays
 
 The command/resource-type prompt can render as the full-screen resource-type
