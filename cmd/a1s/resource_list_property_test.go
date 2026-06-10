@@ -72,10 +72,10 @@ func (rm *resourceListMachine) currentPageMsg(n int) resourcesPageMsg {
 		raw = append(raw, resourceListRaw(id, rm.nextID))
 	}
 	return resourcesPageMsg{
-		stamp:    rm.m.currentStamp(),
-		rowScope: rm.m.browseScope(),
-		ids:      ids,
-		props:    raw,
+		Stamp:    rm.m.currentStamp(),
+		RowScope: rm.m.browseScope(),
+		IDs:      ids,
+		Props:    raw,
 	}
 }
 
@@ -106,7 +106,7 @@ func (rm *resourceListMachine) RuleDropStalePage(tc hegel.TestCase) {
 	beforeIDs := slices.Clone(rm.m.resourceList.ids)
 	beforeRows := len(rm.m.resourceList.rows)
 	msg := rm.currentPageMsg(hegel.Draw(tc, hegel.Integers(1, 3)))
-	msg.stamp.Gen = rm.m.gen - 1
+	msg.Stamp.Gen = rm.m.gen - 1
 	rm.step(msg)
 	if !slices.Equal(rm.m.resourceList.ids, beforeIDs) || len(rm.m.resourceList.rows) != beforeRows {
 		tc.Errorf("stale page mutated list: ids %v -> %v rows %d -> %d", beforeIDs, rm.m.resourceList.ids, beforeRows, len(rm.m.resourceList.rows))
@@ -180,9 +180,9 @@ func (rm *resourceListMachine) RuleDetailResult(tc hegel.TestCase) {
 		gen--
 	}
 	rm.step(resourceDetailReadyMsg{
-		stamp:      browseStamp{Gen: gen},
-		identifier: id,
-		json:       resourceListRaw(id, 7),
+		Stamp:      browseStamp{Gen: gen},
+		Identifier: id,
+		JSON:       resourceListRaw(id, 7),
 	})
 }
 

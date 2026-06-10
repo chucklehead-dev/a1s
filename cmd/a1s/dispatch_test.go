@@ -72,7 +72,7 @@ func TestResourceFilterPromptDebouncesTypedQuery(t *testing.T) {
 		t.Fatalf("filter applied before debounce: %q", got)
 	}
 
-	m = step(m, resourceFilterDebouncedMsg{seq: m.resourceFilter.seq, query: "bucket-beta"})
+	m = step(m, resourceFilterDebouncedMsg{Seq: m.resourceFilter.seq, Query: "bucket-beta"})
 
 	if got := m.resourceList.filterQuery; got != "bucket-beta" {
 		t.Fatalf("filter query = %q, want bucket-beta", got)
@@ -86,7 +86,7 @@ func TestResourceFilterIgnoresStaleDebounce(t *testing.T) {
 	m := browsingWithRows(t)
 	m.resourceFilter.seq = 2
 
-	m = step(m, resourceFilterDebouncedMsg{seq: 1, query: "bucket-beta"})
+	m = step(m, resourceFilterDebouncedMsg{Seq: 1, Query: "bucket-beta"})
 	if got := m.resourceList.filterQuery; got != "" {
 		t.Fatalf("stale debounce applied filter %q", got)
 	}
@@ -94,7 +94,7 @@ func TestResourceFilterIgnoresStaleDebounce(t *testing.T) {
 		t.Fatalf("rows after stale debounce = %d, want %d", got, len(sampleIDs))
 	}
 
-	m = step(m, resourceFilterDebouncedMsg{seq: 2, query: "bucket-beta"})
+	m = step(m, resourceFilterDebouncedMsg{Seq: 2, Query: "bucket-beta"})
 	if got := m.resourceList.filterQuery; got != "bucket-beta" {
 		t.Fatalf("latest debounce filter = %q, want bucket-beta", got)
 	}
@@ -275,9 +275,9 @@ func TestStaleDetailResultDropped(t *testing.T) {
 	// A successful result tagged with an OLD generation: had it not been dropped,
 	// the !loaded detail view would have rendered the fresh JSON.
 	m = drive(m, resourceDetailReadyMsg{
-		stamp:      browseStamp{Gen: m.gen - 1},
-		identifier: "bucket-gamma",
-		json:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
+		Stamp:      browseStamp{Gen: m.gen - 1},
+		Identifier: "bucket-gamma",
+		JSON:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
 	})
 
 	if m.resourceDtl.loaded {
@@ -302,7 +302,7 @@ func TestStalePageResultDroppedViaUpdate(t *testing.T) {
 	before := len(m.resourceList.ids)
 
 	stale := samplePageMsg(m)
-	stale.stamp.Gen = m.gen - 1 // superseded generation of the same type/scope
+	stale.Stamp.Gen = m.gen - 1 // superseded generation of the same type/scope
 
 	m = drive(m, stale)
 

@@ -454,23 +454,23 @@ func TestLoadResourcesCmd_Success(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want resourcesPageMsg", msg)
 	}
-	if got.stamp.Gen != 7 {
-		t.Errorf("gen = %d, want 7 (captured at enqueue)", got.stamp.Gen)
+	if got.Stamp.Gen != 7 {
+		t.Errorf("gen = %d, want 7 (captured at enqueue)", got.Stamp.Gen)
 	}
-	if got.stamp.TypeName != "AWS::EC2::Instance" {
-		t.Errorf("typeName = %q", got.stamp.TypeName)
+	if got.Stamp.TypeName != "AWS::EC2::Instance" {
+		t.Errorf("typeName = %q", got.Stamp.TypeName)
 	}
-	if got.stamp.Scope.CacheKey() != "resourceContext:east" {
-		t.Errorf("stamped scope = %q", got.stamp.Scope.CacheKey())
+	if got.Stamp.Scope.CacheKey() != "resourceContext:east" {
+		t.Errorf("stamped scope = %q", got.Stamp.Scope.CacheKey())
 	}
-	if got.rowScope.CacheKey() != "resourceContext:east" {
-		t.Errorf("rowScope = %q", got.rowScope.CacheKey())
+	if got.RowScope.CacheKey() != "resourceContext:east" {
+		t.Errorf("RowScope = %q", got.RowScope.CacheKey())
 	}
-	if len(got.ids) != 2 || got.ids[0] != "i-1" {
-		t.Errorf("ids = %v", got.ids)
+	if len(got.IDs) != 2 || got.IDs[0] != "i-1" {
+		t.Errorf("IDs = %v", got.IDs)
 	}
-	if got.nextToken == nil || *got.nextToken != "tok" {
-		t.Errorf("nextToken = %v, want tok", got.nextToken)
+	if got.NextToken == nil || *got.NextToken != "tok" {
+		t.Errorf("NextToken = %v, want tok", got.NextToken)
 	}
 	if lister.gotPageSize != 25 {
 		t.Errorf("pageSize passed = %d, want 25", lister.gotPageSize)
@@ -492,8 +492,8 @@ func TestLoadResourcesCmd_Error(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want resourcesPageErrMsg on lister error", msg)
 	}
-	if got.stamp.Gen != 3 {
-		t.Errorf("gen = %d, want 3 (carried so only the current page load clears loading)", got.stamp.Gen)
+	if got.Stamp.Gen != 3 {
+		t.Errorf("gen = %d, want 3 (carried so only the current page load clears loading)", got.Stamp.Gen)
 	}
 }
 
@@ -508,11 +508,11 @@ func TestLoadResourceSchemaCmd_Success(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want schemaLoadedMsg", msg)
 	}
-	if got.typeName != "AWS::S3::Bucket" || got.scopeKey != "123/us-east-1" {
-		t.Errorf("attribution wrong: %q / %q", got.typeName, got.scopeKey)
+	if got.TypeName != "AWS::S3::Bucket" || got.ScopeKey != "123/us-east-1" {
+		t.Errorf("attribution wrong: %q / %q", got.TypeName, got.ScopeKey)
 	}
-	if len(got.columns) != 2 || got.columns[0] != "Arn" {
-		t.Errorf("columns = %v, want [Arn BucketName]", got.columns)
+	if len(got.Columns) != 2 || got.Columns[0] != "Arn" {
+		t.Errorf("Columns = %v, want [Arn BucketName]", got.Columns)
 	}
 }
 
@@ -527,11 +527,11 @@ func TestLoadResourceSchemaCmd_ErrorYieldsNilColumns(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want schemaLoadedMsg (fallback), not errMsg", msg)
 	}
-	if got.columns != nil {
-		t.Errorf("columns = %v, want nil (fallback signal)", got.columns)
+	if got.Columns != nil {
+		t.Errorf("Columns = %v, want nil (fallback signal)", got.Columns)
 	}
-	if got.typeName != "AWS::S3::Bucket" || got.scopeKey != "123/us-east-1" {
-		t.Errorf("attribution lost on fallback: %q / %q", got.typeName, got.scopeKey)
+	if got.TypeName != "AWS::S3::Bucket" || got.ScopeKey != "123/us-east-1" {
+		t.Errorf("attribution lost on fallback: %q / %q", got.TypeName, got.ScopeKey)
 	}
 }
 
@@ -541,8 +541,8 @@ func TestLoadResourceSchemaCmd_EmptyColumns(t *testing.T) {
 	// Schema present but with no properties → ParseSchemaProperties yields nil.
 	d := &fakeSchemaDescriber{schema: `{}`}
 	got := loadResourceSchemaCmd(d, nil, "AWS::S3::Bucket", "123/us-east-1")().(schemaLoadedMsg)
-	if got.columns != nil {
-		t.Errorf("columns = %v, want nil", got.columns)
+	if got.Columns != nil {
+		t.Errorf("Columns = %v, want nil", got.Columns)
 	}
 }
 
@@ -622,10 +622,10 @@ func TestLoadResourcesCmd_DeadlineExceeded(t *testing.T) {
 	if !lister.called {
 		t.Error("lister was never invoked; the bounded ctx was not plumbed through")
 	}
-	if got.stamp.Gen != 9 {
-		t.Errorf("gen = %d, want 9 (carried so only the current load clears loading)", got.stamp.Gen)
+	if got.Stamp.Gen != 9 {
+		t.Errorf("gen = %d, want 9 (carried so only the current load clears loading)", got.Stamp.Gen)
 	}
-	if !errors.Is(got.err, context.DeadlineExceeded) && !errors.Is(got.err, context.Canceled) {
-		t.Errorf("err = %v, want a context deadline/cancelled error", got.err)
+	if !errors.Is(got.Err, context.DeadlineExceeded) && !errors.Is(got.Err, context.Canceled) {
+		t.Errorf("Err = %v, want a context deadline/cancelled error", got.Err)
 	}
 }

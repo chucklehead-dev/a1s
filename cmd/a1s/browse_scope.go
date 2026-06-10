@@ -61,11 +61,3 @@ func (m *model) currentStamp() browseStamp {
 	snap := m.browseSnapshot()
 	return browseStamp{Gen: snap.Gen, TypeName: snap.TypeName, Scope: snap.Scope}
 }
-
-func (msg resourceDetailReadyMsg) resourceRef(m *model) resourceRef {
-	scope := msg.scope
-	if scope.Empty() && m != nil {
-		scope = m.browseScope()
-	}
-	return resourceRef{Scope: scope, Identifier: msg.identifier}
-}

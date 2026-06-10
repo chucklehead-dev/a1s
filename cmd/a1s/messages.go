@@ -5,6 +5,7 @@ import (
 
 	"charm.land/bubbles/v2/list"
 
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
@@ -91,69 +92,24 @@ type credentialRegionsLoadErrMsg struct {
 	err                 error
 }
 
+// The browse cluster's async messages live in internal/app/browse; these
+// aliases keep the package-local names while the cluster migrates.
+type resourcesPageMsg = browse.PageMsg
+
+type resourcesPageErrMsg = browse.PageErrMsg
+
+type resourceDetailReadyMsg = browse.DetailReadyMsg
+
+type resourceFilterDebouncedMsg = browse.FilterDebouncedMsg
+
+type schemaLoadedMsg = browse.SchemaColumnsMsg
+
 // resourceTypesLoadedMsg delivers resource-type list items for a scope. scopeKey
 // is the current browse-scope cache key and is used to populate the session type
 // cache.
 type resourceTypesLoadedMsg struct {
 	scopeKey string
 	items    []list.Item
-}
-
-// resourcesPageMsg delivers one page of ListResources results. props holds the
-// raw Properties JSON per id (usually just the primary identifier); the screen
-// derives display cells from it + the selected columns. stamp guards against
-// stale pages (see browseStamp.staleFor); rowScope identifies the RegionScope
-// that owns every returned row (group loads target one member per page, so it
-// differs from the stamped group scope).
-type resourcesPageMsg struct {
-	stamp     browseStamp
-	ids       []string
-	props     []string
-	scopes    []browseScope
-	nextToken *string
-	rowScope  browseScope
-}
-
-// resourcesPageErrMsg reports a failed ListResources page load. Its stamp lets
-// the handler clear the list's loading flag (and surface the error) ONLY for
-// the current generation's page load — never for a stale one, and never
-// confused with an unrelated loader's failure (which stays on the generic
-// errMsg path). rowScope identifies the member scope whose load failed.
-type resourcesPageErrMsg struct {
-	stamp    browseStamp
-	rowScope browseScope
-	err      error
-}
-
-// resourceDetailReadyMsg delivers one streamed GetResource detail result from
-// the fetcher's worker pool. The stamp's gen/typeName drop stale results; its
-// scope stays empty because details patch rows by resourceRef, not by browse
-// target (group browses receive details for member scopes). json is the raw
-// Properties JSON (empty on error). The list screen patches the matching row
-// and the model re-arms waitForDetail.
-type resourceDetailReadyMsg struct {
-	stamp      browseStamp
-	scope      browseScope // row scope of the resource
-	identifier string
-	json       string
-	err        error
-}
-
-// resourceFilterDebouncedMsg commits the resource-list filter after a short
-// pause in prompt input. seq lets newer keystrokes invalidate older timers.
-type resourceFilterDebouncedMsg struct {
-	seq   int
-	query string
-}
-
-// schemaLoadedMsg delivers the available column names parsed from a resource
-// type's CloudFormation schema. typeName + scopeKey identify which type/scope it
-// belongs to; columns is the sorted top-level property names (nil if the schema
-// was unavailable, in which case the picker falls back to observed keys).
-type schemaLoadedMsg struct {
-	typeName string
-	scopeKey string
-	columns  []string
 }
 
 // ---- resource creation & update ---------------------------------------------

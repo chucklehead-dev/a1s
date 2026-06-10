@@ -145,9 +145,9 @@ func TestColumnPicker_SaveAfterRemovingColumnDoesNotPanic(t *testing.T) {
 	m.resourceList.cols = current
 	m.propagateSize()
 	m = step(m, resourcesPageMsg{
-		stamp: m.currentStamp(),
-		ids:   []string{"policy-1"},
-		props: []string{`{
+		Stamp: m.currentStamp(),
+		IDs:   []string{"policy-1"},
+		Props: []string{`{
 			"PolicyArn":"arn:aws:iam::aws:policy/policy-1",
 			"DefaultVersionId":"v1",
 			"AttachmentCount":1,
@@ -255,9 +255,9 @@ func TestColumnPicker_DropsStaleSchema(t *testing.T) {
 
 	// A schema for a DIFFERENT type lands late (user switched types meanwhile).
 	m = step(m, schemaLoadedMsg{
-		typeName: "AWS::S3::Bucket",
-		scopeKey: m.browseScopeKey(),
-		columns:  []string{"BucketName", "Tags"},
+		TypeName: "AWS::S3::Bucket",
+		ScopeKey: m.browseScopeKey(),
+		Columns:  []string{"BucketName", "Tags"},
 	})
 
 	if got := availNames(m); !reflect.DeepEqual(got, before) {
@@ -271,9 +271,9 @@ func TestColumnPicker_AppliesMatchingSchema(t *testing.T) {
 	m := openPicker(t, []string{"Arn"}, []string{"Arn"}) // Available starts empty (Arn selected)
 
 	m = step(m, schemaLoadedMsg{
-		typeName: m.aws.typeName,
-		scopeKey: m.browseScopeKey(),
-		columns:  []string{"Arn", "State", "InstanceType"},
+		TypeName: m.aws.typeName,
+		ScopeKey: m.browseScopeKey(),
+		Columns:  []string{"Arn", "State", "InstanceType"},
 	})
 
 	if got := availNames(m); !reflect.DeepEqual(got, []string{resourceColumnAccountID, resourceColumnRegion, "State", "InstanceType"}) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
@@ -299,7 +300,7 @@ func newModelWithProviders(st *config.Store, cfg config.Config, creds config.Cre
 func (m model) Init() tea.Cmd {
 	// Start draining streamed detail results immediately; the waiter is re-armed
 	// on every delivery so one is always pending (examples/realtime pattern).
-	wait := waitForDetail(m.fetch.Results())
+	wait := browse.WaitForDetail(m.fetch.Results())
 
 	return tea.Batch(wait, func() tea.Msg { return resumeSessionMsg{} })
 }

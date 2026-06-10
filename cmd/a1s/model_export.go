@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"os"
 	"strings"
 	"time"
@@ -169,7 +170,7 @@ func (m *model) startAllPropertiesExportJob(path string) tea.Cmd {
 	if !m.saveExport.job.active {
 		return nil
 	}
-	return tea.Batch(m.spinner.Tick, waitForDetail(m.fetch.Results()))
+	return tea.Batch(m.spinner.Tick, browse.WaitForDetail(m.fetch.Results()))
 }
 
 func (m *model) enqueueExportDetails(refs []resourceRef) error {
@@ -196,9 +197,9 @@ func (m *model) handleExportDetailReady(msg resourceDetailReadyMsg, ref resource
 	if !job.active {
 		return
 	}
-	if msg.err != nil {
+	if msg.Err != nil {
 		if _, ok := job.pending[ref]; ok {
-			m.failExportJob(msg.err)
+			m.failExportJob(msg.Err)
 		}
 		return
 	}

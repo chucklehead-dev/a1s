@@ -122,11 +122,11 @@ func (s *columnPickerScreen) update(m *model, msg tea.Msg) tea.Cmd {
 		// fetch bypasses the fetcher's generation guard, so it needs the same
 		// scopeKey/typeName guard every other loader uses; without it a stale schema
 		// repaints the table with the wrong type's columns.
-		if sm.scopeKey != m.browseScopeKey() || sm.typeName != m.aws.typeName {
+		if sm.ScopeKey != m.browseScopeKey() || sm.TypeName != m.aws.typeName {
 			return nil
 		}
 		m.spinnerActive = false
-		avail := sm.columns
+		avail := sm.Columns
 		if len(avail) == 0 {
 			// Schema unavailable: fall back to property names observed across
 			// already-fetched resource details for this type.
@@ -135,7 +135,7 @@ func (s *columnPickerScreen) update(m *model, msg tea.Msg) tea.Cmd {
 				m.status = "schema unavailable; columns from observed data"
 			}
 		}
-		m.schemaCache[m.schemaKey(sm.typeName)] = avail
+		m.schemaCache[m.schemaKey(sm.TypeName)] = avail
 		return s.setAvailable(withResourceMetadataColumns(avail))
 	}
 

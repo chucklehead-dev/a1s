@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ func drain(t *testing.T, f *fetch.Fetcher, n int) []resourceDetailReadyMsg {
 	for i := 0; i < n; i++ {
 		select {
 		case r := <-f.Results():
-			out = append(out, detailResultToMsg(r))
+			out = append(out, browse.DetailResultToMsg(r))
 		case <-time.After(2 * time.Second):
 			t.Fatalf("timed out waiting for result %d/%d", i+1, n)
 		}

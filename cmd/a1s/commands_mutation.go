@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 
 	tea "charm.land/bubbletea/v2"
@@ -87,7 +88,7 @@ func loadCreateSchemaCmd(describer schemaDescriber, cache *typecache.Cache, type
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 		defer cancel()
-		desc, err := fetchTypeInfo(ctx, cache, describer, typeName)
+		desc, err := browse.FetchTypeInfo(ctx, cache, describer, typeName)
 		if err != nil {
 			// non-fatal: free-form skeleton + syntax-only validation, no gate.
 			return createSchemaLoadedMsg{scopeKey: scopeKey, typeName: typeName}
@@ -108,7 +109,7 @@ func loadEditCmd(getter fetch.DetailGetter, describer schemaDescriber, cache *ty
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 		defer cancel()
-		desc, _ := fetchTypeInfo(ctx, cache, describer, typeName)
+		desc, _ := browse.FetchTypeInfo(ctx, cache, describer, typeName)
 		current, err := getter.GetDetail(ctx, typeName, identifier)
 		if err != nil {
 			return editReadyMsg{scopeKey: scopeKey, typeName: typeName, identifier: identifier, err: err}

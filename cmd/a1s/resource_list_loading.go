@@ -80,10 +80,10 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	// Guard against stale pages: a different type/scope, or a superseded
 	// generation of the same type/scope (an in-flight page-fill that 'r'
 	// refresh left running — refresh keeps the type/scope but bumps gen).
-	if msg.stamp.StaleFor(m.browseSnapshot()) {
+	if msg.Stamp.StaleFor(m.browseSnapshot()) {
 		return nil
 	}
-	scope := msg.stamp.TargetScope(m.browseSnapshot())
+	scope := msg.Stamp.TargetScope(m.browseSnapshot())
 	s.err = "" // a successful page supersedes any prior page error
 	if m.activeGroupScopeID != "" {
 		m.noteGroupPageDone()
@@ -93,18 +93,18 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 		m.spinnerActive = false
 	}
 	base := len(s.ids)
-	s.ids = append(s.ids, msg.ids...)
-	for i := range msg.ids {
-		s.scopes = append(s.scopes, pageRowScope(msg, i, msg.rowScope.WithFallback(scope)))
+	s.ids = append(s.ids, msg.IDs...)
+	for i := range msg.IDs {
+		s.scopes = append(s.scopes, pageRowScope(msg, i, msg.RowScope.WithFallback(scope)))
 	}
-	s.listProps = append(s.listProps, msg.props...)
+	s.listProps = append(s.listProps, msg.Props...)
 	if m.activeGroupScopeID == "" {
-		s.nextToken = msg.nextToken
+		s.nextToken = msg.NextToken
 		if s.nextToken == nil {
 			s.fillAll = false
 		}
 	}
-	for i, id := range msg.ids {
+	for i, id := range msg.IDs {
 		idx := base + i
 		rowScope := s.scopeAt(m, idx)
 		s.idIndex[id] = idx
@@ -137,8 +137,8 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	// Fill the detail window around the cursor, and keep paging in rows until the
 	// buffer reaches prefetchAhead beyond the cursor (chains page-by-page).
 	if m.activeGroupScopeID != "" {
-		rowScope := msg.rowScope.WithFallback(scope)
-		nextPage := m.loadNextGroupResourcePage(rowScope, msg.nextToken)
+		rowScope := msg.RowScope.WithFallback(scope)
+		nextPage := m.loadNextGroupResourcePage(rowScope, msg.NextToken)
 		s.loading = m.groupBrowse.pageLoads > 0
 		return tea.Batch(s.ensureDetails(m), nextPage)
 	}

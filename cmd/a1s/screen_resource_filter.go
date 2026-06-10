@@ -65,7 +65,7 @@ func (s *resourceFilterScreen) debounce(query string) tea.Cmd {
 	seq := s.seq
 	return func() tea.Msg {
 		time.Sleep(resourceFilterDebounceDelay)
-		return resourceFilterDebouncedMsg{seq: seq, query: query}
+		return resourceFilterDebouncedMsg{Seq: seq, Query: query}
 	}
 }
 
@@ -89,10 +89,10 @@ func (m *model) openResourceFilter() tea.Cmd {
 }
 
 func (m *model) handleResourceFilterDebounced(msg resourceFilterDebouncedMsg) tea.Cmd {
-	if msg.seq != m.resourceFilter.seq || m.state != screenResourceList {
+	if msg.Seq != m.resourceFilter.seq || m.state != screenResourceList {
 		return nil
 	}
-	return m.applyResourceFilter(msg.query)
+	return m.applyResourceFilter(msg.Query)
 }
 
 func (m *model) applyResourceFilter(query string) tea.Cmd {

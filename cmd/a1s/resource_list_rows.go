@@ -170,8 +170,8 @@ func (s *resourceListScreen) clearMarks(m *model) {
 }
 
 func pageRowScope(msg resourcesPageMsg, idx int, fallback browseScope) browseScope {
-	if idx >= 0 && idx < len(msg.scopes) && !msg.scopes[idx].Empty() {
-		return msg.scopes[idx]
+	if idx >= 0 && idx < len(msg.Scopes) && !msg.Scopes[idx].Empty() {
+		return msg.Scopes[idx]
 	}
 	return fallback
 }

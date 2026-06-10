@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -126,7 +127,7 @@ func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
 
 func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	// Clear the list loading flag only for the current generation's page load.
-	if msg.stamp.StaleFor(m.browseSnapshot()) {
+	if msg.Stamp.StaleFor(m.browseSnapshot()) {
 		return
 	}
 	if m.activeGroupScopeID != "" {
@@ -138,40 +139,40 @@ func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	m.resourceList.err = ""
 	m.spinnerActive = false
 	m.resourceList.loading = false
-	m.showErrorModal("Could not load resources", msg.err, m.resourceErrorFields("ListResources", msg.stamp.TypeName, msg.stamp.TargetScope(m.browseSnapshot()))...)
+	m.showErrorModal("Could not load resources", msg.Err, m.resourceErrorFields("ListResources", msg.Stamp.TypeName, msg.Stamp.TargetScope(m.browseSnapshot()))...)
 }
 
 func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 	// Always re-arm the waiter so streamed results never back up.
-	wait := waitForDetail(m.fetch.Results())
+	wait := browse.WaitForDetail(m.fetch.Results())
 	// Drop stale results (superseded generation or a different type). The stamp
 	// carries no target scope — details patch by row ref below.
-	if msg.stamp.StaleFor(m.browseSnapshot()) {
+	if msg.Stamp.StaleFor(m.browseSnapshot()) {
 		return wait
 	}
-	ref := msg.resourceRef(m)
+	ref := msg.Ref(m.browseScope())
 	detailOpen := m.state == screenResourceDetail && m.resourceDtl.ref(m).Matches(ref)
 	renderDetail := detailOpen && !m.resourceDtl.loaded
-	if msg.err == nil {
+	if msg.Err == nil {
 		if m.fetch != nil {
-			typeName := msg.stamp.TypeName
+			typeName := msg.Stamp.TypeName
 			if typeName == "" && m.aws != nil {
 				typeName = m.aws.typeName
 			}
 			if typeName != "" {
-				m.fetch.Store(ref.Scope.CacheKey(), typeName, msg.identifier, msg.json)
+				m.fetch.Store(ref.Scope.CacheKey(), typeName, msg.Identifier, msg.JSON)
 			}
 		}
 		m.resourceList.patchDetailRef(m, ref)
 		// Detail opened before its fetch landed (cache miss / single-resource
 		// refresh): render it from the freshly-cached JSON.
 		if renderDetail {
-			m.resourceDtl.showRef(ref, props.PropertiesToYAML(msg.json))
+			m.resourceDtl.showRef(ref, props.PropertiesToYAML(msg.JSON))
 		}
 	} else if renderDetail {
 		// Surface the error only for the fetch the open detail view is waiting on.
-		m.resourceDtl.showErrorRef(ref, msg.err)
-		m.showErrorModal("Could not load resource detail", msg.err, m.resourceErrorFields("GetResource", msg.stamp.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
+		m.resourceDtl.showErrorRef(ref, msg.Err)
+		m.showErrorModal("Could not load resource detail", msg.Err, m.resourceErrorFields("GetResource", msg.Stamp.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
 	}
 	m.handleExportDetailReady(msg, ref)
 	m.spinnerActive = m.saveExport.job.active || !m.fetch.Idle()

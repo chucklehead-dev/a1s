@@ -65,10 +65,10 @@ func buildSamplePage() ([]string, []string) {
 // taken from the model so the page passes the handler's generation guard.
 func samplePageMsg(m model) resourcesPageMsg {
 	return resourcesPageMsg{
-		stamp:    m.currentStamp(),
-		ids:      sampleIDs,
-		props:    sampleProps,
-		rowScope: m.browseScope(),
+		Stamp:    m.currentStamp(),
+		IDs:      sampleIDs,
+		Props:    sampleProps,
+		RowScope: m.browseScope(),
 	}
 }
 
@@ -77,10 +77,10 @@ func samplePageMsg(m model) resourcesPageMsg {
 // long values) without mutating the shared sample set.
 func pageMsg(m model, ids, props []string) resourcesPageMsg {
 	return resourcesPageMsg{
-		stamp:    m.currentStamp(),
-		ids:      ids,
-		props:    props,
-		rowScope: m.browseScope(),
+		Stamp:    m.currentStamp(),
+		IDs:      ids,
+		Props:    props,
+		RowScope: m.browseScope(),
 	}
 }
 
@@ -179,9 +179,9 @@ var viewCases = []viewCase{
 		m.state = screenResourceList
 		m.resourceList.reset()
 		return step(m, resourcesPageMsg{
-			stamp: m.currentStamp(),
-			ids:   nil,
-			props: nil,
+			Stamp: m.currentStamp(),
+			IDs:   nil,
+			Props: nil,
 		})
 	}},
 	{"list", "multi_column", func(t *testing.T) model {
@@ -254,7 +254,7 @@ var viewCases = []viewCase{
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.resourceList.reset()
-		return step(m, resourcesPageErrMsg{stamp: browseStamp{Gen: m.gen}, err: errStub("AWS::Foo::Bar does not support listing")})
+		return step(m, resourcesPageErrMsg{Stamp: browseStamp{Gen: m.gen}, Err: errStub("AWS::Foo::Bar does not support listing")})
 	}},
 
 	// ---- resource detail ----
