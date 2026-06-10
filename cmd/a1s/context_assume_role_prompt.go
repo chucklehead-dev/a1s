@@ -122,9 +122,9 @@ func (s *contextTableScreen) submitAssumeRoleCredential(m *model) tea.Cmd {
 			DurationSeconds:    durationSeconds,
 		},
 	}
-	m.cfg.Credentials = append(m.cfg.Credentials, credential)
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		m.cfg.Credentials = m.cfg.Credentials[:len(m.cfg.Credentials)-1]
+	if issues := m.applyConfigMutation(func(cfg *config.Config) {
+		cfg.Credentials = append(cfg.Credentials, credential)
+	}); len(issues) > 0 {
 		m.status = "⚠ could not create credential: " + strings.Join(issues, "; ")
 		return nil
 	}

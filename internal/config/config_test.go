@@ -934,3 +934,39 @@ func containsString(values []string, want string) bool {
 	}
 	return false
 }
+
+// TestConfigCloneIsDeep pins Clone's independence: mutating the clone's nested
+// pointer and map fields must not leak into the original (the property the
+// optimistic-mutation rollback in cmd/a1s depends on).
+func TestConfigCloneIsDeep(t *testing.T) {
+	orig := Config{
+		Credentials: []Credential{{
+			ID:         "sdk",
+			Alias:      "sdk",
+			Provider:   CredentialProviderSDKProfile,
+			SDKProfile: &SDKProfileCredentialProvider{Profile: "prod"},
+		}},
+		RegionScopes:        []RegionScope{{ID: "east", Alias: "east", CredentialID: "sdk", Region: "us-east-1"}},
+		ResourceTypeAliases: map[string]string{"b": "AWS::S3::Bucket"},
+	}
+
+	clone, err := orig.Clone()
+	if err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+
+	clone.Credentials[0].Alias = "mutated"
+	clone.Credentials[0].SDKProfile.Profile = "mutated"
+	clone.RegionScopes[0].Region = "mutated"
+	clone.ResourceTypeAliases["b"] = "mutated"
+
+	if orig.Credentials[0].Alias != "sdk" || orig.Credentials[0].SDKProfile.Profile != "prod" {
+		t.Fatalf("clone mutation leaked into original credential: %+v", orig.Credentials[0])
+	}
+	if orig.RegionScopes[0].Region != "us-east-1" {
+		t.Fatalf("clone mutation leaked into original region scope: %+v", orig.RegionScopes[0])
+	}
+	if orig.ResourceTypeAliases["b"] != "AWS::S3::Bucket" {
+		t.Fatalf("clone mutation leaked into original alias map: %v", orig.ResourceTypeAliases)
+	}
+}

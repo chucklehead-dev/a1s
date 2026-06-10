@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/chucklehead-dev/a1s/internal/config"
 	tuiprompt "github.com/chucklehead-dev/a1s/internal/tui/prompt"
 	tuishell "github.com/chucklehead-dev/a1s/internal/tui/shell"
 )
@@ -169,18 +170,12 @@ func (s *resourceTypeScreen) runBuiltInCommand(m *model, command string) tea.Cmd
 }
 
 func (s *resourceTypeScreen) createResourceTypeAlias(m *model, alias, typeName string) tea.Cmd {
-	if m.cfg.ResourceTypeAliases == nil {
-		m.cfg.ResourceTypeAliases = make(map[string]string)
-	}
-	oldType, existed := m.cfg.ResourceTypeAliases[alias]
-	m.cfg.ResourceTypeAliases[alias] = typeName
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		if existed {
-			m.cfg.ResourceTypeAliases[alias] = oldType
-		} else {
-			delete(m.cfg.ResourceTypeAliases, alias)
+	if issues := m.applyConfigMutation(func(cfg *config.Config) {
+		if cfg.ResourceTypeAliases == nil {
+			cfg.ResourceTypeAliases = make(map[string]string)
 		}
-		_ = m.refreshContextRuntimeFromConfig()
+		cfg.ResourceTypeAliases[alias] = typeName
+	}); len(issues) > 0 {
 		m.status = "⚠ could not create resource type alias: " + strings.Join(issues, "; ")
 		return nil
 	}

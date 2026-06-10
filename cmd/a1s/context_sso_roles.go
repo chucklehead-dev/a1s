@@ -517,7 +517,12 @@ func (f *contextSSORoleFlow) submit(s *contextTableScreen, m *model) tea.Cmd {
 		m.status = "⚠ mark account/role rows to create"
 		return nil
 	}
-	oldLen := len(m.cfg.Credentials)
+	// Build the new credentials against a scratch copy first so the no-op case
+	// (everything already exists) keeps its early return, while ID generation
+	// still dedupes against credentials created earlier in the same batch.
+	scratch := m.cfg
+	scratch.Credentials = append([]config.Credential(nil), m.cfg.Credentials...)
+	toCreate := make([]config.Credential, 0, len(selected))
 	for _, key := range selected {
 		idx := f.rowIndex(key)
 		if idx < 0 {
@@ -527,8 +532,8 @@ func (f *contextSSORoleFlow) submit(s *contextTableScreen, m *model) tea.Cmd {
 		if row.exists {
 			continue
 		}
-		m.cfg.Credentials = append(m.cfg.Credentials, config.Credential{
-			ID:       newCredentialID(row.alias, m.cfg),
+		credential := config.Credential{
+			ID:       newCredentialID(row.alias, scratch),
 			Alias:    row.alias,
 			Provider: config.CredentialProviderSSORole,
 			SSORole: &config.SSORoleCredentialProvider{
@@ -537,21 +542,23 @@ func (f *contextSSORoleFlow) submit(s *contextTableScreen, m *model) tea.Cmd {
 				AccountName:              row.item.accountName,
 				RoleName:                 row.item.roleName,
 			},
-		})
+		}
+		toCreate = append(toCreate, credential)
+		scratch.Credentials = append(scratch.Credentials, credential)
 	}
-	created := len(m.cfg.Credentials) - oldLen
-	if created == 0 {
+	if len(toCreate) == 0 {
 		m.status = "⚠ selected account/role rows already exist"
 		return nil
 	}
-	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
-		m.cfg.Credentials = m.cfg.Credentials[:oldLen]
+	if issues := m.applyConfigMutation(func(cfg *config.Config) {
+		cfg.Credentials = append(cfg.Credentials, toCreate...)
+	}); len(issues) > 0 {
 		m.status = "⚠ could not create credentials: " + strings.Join(issues, "; ")
 		return nil
 	}
 	m.persistConfig()
 	s.mode = contextTableModeTable
 	_ = s.open(m, contextTableCredentials)
-	m.status = fmt.Sprintf("created %d SSO role credential(s)", created)
+	m.status = fmt.Sprintf("created %d SSO role credential(s)", len(toCreate))
 	return nil
 }
