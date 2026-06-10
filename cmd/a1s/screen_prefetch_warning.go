@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -20,7 +21,7 @@ func newPrefetchWarningScreen() prefetchWarningScreen {
 }
 
 func (s *prefetchWarningScreen) open(m *model) tea.Cmd {
-	cfg := m.cfg.BulkWarningConfig()
+	cfg := m.mutate.Session.BulkWarnings
 	s.dismissed = cfg.DismissedDefault
 	s.threshold = cfg.InitialThreshold
 	s.count = len(m.browse.List.IDs)
@@ -59,7 +60,7 @@ func (s *prefetchWarningScreen) view(m *model) string {
 	lines := []string{
 		accentStyle.Render("Large Prefetch"),
 		"",
-		fmt.Sprintf("%s meets warning threshold %d", pluralize(s.count, "loaded row"), s.threshold),
+		fmt.Sprintf("%s meets warning threshold %d", mutate.Pluralize(s.count, "loaded row"), s.threshold),
 		"",
 		fmt.Sprintf("[%s] dismiss further warnings for this batch", checked),
 		"",

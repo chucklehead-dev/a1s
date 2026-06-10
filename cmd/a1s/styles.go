@@ -37,6 +37,7 @@ var (
 	diffAddStyle       lipgloss.Style
 	diffDelStyle       lipgloss.Style
 	tableBorderColor   string
+	progressFillColor  string
 	paletteBorderColor string
 	filterFrameColor   string
 )
@@ -67,6 +68,7 @@ func packageStyles() Styles {
 		DiffAdd:       diffAddStyle,
 		DiffDel:       diffDelStyle,
 		TableBorder:   tableBorderColor,
+		ProgressFill:  progressFillColor,
 		PaletteBorder: paletteBorderColor,
 		FilterFrame:   filterFrameColor,
 	}
@@ -89,6 +91,7 @@ func installStyles(s Styles) {
 	diffAddStyle = s.DiffAdd
 	diffDelStyle = s.DiffDel
 	tableBorderColor = s.TableBorder
+	progressFillColor = s.ProgressFill
 	paletteBorderColor = s.PaletteBorder
 	filterFrameColor = s.FilterFrame
 }

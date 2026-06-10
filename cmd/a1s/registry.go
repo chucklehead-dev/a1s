@@ -35,7 +35,6 @@ var (
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
 	_ screenController = (*contextTableScreen)(nil)
-	_ screenController = (*saveExportScreen)(nil)
 	_ screenController = (*prefetchWarningScreen)(nil)
 	_ screenController = (*errorModalScreen)(nil)
 	_ screenController = (*credentialPromptScreen)(nil)
@@ -191,9 +190,9 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.contextTable.textEntryFocused() },
 	},
 	overlaySaveExport: {
-		get:          func(m *model) screenController { return &m.saveExport },
+		get:          func(m *model) screenController { return saveExportAdapter{m} },
 		label:        "save/export",
-		filterActive: func(m *model) bool { return m.saveExport.form.Focused(saveExportPathField) },
+		filterActive: func(m *model) bool { return m.mutate.SaveExport.TextEntryFocused() },
 		render:       overlayRenderCenteredModal,
 	},
 	overlayPrefetchWarning: {

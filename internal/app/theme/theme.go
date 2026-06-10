@@ -73,6 +73,7 @@ type Styles struct {
 	DiffAdd       lipgloss.Style
 	DiffDel       lipgloss.Style
 	TableBorder   string
+	ProgressFill  string
 	PaletteBorder string
 	FilterFrame   string
 }
@@ -121,6 +122,7 @@ func FromPalette(p Palette) Styles {
 		DiffAdd:       lipgloss.NewStyle().Foreground(lipgloss.Color(p.DiffAdd)),
 		DiffDel:       lipgloss.NewStyle().Foreground(lipgloss.Color(p.DiffDel)),
 		TableBorder:   p.TableBorder,
+		ProgressFill:  p.TitleScope,
 		PaletteBorder: p.PaletteBorder,
 		FilterFrame:   p.FilterFrame,
 	}

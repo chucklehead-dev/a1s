@@ -188,8 +188,8 @@ func (m *model) handleResourceDetailReady(msg browse.DetailReadyMsg) tea.Cmd {
 		m.browse.Detail.ShowErrorRef(ref, msg.Err)
 		m.showErrorModal("Could not load resource detail", msg.Err, m.resourceErrorFields("GetResource", msg.Stamp.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
 	}
-	m.handleExportDetailReady(msg, ref)
-	m.spinnerActive = m.saveExport.job.active || !m.fetch.Idle()
+	m.mutate.HandleExportDetailReady(m, msg, ref)
+	m.spinnerActive = m.mutate.ExportJobActive() || !m.fetch.Idle()
 	return wait
 }
 
@@ -274,7 +274,7 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.openDeleteOverlay(), true
 		case key.Matches(msg, m.browse.Session.Keys.Save):
 			if m.state == screenResourceList {
-				return m.openSaveExport(), true
+				return m.mutate.OpenSaveExport(m), true
 			}
 		}
 	}

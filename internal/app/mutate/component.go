@@ -24,6 +24,7 @@ type Component struct {
 	Confirm      ConfirmScreen
 	CreateTarget CreateTargetScreen
 	DeleteError  DeleteErrorScreen
+	SaveExport   SaveExportScreen
 	// DeleteSeq numbers delete batches so a stale batch's async results are
 	// dropped. Exported while the batch machinery still lives in cmd/a1s.
 	DeleteSeq int
@@ -39,6 +40,7 @@ type Options struct {
 func New(o Options) Component {
 	return Component{
 		CreateTarget: NewCreateTargetScreen(),
+		SaveExport:   NewSaveExportScreen(),
 		Session: Session{
 			Types:        o.Types,
 			Delete:       o.Delete,

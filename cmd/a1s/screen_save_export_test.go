@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,15 +89,6 @@ func (g *blockingExportDetailGetter) callCount() int {
 	return len(g.calls)
 }
 
-func TestDefaultExportPathIsTimestamped(t *testing.T) {
-	ts := time.Date(2026, 6, 4, 15, 16, 17, 0, time.UTC)
-	got := defaultExportPath("AWS::S3::Bucket", ts)
-	want := "a1s-aws-s3-bucket-20260604-151617.jsonl"
-	if got != want {
-		t.Fatalf("defaultExportPath = %q, want %q", got, want)
-	}
-}
-
 func TestSaveExportHotkeyOpensOverlay(t *testing.T) {
 	m := browsing(t)
 	m = step(m, samplePageMsg(m))
@@ -112,7 +104,7 @@ func TestSaveExportHotkeyOpensOverlay(t *testing.T) {
 	if m.overlay != overlaySaveExport {
 		t.Fatalf("overlay = %v, want save/export", m.overlay)
 	}
-	if got := m.saveExport.form.Value(saveExportPathField); !strings.HasPrefix(got, "a1s-aws-ec2-instance-") || !strings.HasSuffix(got, ".jsonl") {
+	if got := m.mutate.SaveExport.PathValue(); !strings.HasPrefix(got, "a1s-aws-ec2-instance-") || !strings.HasSuffix(got, ".jsonl") {
 		t.Fatalf("default path = %q, want timestamped jsonl", got)
 	}
 	body := frame(m)
@@ -188,7 +180,7 @@ func TestPrefetchHotkeyCanBeRebound(t *testing.T) {
 func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	next := "more"
 	m := browsing(t)
-	m.cfg.BulkWarnings = config.BulkWarningSettings{InitialThreshold: 1}
+	m.mutate.Session.BulkWarnings = config.BulkWarningConfig{InitialThreshold: 1}
 	m = step(m, browse.PageMsg{
 		Stamp:     m.currentStamp(),
 		IDs:       []string{"bucket-a"},
@@ -250,7 +242,7 @@ func TestPrefetchHotkeyDoesNotWarnForSmallGroupedLists(t *testing.T) {
 
 func TestPrefetchBulkWarningCheckboxIsBatchScoped(t *testing.T) {
 	m := browsing(t)
-	m.cfg.BulkWarnings = config.BulkWarningSettings{InitialThreshold: 1}
+	m.mutate.Session.BulkWarnings = config.BulkWarningConfig{InitialThreshold: 1}
 	m = step(m, pageMsg(m,
 		[]string{"bucket-a"},
 		[]string{`{"Arn":"arn:a"}`},
@@ -262,7 +254,7 @@ func TestPrefetchBulkWarningCheckboxIsBatchScoped(t *testing.T) {
 	if !m.prefetchWarn.dismissed {
 		t.Fatal("space should check the batch-scoped dismissal checkbox")
 	}
-	if m.cfg.BulkWarnings.DismissedDefault {
+	if m.mutate.Session.BulkWarnings.DismissedDefault {
 		t.Fatal("checkbox should not persist as a new YAML default")
 	}
 	if got := m.prefetchWarn.view(&m); !strings.Contains(got, "[x] dismiss further warnings for this batch") {
@@ -273,7 +265,7 @@ func TestPrefetchBulkWarningCheckboxIsBatchScoped(t *testing.T) {
 func TestPrefetchBulkWarningDefaultSkipsPrompt(t *testing.T) {
 	next := "more"
 	m := browsing(t)
-	m.cfg.BulkWarnings = config.BulkWarningSettings{DismissedDefault: true, InitialThreshold: 1}
+	m.mutate.Session.BulkWarnings = config.BulkWarningConfig{DismissedDefault: true, InitialThreshold: 1}
 	m = step(m, browse.PageMsg{
 		Stamp:     m.currentStamp(),
 		IDs:       []string{"bucket-a"},
@@ -304,7 +296,7 @@ func TestSaveExportWritesShownColumnsJSONL(t *testing.T) {
 	))
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	count, err := m.exportShownColumnsJSONL(path)
+	count, err := m.mutate.ExportShownColumnsJSONL(&m, path)
 
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +322,7 @@ func TestSaveExportWritesGroupedMetadataShownColumnsJSONL(t *testing.T) {
 	m.browse.List.Cols = browse.WithMetadataColumns([]string{"BucketName"})
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	count, err := m.exportShownColumnsJSONL(path)
+	count, err := m.mutate.ExportShownColumnsJSONL(&m, path)
 
 	if err != nil {
 		t.Fatal(err)
@@ -369,10 +361,10 @@ func TestSaveExportWritesAllPropertiesJSONLFromCache(t *testing.T) {
 	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready","Nested":{"A":1}}`)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	cmd := m.startAllPropertiesExportJob(path)
+	cmd := m.mutate.StartAllPropertiesExportJob(&m, path)
 
-	if m.saveExport.job.active || cmd != nil {
-		t.Fatalf("fully-cached export should flush and finish synchronously (active=%v cmd=%v)", m.saveExport.job.active, cmd)
+	if m.mutate.ExportJobActive() || cmd != nil {
+		t.Fatalf("fully-cached export should flush and finish synchronously (active=%v cmd=%v)", m.mutate.ExportJobActive(), cmd)
 	}
 	if !strings.Contains(m.status, "exported 1 row") {
 		t.Fatalf("status = %q, want an exported-1-row notice", m.status)
@@ -395,10 +387,10 @@ func TestSaveExportAllPropertiesIncludesGroupedMetadata(t *testing.T) {
 	m.fetch.Store(west.CacheKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready"}`)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	cmd := m.startAllPropertiesExportJob(path)
+	cmd := m.mutate.StartAllPropertiesExportJob(&m, path)
 
-	if m.saveExport.job.active || cmd != nil {
-		t.Fatalf("fully-cached export should flush and finish synchronously (active=%v cmd=%v)", m.saveExport.job.active, cmd)
+	if m.mutate.ExportJobActive() || cmd != nil {
+		t.Fatalf("fully-cached export should flush and finish synchronously (active=%v cmd=%v)", m.mutate.ExportJobActive(), cmd)
 	}
 	if !strings.Contains(m.status, "exported 1 row") {
 		t.Fatalf("status = %q, want an exported-1-row notice", m.status)
@@ -441,18 +433,18 @@ func TestSaveExportAllPropertiesFetchesMissingDetails(t *testing.T) {
 	))
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	cmd := m.startAllPropertiesExportJob(path)
+	cmd := m.mutate.StartAllPropertiesExportJob(&m, path)
 
-	if cmd == nil || !m.saveExport.job.active {
-		t.Fatalf("missing details should start an async job (active=%v cmd=%v)", m.saveExport.job.active, cmd)
+	if cmd == nil || !m.mutate.ExportJobActive() {
+		t.Fatalf("missing details should start an async job (active=%v cmd=%v)", m.mutate.ExportJobActive(), cmd)
 	}
 	close(getter.gate)
-	for i := 0; i < 4 && m.saveExport.job.active; i++ {
+	for i := 0; i < 4 && m.mutate.ExportJobActive(); i++ {
 		for _, msg := range drain(t, m.fetch, 1) {
 			m = step(m, msg)
 		}
 	}
-	if m.saveExport.job.active {
+	if m.mutate.ExportJobActive() {
 		t.Fatal("job should finish once the missing detail lands")
 	}
 	if !strings.Contains(m.status, "exported 1 row") {
@@ -482,10 +474,10 @@ func TestSaveExportSubmitAllPropertiesClosesOverlay(t *testing.T) {
 	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready"}`)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
-	_ = m.saveExport.open(path)
-	m.saveExport.mode = saveExportAllProperties
+	_ = m.mutate.SaveExport.Open(path)
+	m.mutate.SaveExport.Mode = mutate.SaveExportAllProperties
 
-	cmd := m.saveExport.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.mutate.UpdateSaveExport(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("all-properties export should complete synchronously")
@@ -510,24 +502,25 @@ func TestSaveExportSubmitAllPropertiesShowsProgressWhenFetchingDetails(t *testin
 		[]string{`{"Arn":"list-arn-a"}`, `{"Arn":"list-arn-b"}`},
 	))
 	m.fetch = fetch.New(m.browse.Session.FetchCfg)
+	m.browse.Session.Fetch = m.fetch // keep the Session mirror on the same pointer
 	m.fetch.Reset(m.gen, getter, m.browseScopeKey(), m.aws.typeName)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
-	_ = m.saveExport.open(path)
-	m.saveExport.mode = saveExportAllProperties
+	_ = m.mutate.SaveExport.Open(path)
+	m.mutate.SaveExport.Mode = mutate.SaveExportAllProperties
 
-	cmd := m.saveExport.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.mutate.UpdateSaveExport(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd == nil {
 		t.Fatal("missing details should start an async export command")
 	}
-	if m.overlay != overlaySaveExport || !m.saveExport.job.active {
-		t.Fatalf("overlay=%v active=%v, want save/export progress", m.overlay, m.saveExport.job.active)
+	if m.overlay != overlaySaveExport || !m.mutate.ExportJobActive() {
+		t.Fatalf("overlay=%v active=%v, want save/export progress", m.overlay, m.mutate.ExportJobActive())
 	}
 	if !m.spinnerActive {
 		t.Fatal("progress export should activate the spinner")
 	}
-	view := m.saveExport.view(&m)
+	view := m.mutate.SaveExport.View(&m)
 	for _, want := range []string{"Exporting All Properties", "0 of 2 rows exported", "0 of 2 details fetched"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("progress view missing %q:\n%s", want, view)
@@ -578,13 +571,14 @@ func TestSaveExportAllPropertiesFetchesDetailsInParallel(t *testing.T) {
 	m.browse.Session.FetchCfg.Burst = 2
 	m.browse.Session.FetchCfg.RatePerSecond = 1000000
 	m.fetch = fetch.New(m.browse.Session.FetchCfg)
+	m.browse.Session.Fetch = m.fetch // keep the Session mirror on the same pointer
 	m.fetch.Reset(m.gen, getter, m.browseScopeKey(), m.aws.typeName)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
-	_ = m.saveExport.open(path)
-	m.saveExport.mode = saveExportAllProperties
+	_ = m.mutate.SaveExport.Open(path)
+	m.mutate.SaveExport.Mode = mutate.SaveExportAllProperties
 
-	cmd := m.saveExport.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.mutate.UpdateSaveExport(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd == nil {
 		t.Fatal("missing details should start an async export command")
@@ -605,21 +599,21 @@ func TestSaveExportAllPropertiesFetchesDetailsInParallel(t *testing.T) {
 
 func TestSaveExportWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	m := browsing(t)
-	m.cfg.BulkWarnings = config.BulkWarningSettings{InitialThreshold: 1}
+	m.mutate.Session.BulkWarnings = config.BulkWarningConfig{InitialThreshold: 1}
 	m = step(m, pageMsg(m,
 		[]string{"bucket-a"},
 		[]string{`{"Arn":"list-arn"}`},
 	))
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
-	_ = m.saveExport.open(path)
+	_ = m.mutate.SaveExport.Open(path)
 
-	cmd := m.saveExport.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := m.mutate.UpdateSaveExport(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("bulk warning should open synchronously")
 	}
-	if !m.saveExport.warning {
+	if !m.mutate.SaveExport.Warning {
 		t.Fatal("save/export should pause on bulk warning")
 	}
 	if m.overlay != overlaySaveExport {
@@ -629,7 +623,7 @@ func TestSaveExportWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 		t.Fatalf("export file exists before warning is accepted: err=%v", err)
 	}
 
-	cmd = m.saveExport.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd = m.mutate.UpdateSaveExport(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("export should complete synchronously after warning")
@@ -644,42 +638,42 @@ func TestSaveExportWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 
 func TestSaveExportBulkWarningCheckboxIsBatchScoped(t *testing.T) {
 	m := browsing(t)
-	m.cfg.BulkWarnings = config.BulkWarningSettings{InitialThreshold: 1}
+	m.mutate.Session.BulkWarnings = config.BulkWarningConfig{InitialThreshold: 1}
 	m = step(m, pageMsg(m,
 		[]string{"bucket-a"},
 		[]string{`{"Arn":"list-arn"}`},
 	))
 	m.overlay = overlaySaveExport
-	_ = m.saveExport.open(filepath.Join(t.TempDir(), "export.jsonl"))
-	_ = m.saveExport.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.mutate.SaveExport.Open(filepath.Join(t.TempDir(), "export.jsonl"))
+	_ = m.mutate.UpdateSaveExport(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	_ = m.saveExport.update(&m, tea.KeyPressMsg{Code: tea.KeySpace})
+	_ = m.mutate.UpdateSaveExport(&m, tea.KeyPressMsg{Code: tea.KeySpace})
 
-	if !m.saveExport.warningDismissed {
+	if !m.mutate.SaveExport.WarningDismissed {
 		t.Fatal("space should check the batch-scoped dismissal checkbox")
 	}
-	if m.cfg.BulkWarnings.DismissedDefault {
+	if m.mutate.Session.BulkWarnings.DismissedDefault {
 		t.Fatal("checkbox should not persist as a new YAML default")
 	}
-	if got := m.saveExport.view(&m); !strings.Contains(got, "[x] dismiss further warnings for this batch") {
+	if got := m.mutate.SaveExport.View(&m); !strings.Contains(got, "[x] dismiss further warnings for this batch") {
 		t.Fatalf("warning view missing checked checkbox:\n%s", got)
 	}
 }
 
 func TestSaveExportBulkWarningDefaultSkipsPrompt(t *testing.T) {
 	m := browsing(t)
-	m.cfg.BulkWarnings = config.BulkWarningSettings{DismissedDefault: true, InitialThreshold: 1}
+	m.mutate.Session.BulkWarnings = config.BulkWarningConfig{DismissedDefault: true, InitialThreshold: 1}
 	m = step(m, pageMsg(m,
 		[]string{"bucket-a"},
 		[]string{`{"Arn":"list-arn"}`},
 	))
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
-	_ = m.saveExport.open(path)
+	_ = m.mutate.SaveExport.Open(path)
 
-	_ = m.saveExport.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = m.mutate.UpdateSaveExport(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.saveExport.warning {
+	if m.mutate.SaveExport.Warning {
 		t.Fatal("dismissedDefault should skip the export warning prompt")
 	}
 	if m.overlay != overlayNone {
@@ -698,7 +692,7 @@ func TestSaveExportRefusesOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := m.exportShownColumnsJSONL(path); err == nil {
+	if _, err := m.mutate.ExportShownColumnsJSONL(&m, path); err == nil {
 		t.Fatal("export should refuse to overwrite existing files")
 	}
 	data, err := os.ReadFile(path)

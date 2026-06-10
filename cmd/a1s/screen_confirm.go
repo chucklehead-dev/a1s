@@ -96,3 +96,17 @@ func (a deleteErrorAdapter) setSize(w, h int) { a.m.mutate.DeleteError.SetSize(w
 func (a deleteErrorAdapter) helpBindings(m *model) []key.Binding {
 	return m.mutate.DeleteError.HelpBindings(m)
 }
+
+// saveExportAdapter binds mutate.SaveExportScreen onto screenController.
+type saveExportAdapter struct{ m *model }
+
+var _ screenController = saveExportAdapter{}
+
+func (a saveExportAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	return m.mutate.UpdateSaveExport(m, msg)
+}
+func (a saveExportAdapter) view(m *model) string { return m.mutate.SaveExport.View(m) }
+func (a saveExportAdapter) setSize(w, h int)     { a.m.mutate.SaveExport.SetSize(w, h) }
+func (a saveExportAdapter) helpBindings(m *model) []key.Binding {
+	return m.mutate.SaveExport.HelpBindings(m)
+}

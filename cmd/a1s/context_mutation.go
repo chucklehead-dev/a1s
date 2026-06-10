@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"strconv"
 	"strings"
 
@@ -11,7 +12,7 @@ import (
 )
 
 func newGroupScopeID(alias string, cfg config.Config) config.GroupScopeID {
-	base := exportSlug(alias)
+	base := mutate.ExportSlug(alias)
 	if base == "resources" {
 		base = "group"
 	}
@@ -69,7 +70,7 @@ func usedCredentialAliases(cfg config.Config) map[string]struct{} {
 
 func defaultSSORoleCredentialAlias(item accountRoleItem) string {
 	account := firstNonEmpty(item.accountName, item.accountID)
-	base := exportSlug(account + "-" + item.roleName)
+	base := mutate.ExportSlug(account + "-" + item.roleName)
 	if base == "resources" {
 		return "credential"
 	}
@@ -108,7 +109,7 @@ func existingSSORoleCredentialAlias(cfg config.Config, registrationID config.Cre
 }
 
 func newCredentialID(alias string, cfg config.Config) config.CredentialID {
-	base := exportSlug(alias)
+	base := mutate.ExportSlug(alias)
 	if base == "resources" {
 		base = "credential"
 	}
@@ -349,19 +350,19 @@ func splitCSV(raw string) []string {
 }
 
 func defaultRegionScopeAliases(credentialAlias string, regions []string) []string {
-	base := exportSlug(credentialAlias)
+	base := mutate.ExportSlug(credentialAlias)
 	if base == "resources" {
 		base = "resource"
 	}
 	out := make([]string, 0, len(regions))
 	for _, region := range regions {
-		out = append(out, base+"-"+exportSlug(region))
+		out = append(out, base+"-"+mutate.ExportSlug(region))
 	}
 	return out
 }
 
 func defaultGroupAlias(credentialAlias string, regions []string, idx config.ScopeIndex) string {
-	base := exportSlug(credentialAlias)
+	base := mutate.ExportSlug(credentialAlias)
 	if base == "resources" {
 		base = "group"
 	}
@@ -405,7 +406,7 @@ func containsString(values []string, needle string) bool {
 }
 
 func newRegionScopeID(alias string, cfg config.Config) config.RegionScopeID {
-	base := exportSlug(alias)
+	base := mutate.ExportSlug(alias)
 	if base == "resources" {
 		base = "resource"
 	}
