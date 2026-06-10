@@ -87,7 +87,7 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	s.err = "" // a successful page supersedes any prior page error
 	if m.activeGroupScopeID != "" {
 		m.noteGroupPageDone()
-		s.loading = m.groupPageLoads > 0
+		s.loading = m.groupBrowse.pageLoads > 0
 	} else {
 		s.loading = false
 		m.spinnerActive = false
@@ -139,7 +139,7 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	if m.activeGroupScopeID != "" {
 		rowScope := msg.rowScope.withFallback(scope)
 		nextPage := m.loadNextGroupResourcePage(rowScope, msg.nextToken)
-		s.loading = m.groupPageLoads > 0
+		s.loading = m.groupBrowse.pageLoads > 0
 		return tea.Batch(s.ensureDetails(m), nextPage)
 	}
 	return tea.Batch(s.ensureDetails(m), s.maybeFillPages(m))

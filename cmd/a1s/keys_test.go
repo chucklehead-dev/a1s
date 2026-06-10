@@ -194,7 +194,7 @@ func TestRebindReachesDispatchAllActions(t *testing.T) {
 func TestGroupedErrorsOverrideReachesDispatch(t *testing.T) {
 	m := browsing(t)
 	m.activeGroupScopeID = "both"
-	m.groupListingErrors = []listingError{{
+	m.groupBrowse.listingErrors = []listingError{{
 		GroupScopeID:  "both",
 		RegionScopeID: "east",
 		Err:           errStub("denied"),

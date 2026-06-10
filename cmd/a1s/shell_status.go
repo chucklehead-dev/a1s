@@ -63,8 +63,8 @@ func (m model) loadingStatusText() string {
 	}
 	if m.state == screenResourceList && m.resourceList.loading {
 		loaded := len(m.resourceList.ids)
-		if m.groupPageLoads > 0 {
-			return fmt.Sprintf("listing resources: %d pending, %d loaded", m.groupPageLoads, loaded)
+		if m.groupBrowse.pageLoads > 0 {
+			return fmt.Sprintf("listing resources: %d pending, %d loaded", m.groupBrowse.pageLoads, loaded)
 		}
 		return fmt.Sprintf("listing resources: 1 pending, %d loaded", loaded)
 	}

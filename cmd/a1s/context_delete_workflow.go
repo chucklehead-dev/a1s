@@ -119,8 +119,8 @@ func (m *model) clearActiveContextAfterDelete() {
 	m.activeGroupMembers = nil
 	m.browseRegionScopeID = ""
 	m.aws = nil
-	m.groupListingErrors = nil
-	m.groupPageLoads = 0
+	m.groupBrowse.listingErrors = nil
+	m.groupBrowse.pageLoads = 0
 	m.state = screenResourceType
 	m.spinnerActive = false
 }

@@ -45,7 +45,7 @@ func (m *model) openColumnPicker() tea.Cmd {
 }
 
 func (m *model) openGroupedErrors() tea.Cmd {
-	if m.activeGroupScopeID == "" || len(m.groupListingErrors) == 0 {
+	if m.activeGroupScopeID == "" || len(m.groupBrowse.listingErrors) == 0 {
 		return nil
 	}
 	m.overlay = overlayGroupedErrors
@@ -105,7 +105,7 @@ func (m *model) reloadResourceList() tea.Cmd {
 	m.resourceList.scopeFallback = m.browseScope()
 	m.resourceList.reset()
 	m.resourceList.showGroupOrigins = m.activeGroupScopeID != ""
-	m.groupListingErrors = nil
+	m.groupBrowse.listingErrors = nil
 	m.spinnerActive = true
 	if m.activeGroupScopeID != "" {
 		return tea.Batch(m.spinner.Tick, m.loadGroupResourcePages(nil))
@@ -225,7 +225,7 @@ func (m *model) startResourceList() tea.Cmd {
 	m.status = ""
 	m.gen++
 	m.resetFetch()
-	m.groupListingErrors = nil
+	m.groupBrowse.listingErrors = nil
 	m.resourceList.cols = m.columnsForActiveScope(m.aws.typeName)
 	m.resourceList.scopeFallback = m.browseScope()
 	m.resourceList.filterQuery = ""

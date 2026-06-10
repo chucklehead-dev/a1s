@@ -68,8 +68,7 @@ type model struct {
 	contextIndex                config.ScopeIndex
 	contextIssues               []string
 	contextRuntime              *contextRuntime
-	contextTableReturnState     screen
-	contextTableReturnSet       bool
+	contextTableReturn          contextTableReturn
 	activeTarget                config.ScopeRef
 	activeRegionScope           *resourceContextRuntime
 	activeGroupScopeID          config.GroupScopeID
@@ -77,8 +76,7 @@ type model struct {
 	deviceAuthSso               *ssoClient
 	deviceAuthSSORegistrationID config.CredentialID
 	deviceAuthReturnState       screen
-	groupListingErrors          []listingError
-	groupPageLoads              int
+	groupBrowse                 groupBrowse
 	deleteBatch                 deleteBatchState
 	deleteBatchSeq              int
 	store                       *config.Store

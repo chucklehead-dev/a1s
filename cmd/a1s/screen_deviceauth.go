@@ -169,8 +169,7 @@ func (m *model) returnToSSORegistrationCredential(status string) tea.Cmd {
 	if returnState == screenDeviceAuth {
 		returnState = screenResourceList
 	}
-	m.contextTableReturnState = returnState
-	m.contextTableReturnSet = true
+	m.contextTableReturn.capture(returnState)
 	m.state = screenContextTable
 	m.overlay = overlayNone
 	m.deviceAuthSso = nil

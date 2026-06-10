@@ -132,7 +132,7 @@ func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	if m.activeGroupScopeID != "" {
 		m.recordGroupListingError(msg)
 		m.noteGroupPageDone()
-		m.resourceList.loading = m.groupPageLoads > 0
+		m.resourceList.loading = m.groupBrowse.pageLoads > 0
 		return
 	}
 	m.resourceList.err = ""

@@ -65,8 +65,8 @@ func groupedErrorRows(m *model) []table.Row {
 	if m == nil {
 		return nil
 	}
-	rows := make([]table.Row, 0, len(m.groupListingErrors))
-	for _, err := range m.groupListingErrors {
+	rows := make([]table.Row, 0, len(m.groupBrowse.listingErrors))
+	for _, err := range m.groupBrowse.listingErrors {
 		contextAlias := err.Alias
 		if strings.TrimSpace(contextAlias) == "" {
 			contextAlias = string(err.RegionScopeID)

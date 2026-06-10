@@ -81,10 +81,31 @@ func newAppTableView[K comparable]() tableview.Model[K] {
 	return tableview.New[K](table.New(table.WithFocused(true), table.WithStyles(appTableStyles())))
 }
 
+// contextTableReturn remembers the screen to restore when the context table
+// closes. Captured by whoever routes INTO the table (openContextTable, or a
+// flow that interposes the table mid-journey) and consumed exactly once by
+// backFromContextTable.
+type contextTableReturn struct {
+	state screen
+	set   bool
+}
+
+func (r *contextTableReturn) capture(s screen) {
+	r.state = s
+	r.set = true
+}
+
+// consume returns the captured screen and clears it, reporting whether one was
+// set.
+func (r *contextTableReturn) consume() (screen, bool) {
+	s, ok := r.state, r.set
+	*r = contextTableReturn{}
+	return s, ok
+}
+
 func (m *model) openContextTable(kind contextTableKind) tea.Cmd {
 	if m.state != screenContextTable {
-		m.contextTableReturnState = m.state
-		m.contextTableReturnSet = true
+		m.contextTableReturn.capture(m.state)
 	}
 	m.state = screenContextTable
 	m.overlay = overlayNone

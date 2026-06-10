@@ -97,10 +97,9 @@ func backToResourceList(m *model) tea.Cmd {
 
 func backFromContextTable(m *model) tea.Cmd {
 	next := screenResourceType
-	if m.contextTableReturnSet {
-		next = m.contextTableReturnState
+	if s, ok := m.contextTableReturn.consume(); ok {
+		next = s
 	}
-	m.contextTableReturnSet = false
 	m.state = next
 	m.overlay = overlayNone
 	m.propagateSize()

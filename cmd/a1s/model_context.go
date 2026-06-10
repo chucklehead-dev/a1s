@@ -140,6 +140,16 @@ func awsSessionForGroupScope(group config.GroupScope, members []*resourceContext
 	}
 }
 
+// groupBrowse tracks the in-flight state of browsing a GroupScope: how many
+// member page loads are pending (drives the spinner and the list loading flag)
+// and the per-member listing errors collected for the grouped-errors overlay.
+// Reset when a browse starts (startResourceList) and when scope state is torn
+// down (context deletion).
+type groupBrowse struct {
+	listingErrors []listingError
+	pageLoads     int
+}
+
 func (m *model) loadGroupResourcePages(nextTokens map[config.RegionScopeID]*string) tea.Cmd {
 	if m.activeGroupScopeID == "" || len(m.activeGroupMembers) == 0 {
 		return nil
@@ -158,7 +168,7 @@ func (m *model) loadGroupResourcePages(nextTokens map[config.RegionScopeID]*stri
 		}
 		cmds = append(cmds, m.loadGroupResourcePageCmd(member, targetScope, rowScope, nextToken))
 	}
-	m.groupPageLoads = len(cmds)
+	m.groupBrowse.pageLoads = len(cmds)
 	return tea.Batch(cmds...)
 }
 
@@ -170,7 +180,7 @@ func (m *model) loadNextGroupResourcePage(rowScope browseScope, nextToken *strin
 	if member == nil {
 		return nil
 	}
-	m.groupPageLoads++
+	m.groupBrowse.pageLoads++
 	m.spinnerActive = true
 	return m.loadGroupResourcePageCmd(member, groupContextBrowseScope(m.activeGroupScopeID), resourceContextBrowseScope(member.id()), nextToken)
 }
@@ -277,21 +287,21 @@ func (m *model) recordGroupListingError(msg resourcesPageErrMsg) {
 		err.Alias = member.alias()
 		err.Region = member.region()
 	}
-	m.groupListingErrors = append(m.groupListingErrors, err)
+	m.groupBrowse.listingErrors = append(m.groupBrowse.listingErrors, err)
 }
 
 func (m *model) noteGroupPageDone() {
-	if m.groupPageLoads > 0 {
-		m.groupPageLoads--
+	if m.groupBrowse.pageLoads > 0 {
+		m.groupBrowse.pageLoads--
 	}
-	m.spinnerActive = m.groupPageLoads > 0
+	m.spinnerActive = m.groupBrowse.pageLoads > 0
 }
 
 func (m *model) groupListingErrorCount() int {
 	if m.activeGroupScopeID == "" {
 		return 0
 	}
-	return len(m.groupListingErrors)
+	return len(m.groupBrowse.listingErrors)
 }
 
 func (m *model) loadGroupResourceDetail(ref resourceRef) tea.Cmd {

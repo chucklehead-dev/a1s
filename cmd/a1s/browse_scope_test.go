@@ -216,7 +216,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 			},
 		},
 	}
-	m.groupPageLoads = 2
+	m.groupBrowse.pageLoads = 2
 	m.resourceList.cols = withResourceMetadataColumns([]string{"Name"})
 	m.resourceList.showGroupOrigins = true
 	group := m.browseScope()
@@ -252,8 +252,8 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	if _, ok := m.resourceList.refIndex[resourceRef{scope: west, identifier: "shared-id"}]; !ok {
 		t.Fatal("west row was not indexed by origin+identifier")
 	}
-	if m.groupPageLoads != 1 || !m.spinnerActive {
-		t.Fatalf("after first group page: loads=%d spinner=%v, want loads=1 spinner=true", m.groupPageLoads, m.spinnerActive)
+	if m.groupBrowse.pageLoads != 1 || !m.spinnerActive {
+		t.Fatalf("after first group page: loads=%d spinner=%v, want loads=1 spinner=true", m.groupBrowse.pageLoads, m.spinnerActive)
 	}
 
 	m = step(m, resourcesPageErrMsg{
@@ -264,19 +264,19 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	if len(m.resourceList.ids) != 1 {
 		t.Fatalf("group error removed successful rows: %v", m.resourceList.ids)
 	}
-	if m.groupPageLoads != 0 || m.spinnerActive {
-		t.Fatalf("after group error: loads=%d spinner=%v, want loads=0 spinner=false", m.groupPageLoads, m.spinnerActive)
+	if m.groupBrowse.pageLoads != 0 || m.spinnerActive {
+		t.Fatalf("after group error: loads=%d spinner=%v, want loads=0 spinner=false", m.groupBrowse.pageLoads, m.spinnerActive)
 	}
-	if len(m.groupListingErrors) != 1 || m.groupListingErrors[0].RegionScopeID != "east" {
-		t.Fatalf("groupListingErrors = %#v, want one east error", m.groupListingErrors)
+	if len(m.groupBrowse.listingErrors) != 1 || m.groupBrowse.listingErrors[0].RegionScopeID != "east" {
+		t.Fatalf("groupListingErrors = %#v, want one east error", m.groupBrowse.listingErrors)
 	}
-	if got := m.groupListingErrors[0].Alias; got != "east-prod" {
+	if got := m.groupBrowse.listingErrors[0].Alias; got != "east-prod" {
 		t.Fatalf("group listing error alias = %q, want east-prod", got)
 	}
-	if got := m.groupListingErrors[0].Region; got != "us-east-1" {
+	if got := m.groupBrowse.listingErrors[0].Region; got != "us-east-1" {
 		t.Fatalf("group listing error region = %q, want us-east-1", got)
 	}
-	if m.groupListingErrors[0].OccurredAt.IsZero() {
+	if m.groupBrowse.listingErrors[0].OccurredAt.IsZero() {
 		t.Fatal("group listing error did not record an occurrence timestamp")
 	}
 	if got := m.resourceList.statusLine(&m); !strings.Contains(got, "1 errors") {
@@ -293,7 +293,7 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 		context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
 		creds:   staticProvider("west-key"),
 	}}
-	m.groupPageLoads = 1
+	m.groupBrowse.pageLoads = 1
 	m.resourceList.cols = []string{"Name"}
 	m.resourceList.showGroupOrigins = true
 	group := m.browseScope()
@@ -308,7 +308,7 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 		props:     []string{`{"Name":"first"}`},
 		nextToken: &next,
 	})
-	if got := m.groupPageLoads; got != 1 {
+	if got := m.groupBrowse.pageLoads; got != 1 {
 		t.Fatalf("groupPageLoads after queued next page = %d, want 1", got)
 	}
 	if !m.spinnerActive || !m.resourceList.loading {
@@ -324,7 +324,7 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 	if got := m.resourceList.ids; !reflect.DeepEqual(got, []string{"west-1", "west-2"}) {
 		t.Fatalf("group ids = %v, want both pages", got)
 	}
-	if got := m.groupPageLoads; got != 0 {
+	if got := m.groupBrowse.pageLoads; got != 0 {
 		t.Fatalf("groupPageLoads after final page = %d, want 0", got)
 	}
 	if m.spinnerActive || m.resourceList.loading {
@@ -339,7 +339,7 @@ func TestGroupedErrorHotkeyOpensTable(t *testing.T) {
 	m.contextIndex.GroupScopes = map[config.GroupScopeID]config.GroupScope{
 		"both": {ID: "both", Alias: "both-prod"},
 	}
-	m.groupListingErrors = []listingError{{
+	m.groupBrowse.listingErrors = []listingError{{
 		GroupScopeID:  "both",
 		RegionScopeID: "east",
 		ResourceType:  m.aws.typeName,
