@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_create_target.go`
 
-`createTargetScreen` is the group-create target picker. It appears when create
+`mutate.CreateTargetScreen` (internal/app/mutate) is the group-create target picker. It appears when create
 is invoked while browsing a group and forces the user to choose one concrete
 `RegionScope`.
 

@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_confirm.go`
 
-`confirmScreen` is the shared confirmation overlay for write operations:
+`mutate.ConfirmScreen` (internal/app/mutate) is the shared confirmation overlay for write operations:
 delete, create, and update.
 
 ## Ownership

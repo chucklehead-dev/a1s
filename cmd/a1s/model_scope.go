@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 	"slices"
 	"time"
@@ -91,7 +92,7 @@ func (m *model) prewarmTypeInfoCmd() tea.Cmd {
 	if _, ok := m.mutate.Session.SchemaCache[m.schemaKey(m.aws.typeName)]; ok {
 		return nil
 	}
-	return loadCreateSchemaCmd(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey())
+	return mutate.LoadCreateSchemaCmd(m.schemaDescriber(), m.typeStore, m.aws.typeName, m.browseScopeKey())
 }
 
 // reloadResourceList re-pages the current (scope, type) from page 1, used by the

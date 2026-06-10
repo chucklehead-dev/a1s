@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"time"
 
 	"charm.land/bubbles/v2/list"
@@ -101,24 +100,3 @@ type resourceTypesLoadedMsg struct {
 }
 
 // ---- resource creation & update ---------------------------------------------
-
-// The write-path messages live in internal/app/mutate; these aliases keep the
-// package-local names while the cluster migrates.
-type mutationOp = mutate.MutationOp
-
-const (
-	mutationCreate = mutate.MutationCreate
-	mutationUpdate = mutate.MutationUpdate
-)
-
-type createSchemaLoadedMsg = mutate.CreateSchemaLoadedMsg
-
-type editReadyMsg = mutate.EditReadyMsg
-
-type editorClosedMsg = mutate.EditorClosedMsg
-
-type mutationStartedMsg = mutate.MutationStartedMsg
-
-type mutationStartErrMsg = mutate.MutationStartErrMsg
-
-type mutationDoneMsg = mutate.MutationDoneMsg

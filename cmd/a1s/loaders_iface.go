@@ -2,6 +2,7 @@ package main
 
 import (
 	"charm.land/bubbles/v2/list"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 
 	"github.com/aws/aws-sdk-go-v2/service/account"
 
@@ -99,7 +100,7 @@ func (s *awsSession) schemaDescriber() schemaDescriber {
 }
 
 func (s *awsSession) mutator() resourceMutator {
-	return awsclient.CCResourceMutator{CC: s.ccClient(), NewIdempotencyToken: newIdempotencyToken}
+	return awsclient.CCResourceMutator{CC: s.ccClient(), NewIdempotencyToken: mutate.NewIdempotencyToken}
 }
 
 func (s *awsSession) mutationWaiter() mutationWaiter {

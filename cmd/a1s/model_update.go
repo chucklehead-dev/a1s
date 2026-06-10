@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -50,28 +51,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case browse.FilterDebouncedMsg:
 		return m, m.handleResourceFilterDebounced(msg)
 
-	case createSchemaLoadedMsg:
+	case mutate.CreateSchemaLoadedMsg:
 		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
 
-	case editReadyMsg:
+	case mutate.EditReadyMsg:
 		return m, m.mutate.HandleEditReady(&m, msg)
 
-	case editorClosedMsg:
+	case mutate.EditorClosedMsg:
 		return m, m.mutate.HandleEditorClosed(&m, msg)
 
-	case mutationStartedMsg:
+	case mutate.MutationStartedMsg:
 		return m, m.mutate.HandleMutationStarted(&m, msg)
 
-	case mutationStartErrMsg:
+	case mutate.MutationStartErrMsg:
 		return m, m.mutate.HandleMutationStartErr(&m, msg)
 
-	case mutationDoneMsg:
+	case mutate.MutationDoneMsg:
 		return m, m.mutate.HandleMutationDone(&m, msg)
 
-	case deleteBatchStartedMsg:
+	case mutate.DeleteBatchStartedMsg:
 		return m, m.mutate.HandleDeleteBatchStarted(&m, msg)
 
-	case deleteBatchDoneMsg:
+	case mutate.DeleteBatchDoneMsg:
 		return m, m.mutate.HandleDeleteBatchDone(&m, msg)
 
 	case resumeSessionMsg:

@@ -46,12 +46,12 @@ func (f *fakeMutationWaiter) Wait(ctx context.Context, token string, maxWait tim
 
 func TestCreateResourceCmd_Success(t *testing.T) {
 	mut := &fakeResourceMutator{createToken: "tok-1", createID: "id-1"}
-	msg := createResourceCmd(mut, 7, "AWS::S3::Bucket", "111/us-east-1", `{"BucketName":"b"}`, "/tmp/a1s-create-x.yaml")()
-	started, ok := msg.(mutationStartedMsg)
+	msg := mutate.CreateResourceCmd(mut, 7, "AWS::S3::Bucket", "111/us-east-1", `{"BucketName":"b"}`, "/tmp/a1s-create-x.yaml")()
+	started, ok := msg.(mutate.MutationStartedMsg)
 	if !ok {
-		t.Fatalf("want mutationStartedMsg, got %T", msg)
+		t.Fatalf("want mutate.MutationStartedMsg, got %T", msg)
 	}
-	if started.Op != mutationCreate || started.Gen != 7 || started.Token != "tok-1" || started.Identifier != "id-1" {
+	if started.Op != mutate.MutationCreate || started.Gen != 7 || started.Token != "tok-1" || started.Identifier != "id-1" {
 		t.Errorf("unexpected started msg: %+v", started)
 	}
 	if started.SourcePath != "/tmp/a1s-create-x.yaml" {
@@ -64,12 +64,12 @@ func TestCreateResourceCmd_Success(t *testing.T) {
 
 func TestCreateResourceCmd_Error(t *testing.T) {
 	mut := &fakeResourceMutator{createErr: errors.New("AccessDenied")}
-	msg := createResourceCmd(mut, 1, "T", "s", "{}", "/tmp/a1s-create-y.yaml")()
-	e, ok := msg.(mutationStartErrMsg)
+	msg := mutate.CreateResourceCmd(mut, 1, "T", "s", "{}", "/tmp/a1s-create-y.yaml")()
+	e, ok := msg.(mutate.MutationStartErrMsg)
 	if !ok {
-		t.Fatalf("want mutationStartErrMsg, got %T", msg)
+		t.Fatalf("want mutate.MutationStartErrMsg, got %T", msg)
 	}
-	if e.Op != mutationCreate || e.SourcePath != "/tmp/a1s-create-y.yaml" {
+	if e.Op != mutate.MutationCreate || e.SourcePath != "/tmp/a1s-create-y.yaml" {
 		t.Errorf("unexpected start-err msg: %+v", e)
 	}
 }
@@ -77,12 +77,12 @@ func TestCreateResourceCmd_Error(t *testing.T) {
 func TestUpdateResourceCmd_Success(t *testing.T) {
 	mut := &fakeResourceMutator{updateToken: "tok-u"}
 	patch := `[{"op":"replace","path":"/A","value":"y"}]`
-	msg := updateResourceCmd(mut, 5, "AWS::S3::Bucket", "111/us-east-1", "my-id", patch, "/tmp/a1s-edit-x.yaml")()
-	started, ok := msg.(mutationStartedMsg)
+	msg := mutate.UpdateResourceCmd(mut, 5, "AWS::S3::Bucket", "111/us-east-1", "my-id", patch, "/tmp/a1s-edit-x.yaml")()
+	started, ok := msg.(mutate.MutationStartedMsg)
 	if !ok {
-		t.Fatalf("want mutationStartedMsg, got %T", msg)
+		t.Fatalf("want mutate.MutationStartedMsg, got %T", msg)
 	}
-	if started.Op != mutationUpdate || started.Gen != 5 || started.Identifier != "my-id" || started.Token != "tok-u" {
+	if started.Op != mutate.MutationUpdate || started.Gen != 5 || started.Identifier != "my-id" || started.Token != "tok-u" {
 		t.Errorf("unexpected started msg: %+v", started)
 	}
 	if started.SourcePath != "/tmp/a1s-edit-x.yaml" {
@@ -95,24 +95,24 @@ func TestUpdateResourceCmd_Success(t *testing.T) {
 
 func TestUpdateResourceCmd_Error(t *testing.T) {
 	mut := &fakeResourceMutator{updateErr: errors.New("ValidationException")}
-	msg := updateResourceCmd(mut, 1, "T", "s", "id", "[]", "/tmp/a1s-edit-y.yaml")()
-	e, ok := msg.(mutationStartErrMsg)
+	msg := mutate.UpdateResourceCmd(mut, 1, "T", "s", "id", "[]", "/tmp/a1s-edit-y.yaml")()
+	e, ok := msg.(mutate.MutationStartErrMsg)
 	if !ok {
-		t.Fatalf("want mutationStartErrMsg, got %T", msg)
+		t.Fatalf("want mutate.MutationStartErrMsg, got %T", msg)
 	}
-	if e.Op != mutationUpdate || e.SourcePath != "/tmp/a1s-edit-y.yaml" {
+	if e.Op != mutate.MutationUpdate || e.SourcePath != "/tmp/a1s-edit-y.yaml" {
 		t.Errorf("unexpected start-err msg: %+v", e)
 	}
 }
 
 func TestAwaitMutationCmd_Success(t *testing.T) {
 	w := &fakeMutationWaiter{}
-	msg := awaitMutationCmd(w, mutationUpdate, 4, "T", "s", "id", "tok", "")()
-	done, ok := msg.(mutationDoneMsg)
+	msg := mutate.AwaitMutationCmd(w, mutate.MutationUpdate, 4, "T", "s", "id", "tok", "")()
+	done, ok := msg.(mutate.MutationDoneMsg)
 	if !ok {
-		t.Fatalf("want mutationDoneMsg, got %T", msg)
+		t.Fatalf("want mutate.MutationDoneMsg, got %T", msg)
 	}
-	if done.Err != nil || done.Gen != 4 || done.Identifier != "id" || done.Op != mutationUpdate {
+	if done.Err != nil || done.Gen != 4 || done.Identifier != "id" || done.Op != mutate.MutationUpdate {
 		t.Errorf("unexpected done msg: %+v", done)
 	}
 	if w.gotToken != "tok" {
@@ -125,10 +125,10 @@ func TestAwaitMutationCmd_Success(t *testing.T) {
 
 func TestAwaitMutationCmd_Failure(t *testing.T) {
 	w := &fakeMutationWaiter{err: errors.New("FAILED")}
-	msg := awaitMutationCmd(w, mutationCreate, 1, "T", "s", "id", "tok", "/tmp/a1s-create-z.yaml")()
-	done := msg.(mutationDoneMsg)
+	msg := mutate.AwaitMutationCmd(w, mutate.MutationCreate, 1, "T", "s", "id", "tok", "/tmp/a1s-create-z.yaml")()
+	done := msg.(mutate.MutationDoneMsg)
 	if done.Err == nil {
-		t.Error("waiter failure not propagated to mutationDoneMsg")
+		t.Error("waiter failure not propagated to mutate.MutationDoneMsg")
 	}
 	if done.SourcePath != "/tmp/a1s-create-z.yaml" {
 		t.Errorf("sourcePath not carried to done msg: %q", done.SourcePath)
@@ -137,10 +137,10 @@ func TestAwaitMutationCmd_Failure(t *testing.T) {
 
 func TestLoadCreateSchemaCmd(t *testing.T) {
 	d := &fakeSchemaDescriber{schema: `{"properties":{"A":{}}}`, provisioning: "FULLY_MUTABLE"}
-	msg := loadCreateSchemaCmd(d, nil, "AWS::S3::Bucket", "111/us-east-1")()
-	loaded, ok := msg.(createSchemaLoadedMsg)
+	msg := mutate.LoadCreateSchemaCmd(d, nil, "AWS::S3::Bucket", "111/us-east-1")()
+	loaded, ok := msg.(mutate.CreateSchemaLoadedMsg)
 	if !ok {
-		t.Fatalf("want createSchemaLoadedMsg, got %T", msg)
+		t.Fatalf("want mutate.CreateSchemaLoadedMsg, got %T", msg)
 	}
 	if loaded.Schema != `{"properties":{"A":{}}}` || loaded.TypeName != "AWS::S3::Bucket" || loaded.ScopeKey != "111/us-east-1" {
 		t.Errorf("unexpected msg: %+v", loaded)
@@ -152,8 +152,8 @@ func TestLoadCreateSchemaCmd(t *testing.T) {
 
 func TestLoadCreateSchemaCmd_ErrorIsEmptySchema(t *testing.T) {
 	d := &fakeSchemaDescriber{err: errors.New("describe failed")}
-	msg := loadCreateSchemaCmd(d, nil, "T", "s")()
-	loaded := msg.(createSchemaLoadedMsg)
+	msg := mutate.LoadCreateSchemaCmd(d, nil, "T", "s")()
+	loaded := msg.(mutate.CreateSchemaLoadedMsg)
 	if loaded.Schema != "" || loaded.Provisioning != "" {
 		t.Errorf("an unavailable description should yield empty fields, got %+v", loaded)
 	}
@@ -173,16 +173,16 @@ func (g stubGetter) GetDetail(ctx context.Context, typeName, id string) (string,
 func TestLoadEditCmd_Success(t *testing.T) {
 	d := &fakeSchemaDescriber{schema: `{"properties":{"A":{}}}`, provisioning: "IMMUTABLE"}
 	g := stubGetter{json: `{"A":"x"}`}
-	msg := loadEditCmd(g, d, nil, "AWS::S3::Bucket", "my-id", "111/us-east-1")()
-	rdy, ok := msg.(editReadyMsg)
+	msg := mutate.LoadEditCmd(g, d, nil, "AWS::S3::Bucket", "my-id", "111/us-east-1")()
+	rdy, ok := msg.(mutate.EditReadyMsg)
 	if !ok {
-		t.Fatalf("want editReadyMsg, got %T", msg)
+		t.Fatalf("want mutate.EditReadyMsg, got %T", msg)
 	}
 	if rdy.Err != nil {
 		t.Fatalf("unexpected err: %v", rdy.Err)
 	}
 	if rdy.Current != `{"A":"x"}` || rdy.Schema != `{"properties":{"A":{}}}` || rdy.Provisioning != "IMMUTABLE" {
-		t.Errorf("unexpected editReadyMsg: %+v", rdy)
+		t.Errorf("unexpected mutate.EditReadyMsg: %+v", rdy)
 	}
 	if rdy.Identifier != "my-id" || rdy.TypeName != "AWS::S3::Bucket" || rdy.ScopeKey != "111/us-east-1" {
 		t.Errorf("attribution wrong: %+v", rdy)
@@ -192,8 +192,8 @@ func TestLoadEditCmd_Success(t *testing.T) {
 func TestLoadEditCmd_CurrentStateErrorAbandons(t *testing.T) {
 	d := &fakeSchemaDescriber{schema: `{"properties":{"A":{}}}`}
 	g := stubGetter{err: errors.New("AccessDenied")}
-	msg := loadEditCmd(g, d, nil, "T", "my-id", "s")().(editReadyMsg)
+	msg := mutate.LoadEditCmd(g, d, nil, "T", "my-id", "s")().(mutate.EditReadyMsg)
 	if msg.Err == nil {
-		t.Error("a current-state fetch failure must surface as editReadyMsg.err")
+		t.Error("a current-state fetch failure must surface as mutate.EditReadyMsg.err")
 	}
 }

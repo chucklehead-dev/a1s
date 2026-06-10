@@ -91,7 +91,7 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmDelete {
 		t.Fatalf("overlay = %v kind = %v, want delete confirmation", m.overlay, m.mutate.Confirm.Kind)
 	}
-	if got := m.mutate.DeleteBatch.Status; got != deleteBatchConfirming {
+	if got := m.mutate.DeleteBatch.Status; got != mutate.DeleteBatchConfirming {
 		t.Fatalf("delete batch status = %v, want confirming", got)
 	}
 	if got := m.mutate.DeleteBatch.ChunkSize; got != 2 {
@@ -128,7 +128,7 @@ func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("confirm should launch delete commands")
 	}
-	if got := m.mutate.DeleteBatch.Status; got != deleteBatchRunning {
+	if got := m.mutate.DeleteBatch.Status; got != mutate.DeleteBatchRunning {
 		t.Fatalf("delete batch status = %v, want running", got)
 	}
 	if got := len(m.mutate.DeleteBatch.InFlight); got != 2 {
@@ -291,7 +291,7 @@ func TestCreateFromGroupOpensTargetSelection(t *testing.T) {
 func TestCreateSchemaLoadedStartsEditor(t *testing.T) {
 	m := browsingWithRows(t)
 	m.mutate.CreateSess = mutate.CreateSession{Active: true, Pending: true, TypeName: m.aws.typeName, ScopeKey: m.browseScopeKey()}
-	next, cmd := m.Update(createSchemaLoadedMsg{ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema})
+	next, cmd := m.Update(mutate.CreateSchemaLoadedMsg{ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema})
 	m = next.(model)
 	if m.mutate.CreateSess.Path == "" {
 		t.Fatal("editor temp file not written after schema load")
@@ -317,7 +317,7 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 		TargetScope: west,
 		ScopeKey:    west.CacheKey(),
 	}
-	if cmd := m.mutate.HandleCreateSchemaLoaded(&m, createSchemaLoadedMsg{
+	if cmd := m.mutate.HandleCreateSchemaLoaded(&m, mutate.CreateSchemaLoadedMsg{
 		ScopeKey: east.CacheKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema,
 	}); cmd != nil {
 		t.Fatal("stale schema load from another origin should not launch the editor")
@@ -326,7 +326,7 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 		t.Fatal("stale schema load wrote an editor file")
 	}
 
-	cmd := m.mutate.HandleCreateSchemaLoaded(&m, createSchemaLoadedMsg{
+	cmd := m.mutate.HandleCreateSchemaLoaded(&m, mutate.CreateSchemaLoadedMsg{
 		ScopeKey: west.CacheKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema,
 	})
 	if cmd == nil {
@@ -364,9 +364,9 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 		t.Fatalf("submitCreate command = %T len=%d, want two-command batch", msg, len(batch))
 	}
 	createMsg := batch[1]()
-	started, ok := createMsg.(mutationStartedMsg)
+	started, ok := createMsg.(mutate.MutationStartedMsg)
 	if !ok {
-		t.Fatalf("create command returned %T, want mutationStartedMsg", createMsg)
+		t.Fatalf("create command returned %T, want mutate.MutationStartedMsg", createMsg)
 	}
 	if got := started.ScopeKey; got != west.CacheKey() {
 		t.Fatalf("mutation scopeKey = %q, want %q", got, west.CacheKey())
@@ -399,7 +399,7 @@ func TestEditorClosedValidOpensConfirm(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: my-bucket\n")
 	defer os.Remove(path)
-	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, mutate.EditorClosedMsg{Path: path})
 	if m.overlay != overlayConfirm || m.mutate.Confirm.Kind != mutate.ConfirmCreate {
 		t.Fatalf("overlay = %v kind = %v, want confirm/create", m.overlay, m.mutate.Confirm.Kind)
 	}
@@ -415,7 +415,7 @@ func TestEditorClosedInvalidReopens(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "Tags: []\n") // missing required BucketName
 	defer os.Remove(path)
-	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, mutate.EditorClosedMsg{Path: path})
 	if cmd == nil {
 		t.Error("invalid close should reopen the editor")
 	}
@@ -454,7 +454,7 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 		t.Fatal("no temp file written")
 	}
 	// Close without editing the skeleton.
-	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, mutate.EditorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("an unedited skeleton must cancel on the FIRST close, not reopen")
 	}
@@ -472,7 +472,7 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 func TestEditorClosedEmptyCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "\n   \n")
-	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, mutate.EditorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("empty document should cancel, not reopen")
 	}
@@ -492,7 +492,7 @@ func TestEditorClosedNoChangeCancels(t *testing.T) {
 	body := "BucketName: x\n"
 	path := newCreateSess(&m, body)
 	m.mutate.CreateSess.LastHash = editbuf.BodyHash(body) // simulate a prior errored reopen, unchanged
-	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: path})
+	cmd := m.mutate.HandleEditorClosed(&m, mutate.EditorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("unchanged document after an error should cancel, not loop")
 	}
@@ -508,7 +508,7 @@ func TestEditorClosedStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: x\n")
 	defer os.Remove(path)
-	cmd := m.mutate.HandleEditorClosed(&m, editorClosedMsg{Path: "/some/other/path"})
+	cmd := m.mutate.HandleEditorClosed(&m, mutate.EditorClosedMsg{Path: "/some/other/path"})
 	if cmd != nil {
 		t.Error("a stale editor close (wrong path) should be a no-op")
 	}
@@ -579,8 +579,8 @@ func TestCreateConfirmCancelRemovesTempFile(t *testing.T) {
 
 func TestMutationStartedArmsWaiter(t *testing.T) {
 	m := browsingWithRows(t)
-	next, cmd := m.Update(mutationStartedMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationStartedMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Identifier: "id", Token: "tok",
 	})
 	m = next.(model)
@@ -595,8 +595,8 @@ func TestMutationStartedArmsWaiter(t *testing.T) {
 func TestMutationStartedNoTokenRefreshes(t *testing.T) {
 	m := browsingWithRows(t)
 	gen := m.gen
-	next, cmd := m.Update(mutationStartedMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationStartedMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Identifier: "id", Token: "",
 	})
 	m = next.(model)
@@ -615,8 +615,8 @@ func TestMutationStartedKeepsSessionForRecovery(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
-	next, cmd := m.Update(mutationStartedMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationStartedMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Identifier: "id", Token: "tok", SourcePath: path,
 	})
 	m = next.(model)
@@ -635,8 +635,8 @@ func TestMutationStartedKeepsSessionForRecovery(t *testing.T) {
 func TestMutationDoneSuccessClearsCreateSession(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: b\n")
-	next, _ := m.Update(mutationDoneMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, _ := m.Update(mutate.MutationDoneMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Identifier: "id", SourcePath: path,
 	})
 	m = next.(model)
@@ -654,8 +654,8 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 	m.mutate.CreateSess.TargetScope = west
 	m.mutate.CreateSess.ScopeKey = west.CacheKey()
 
-	next, cmd := m.Update(mutationDoneMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: east.CacheKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationDoneMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: east.CacheKey(), TypeName: m.aws.typeName,
 		Identifier: "wrong", SourcePath: path,
 	})
 	m = next.(model)
@@ -663,8 +663,8 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 		t.Fatal("stale create completion from another origin should be dropped")
 	}
 
-	next, cmd = m.Update(mutationDoneMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: west.CacheKey(), TypeName: m.aws.typeName,
+	next, cmd = m.Update(mutate.MutationDoneMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: west.CacheKey(), TypeName: m.aws.typeName,
 		Identifier: "created", SourcePath: path,
 	})
 	m = next.(model)
@@ -684,14 +684,14 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 
 // TestMutationDoneAsyncCreateFailureReopens is the smoke-test #9 regression: a
 // duplicate resource is accepted by CreateResource and only fails during the
-// waiter (mutationDoneMsg), so the editor must reopen with the failure annotated
+// waiter (mutate.MutationDoneMsg), so the editor must reopen with the failure annotated
 // rather than just dropping the user's document.
 func TestMutationDoneAsyncCreateFailureReopens(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: dup\n")
 	defer os.Remove(path)
-	next, cmd := m.Update(mutationDoneMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationDoneMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Identifier: "dup", Err: errors.New("waiter state transitioned to Failure"), SourcePath: path,
 	})
 	m = next.(model)
@@ -710,8 +710,8 @@ func TestMutationDoneAsyncCreateFailureReopens(t *testing.T) {
 func TestMutationDoneSuccessRefreshes(t *testing.T) {
 	m := browsingWithRows(t)
 	gen := m.gen
-	next, cmd := m.Update(mutationDoneMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationDoneMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Identifier: "my-id",
 	})
 	m = next.(model)
@@ -725,8 +725,8 @@ func TestMutationDoneSuccessRefreshes(t *testing.T) {
 
 func TestMutationDoneFailureSurfaces(t *testing.T) {
 	m := browsingWithRows(t)
-	next, cmd := m.Update(mutationDoneMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationDoneMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Identifier: "id", Err: errors.New("provisioning failed"),
 	})
 	m = next.(model)
@@ -745,8 +745,8 @@ func TestMutationDoneFailureSurfaces(t *testing.T) {
 func TestMutationDoneStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	m.status = "unchanged"
-	next, cmd := m.Update(mutationDoneMsg{
-		Op: mutationCreate, Gen: m.gen - 1, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationDoneMsg{
+		Op: mutate.MutationCreate, Gen: m.gen - 1, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Identifier: "id",
 	})
 	m = next.(model)
@@ -763,8 +763,8 @@ func TestMutationDoneStaleDropped(t *testing.T) {
 // session (nothing to reopen) surfaces in the shared error modal.
 func TestMutationStartErrWithoutSessionSurfaces(t *testing.T) {
 	m := browsingWithRows(t)
-	next, _ := m.Update(mutationStartErrMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, _ := m.Update(mutate.MutationStartErrMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Err: errors.New("access denied"),
 	})
 	m = next.(model)
@@ -780,8 +780,8 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
-	next, cmd := m.Update(mutationStartErrMsg{
-		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+	next, cmd := m.Update(mutate.MutationStartErrMsg{
+		Op: mutate.MutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
 		Err: errors.New("server rejected"), SourcePath: path,
 	})
 	m = next.(model)

@@ -9,9 +9,11 @@ write-path handling, or stale-result guards.
 The dependency direction is:
 
 ```text
-cmd/a1s -> internal/app/{browse, keys, theme, awserror, editbuf, progress}
+cmd/a1s -> internal/app/{browse, mutate, keys, theme, awserror, editbuf, progress}
 internal/app/browse -> {awsclient, fetch, config, props, typecache,
                         prefetchstate, app/keys, app/theme, tui/tableview, ...}
+internal/app/mutate -> {app/browse, app/editbuf, app/awserror, app/keys,
+                        app/theme, awsclient, fetch, config, props, ...}
 runtime -> {config, fetch, prefetchstate, scopecache, typecache}
 config -> fetch
 fetch -> props
@@ -22,8 +24,10 @@ props/typecache/scopecache/prefetchstate -> no project packages
 `internal/app/*` is the importable app layer carved out of `cmd/a1s`:
 `keys` (the key-binding vocabulary and rebinding contract), `theme` (palette
 and style-set types), `awserror` (error classification), `editbuf` (the pure
-$EDITOR helpers), `progress` (load tracking), and `browse` — the resource
-browsing cluster (see Model Shape). `awsSession` and the context runtime never
+$EDITOR helpers), `progress` (load tracking), `browse` — the resource
+browsing cluster — and `mutate` — the write paths: create/edit-in-$EDITOR,
+save/export, the delete batch, and their confirmation overlays (see Model
+Shape). `awsSession` and the context runtime never
 leave `cmd/a1s`; carved packages reach AWS only through the resolver-backed
 facade methods below.
 
@@ -83,9 +87,25 @@ a deliberate facade instead of `*model`:
   `browse.PageFlow` descriptor into `Component.ApplyPage`, so the list screen
   never learns about group runtimes.
 
+The mutate cluster follows the same pattern with one structural addition:
+`mutate.Host` EMBEDS `browse.Host` (mutate drives the browse component, whose
+methods take a `browse.Host`) plus 13 write-path methods — the per-scope
+resolvers (`Mutator`/`MutationWaiter`/`SchemaDescriberFor`/
+`PriorityDetailGetter`), the overlay/surface seam (`OpenOverlay`/
+`CloseOverlay`/`BodySurface`/`ActiveRef`), group labels, and the `ShowError`
+funnel. `mutate.Session` is the single source for the type-description cache
+and the resolved `Delete`/`BulkWarnings` config snapshots. The package owns
+both ends of the `tea.ExecProcess` editor round-trip (`EditorCmd` →
+`EditorClosedMsg`; staleness matches by session temp-file path — the
+documented exception to stamp-based guards) and the export job's OS
+resources. Cross-cluster seams stay app-side and explicit: the app's
+detail-ready handler feeds `HandleExportDetailReady` and then recomputes the
+spinner (`ExportJobActive() || !fetch.Idle()`) — the export job never owns
+the global spinner.
+
 Do not split the remaining `cmd/a1s` screens into independent Bubble Tea
-models; carve further clusters only with the same Host-facade pattern (mutate
-next, then contexts — see the phase-3 plan in the branch history).
+models; carve the final cluster (contexts) only with the same Host-facade
+pattern.
 
 Reusable `internal/tui` components are embedded inside these screen structs.
 They own local interaction state only; screen methods remain responsible for
