@@ -6,14 +6,21 @@ write-path handling, or stale-result guards.
 
 ## Layering
 
-The intended dependency direction is:
+The dependency direction is:
 
 ```text
 runtime -> {config, fetch, prefetchstate, scopecache, typecache}
-fetch -> {config, props}
-awsclient -> AWS SDK
-config/props/typecache/scopecache/prefetchstate -> no project packages
+config -> fetch
+fetch -> props
+awsclient -> AWS SDK + typecache
+props/typecache/scopecache/prefetchstate -> no project packages
 ```
+
+Two edges are deliberate and easy to guess backwards: `config` imports `fetch`
+because persisted `FetchSettings` resolve into the consumed `fetch.Config`,
+which is defined next to the worker pool that reads it (so the pool needs no
+dependency on `config`); `awsclient` imports `typecache` only for the shared
+`TypeDescription` alias, the cache shape both sides exchange.
 
 `internal` packages have no Bubble Tea model dependencies. AWS SDK-backed
 implementations live in `internal/awsclient`; UI shaping and state stay in
@@ -82,11 +89,11 @@ open overlay.
 The command/resource-type prompt can render as the full-screen resource-type
 picker after scope selection and as the `:` overlay over the browser and
 top-level tables when no modal is active.
-`overlayKind` selects modal browser surfaces.
+`overlayKind` selects modal browser surfaces. The authoritative overlay list is
+`overlayRegistry` in `cmd/a1s/registry.go`; `docs/screens/README.md` mirrors it
+with one ownership doc per surface. Two overlays carry load-bearing semantics
+worth calling out here:
 
-Overlay-only surfaces:
-
-- `overlayColumns`: column picker.
 - `overlayConfirm`: shared yes/no confirmation.
 - `overlayCredentialEncryption`: first-use modal passphrase prompt before
   sensitive SSO credentials can be written.
@@ -121,14 +128,16 @@ refresh, save/export, YAML, SSO actions, and rename belong in the header.
 user-facing quit command is `q!` from the command prompt.
 
 `shell_status.go` owns breadcrumbs, right-aligned activity text, toast/footer
-help, and text-fitting helpers. `footerView`, `helpBindings`, and `helpLayout`
-must be side-effect-free reads of `model`. `propagateSize()` renders the footer
-to measure it.
+help, and text-fitting helpers. `shellFooter`, `helpBindings`, and `helpLayout`
+must be side-effect-free reads of `model`: they run inside every rendered
+frame.
 
-Layout heights are measured, not hard-coded. `bodyHeight()` reserves the footer
-with `lipgloss.Height(m.footerView())`. The only hard-coded exception is
-`headerHeight = 1`, because the header truncates to one line. New chrome should
-measure with `lipgloss.Height` and `lipgloss.Width`.
+Frame heights are fixed contracts shared with `internal/tui/shell`:
+`bodyHeight()` subtracts `tuishell.HeaderHeight`, `tuishell.FooterHeight`, the
+body border, and the command prompt's lines when it is visible. Heights are not
+measured per frame; if chrome gains or loses a line, change the shell constants
+and `bodyHeight()` together. Widths that must fit content are still measured
+with `lipgloss.Width`.
 
 ## Styles
 

@@ -20,18 +20,22 @@ Full-screen states:
 - [`screenResourceDetail`](resource-detail.md)
 - [`screenContextTable`](context-table.md)
 
-Overlay surfaces:
+Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
+`overlayKind` declaration order — keep both in sync when adding a surface):
 
 - [`overlayTypePalette`](resource-type.md)
+- [`overlayResourceFilter`](resource-list.md)
 - [`overlayColumns`](columns.md)
 - [`overlayGroupedErrors`](grouped-errors.md)
 - [`overlayDeleteError`](delete-error.md)
 - [`overlayCreateTarget`](create-target.md)
+- [`overlayContextTable`](context-table.md)
 - [`overlaySaveExport`](save-export.md)
 - [`overlayPrefetchWarning`](prefetch-warning.md)
 - [`overlayConfirm`](confirm.md)
 - [`overlayError`](error-modal.md)
 - [`overlayCredentialPrompt`](credential-prompt.md)
+- [`overlayCredentialEncryption`](credential-encryption.md)
 
 ## Maintenance Rules
 
