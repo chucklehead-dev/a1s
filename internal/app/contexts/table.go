@@ -151,82 +151,102 @@ func (c *Component) update(h Host, msg tea.Msg) tea.Cmd {
 // updateTableMode is the base table's own interaction: marks, delete, the
 // per-kind creation hotkeys, and cursor movement. Modal modes interpose via
 // modeRegistry before any of this runs.
-//
-//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (c *Component) updateTableMode(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Table
 	_ = s
 	if km, ok := msg.(tea.KeyPressMsg); ok {
-		if s.Kind == TableCredentials {
-			if browse.MarkRangeKey(km) {
-				c.markCredentialRangeToCursor(h)
-				return nil
-			}
-			if browse.ClearMarksKey(km) {
-				s.clearCredentialMarks()
-				return nil
-			}
-			if browse.ToggleMarkKey(km) {
-				c.toggleCurrentCredentialMark(h)
-				return nil
-			}
-		}
-		if s.Kind == TableResources {
-			if browse.MarkRangeKey(km) {
-				s.markRangeToCursor()
-				return nil
-			}
-			if browse.ClearMarksKey(km) {
-				s.clearMarks()
-				return nil
-			}
-			if browse.ToggleMarkKey(km) {
-				s.toggleCurrentMark()
-				return nil
-			}
-		}
-		if key.Matches(km, c.Session.Keys.Delete) && s.Kind != TableAliases {
-			return c.openDeletePrompt(h)
-		}
-		switch km.String() {
-		case "esc":
-			return h.GoBack()
-		case "enter":
-			return c.activateSelectedTarget(h)
-		case "a":
-			if s.Kind == TableCredentials {
-				return c.openAssumeRolePrompt(h)
-			}
-		case "s":
-			if s.Kind == TableCredentials {
-				return c.openSDKPrompt(h)
-			}
-		case "r":
-			if s.Kind == TableCredentials {
-				return c.openSSOPrompt(h)
-			}
-			if s.Kind == TableResources {
-				return c.openRegionScopePrompt(h)
-			}
-		case "o":
-			switch s.Kind {
-			case TableCredentials:
-				return c.openA1SSSOAccountRolesForSelection(h)
-			}
+		if c.handleTableMarkKey(h, km) {
 			return nil
-		case "R":
-			if s.Kind != TableAliases {
-				return c.openRenamePrompt(h)
-			}
-		case "g":
-			if s.Kind == TableResources {
-				return c.openGroupPrompt(h)
-			}
+		}
+		if cmd, handled := c.handleTableHotkey(h, km); handled {
+			return cmd
 		}
 	}
 	var cmd tea.Cmd
 	s.Tbl, cmd = s.Tbl.Update(msg)
 	return cmd
+}
+
+// handleTableMarkKey applies the kind-specific mark/range/clear keys,
+// reporting whether the key was consumed. Only the credentials and resources
+// tables have markable rows.
+func (c *Component) handleTableMarkKey(h Host, km tea.KeyPressMsg) bool {
+	s := &c.Table
+	switch s.Kind {
+	case TableCredentials:
+		switch {
+		case browse.MarkRangeKey(km):
+			c.markCredentialRangeToCursor(h)
+		case browse.ClearMarksKey(km):
+			s.clearCredentialMarks()
+		case browse.ToggleMarkKey(km):
+			c.toggleCurrentCredentialMark(h)
+		default:
+			return false
+		}
+		return true
+	case TableResources:
+		switch {
+		case browse.MarkRangeKey(km):
+			s.markRangeToCursor()
+		case browse.ClearMarksKey(km):
+			s.clearMarks()
+		case browse.ToggleMarkKey(km):
+			s.toggleCurrentMark()
+		default:
+			return false
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// handleTableHotkey dispatches the delete key and the per-kind creation,
+// rename, and activation hotkeys. handled=false lets the key fall through to
+// the table's cursor handling.
+func (c *Component) handleTableHotkey(h Host, km tea.KeyPressMsg) (tea.Cmd, bool) {
+	s := &c.Table
+	if key.Matches(km, c.Session.Keys.Delete) && s.Kind != TableAliases {
+		return c.openDeletePrompt(h), true
+	}
+	switch km.String() {
+	case "esc":
+		return h.GoBack(), true
+	case "enter":
+		return c.activateSelectedTarget(h), true
+	case "a":
+		if s.Kind == TableCredentials {
+			return c.openAssumeRolePrompt(h), true
+		}
+	case "s":
+		if s.Kind == TableCredentials {
+			return c.openSDKPrompt(h), true
+		}
+	case "r":
+		if s.Kind == TableCredentials {
+			return c.openSSOPrompt(h), true
+		}
+		if s.Kind == TableResources {
+			return c.openRegionScopePrompt(h), true
+		}
+	case "o":
+		if s.Kind == TableCredentials {
+			return c.openA1SSSOAccountRolesForSelection(h), true
+		}
+		// "o" is deliberately swallowed on the other kinds rather than
+		// falling through to cursor handling.
+		return nil, true
+	case "R":
+		if s.Kind != TableAliases {
+			return c.openRenamePrompt(h), true
+		}
+	case "g":
+		if s.Kind == TableResources {
+			return c.openGroupPrompt(h), true
+		}
+	}
+	return nil, false
 }
 
 func (s *TableScreen) rebuildRows() {
