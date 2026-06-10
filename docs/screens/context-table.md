@@ -5,6 +5,7 @@ Code:
 - `cmd/a1s/screen_context_table.go`
 - `cmd/a1s/context_table_chrome.go`
 - `cmd/a1s/context_forms.go`
+- `cmd/a1s/context_sdk_prompt.go`
 - `cmd/a1s/context_workflows.go`
 - `cmd/a1s/context_sso_registration.go`
 - `cmd/a1s/context_sso_roles.go`
@@ -87,9 +88,11 @@ surface after the initial component extraction.
   subflows.
 - `context_table_chrome.go`: title/empty text, help placement, footer bindings,
   and table column sizing for the top-level context tables and picker subflows.
-- `context_forms.go`: form field constants, prompt form construction, prompt
-  open/update/view helpers, and text-entry focus checks.
-- `context_workflows.go`: general credential/scope submissions, alias rename
+- `context_forms.go`: form field constants, shared prompt form construction,
+  shared form prompt update/view helpers, and text-entry focus checks.
+- `context_sdk_prompt.go`: SDK credential prompt spec, open/update routing, and
+  submission side effects.
+- `context_workflows.go`: non-SDK credential/scope submissions, alias rename
   submission, and runtime refresh after config mutation.
 - `context_sso_registration.go`: SSO registration credential creation,
   registration modal update/view logic, device authorization, credential
