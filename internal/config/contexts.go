@@ -37,7 +37,6 @@ type ScopeIndex struct {
 	ResourceTypeAliases map[string]string
 }
 
-//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (c Config) ScopeIndex(builtinCommandAliases []string) (ScopeIndex, []string) {
 	idx := ScopeIndex{
 		Credentials:         map[CredentialID]Credential{},
@@ -48,149 +47,183 @@ func (c Config) ScopeIndex(builtinCommandAliases []string) (ScopeIndex, []string
 	}
 	var issues []string
 
-	credentialFirstUse := map[CredentialID]int{}
-	for i, cc := range c.Credentials {
-		where := fmt.Sprintf("credentials[%d]", i)
-		if cc.ID == "" {
-			issues = append(issues, where+": id is required")
-		} else if prev, ok := credentialFirstUse[cc.ID]; ok {
-			issues = append(issues, fmt.Sprintf("%s: duplicate id %q first used by credentials[%d]", where, cc.ID, prev))
-		} else {
-			credentialFirstUse[cc.ID] = i
-			idx.Credentials[cc.ID] = cc
-		}
-	}
+	credentialFirstUse := c.indexCredentials(&issues, &idx)
 	for i, cc := range c.Credentials {
 		c.validateCredential(&issues, idx, i, cc)
 	}
 	c.validateCredentialSourceChains(&issues, idx, credentialFirstUse)
-
-	regionFirstUse := map[RegionScopeID]int{}
-	for i, rc := range c.RegionScopes {
-		where := fmt.Sprintf("regionScopes[%d]", i)
-		if rc.ID == "" {
-			issues = append(issues, where+": id is required")
-		} else if prev, ok := regionFirstUse[rc.ID]; ok {
-			issues = append(issues, fmt.Sprintf("%s: duplicate id %q first used by regionScopes[%d]", where, rc.ID, prev))
-		} else {
-			regionFirstUse[rc.ID] = i
-			idx.RegionScopes[rc.ID] = rc
-		}
-		if rc.CredentialID == "" {
-			issues = append(issues, where+": credentialId is required")
-		} else if credential, ok := idx.Credentials[rc.CredentialID]; !ok {
-			issues = append(issues, fmt.Sprintf("%s: credentialId %q does not exist", where, rc.CredentialID))
-		} else if !credentialProviderResolvesAWS(credential.Provider) {
-			issues = append(issues, fmt.Sprintf("%s: credentialId %q uses provider %q, which cannot resolve AWS credentials", where, rc.CredentialID, credential.Provider))
-		}
-		if strings.TrimSpace(rc.Region) == "" {
-			issues = append(issues, where+": region is required")
-		}
-	}
-
-	groupFirstUse := map[GroupScopeID]int{}
-	for i, gc := range c.GroupScopes {
-		where := fmt.Sprintf("groupScopes[%d]", i)
-		if gc.ID == "" {
-			issues = append(issues, where+": id is required")
-		} else if prev, ok := groupFirstUse[gc.ID]; ok {
-			issues = append(issues, fmt.Sprintf("%s: duplicate id %q first used by groupScopes[%d]", where, gc.ID, prev))
-		} else {
-			groupFirstUse[gc.ID] = i
-			idx.GroupScopes[gc.ID] = gc
-		}
-		if len(gc.RegionScopeIDs) == 0 {
-			issues = append(issues, where+": regionScopeIds must not be empty")
-		}
-		seenMembers := map[RegionScopeID]int{}
-		for j, memberID := range gc.RegionScopeIDs {
-			if memberID == "" {
-				issues = append(issues, fmt.Sprintf("%s.regionScopeIds[%d]: regionScope id is required", where, j))
-				continue
-			}
-			if prev, ok := seenMembers[memberID]; ok {
-				issues = append(issues, fmt.Sprintf("%s.regionScopeIds[%d]: duplicate member %q first used at regionScopeIds[%d]", where, j, memberID, prev))
-			} else {
-				seenMembers[memberID] = j
-			}
-			if _, ok := idx.RegionScopes[memberID]; !ok {
-				issues = append(issues, fmt.Sprintf("%s.regionScopeIds[%d]: regionScope %q does not exist", where, j, memberID))
-			}
-		}
-	}
-
+	c.indexRegionScopes(&issues, &idx)
+	c.indexGroupScopes(&issues, &idx)
 	c.indexScopeAliases(&issues, &idx)
 	c.indexResourceTypeAliases(&issues, &idx, builtinCommandAliases)
 	c.validateActiveScope(&issues, idx)
 	return idx, issues
 }
 
-//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
+// indexCredentials registers credentials by ID, reporting missing and
+// duplicate IDs, and returns each ID's first-use position for the
+// source-chain validation's stable error attribution.
+func (c Config) indexCredentials(issues *[]string, idx *ScopeIndex) map[CredentialID]int {
+	credentialFirstUse := map[CredentialID]int{}
+	for i, cc := range c.Credentials {
+		where := fmt.Sprintf("credentials[%d]", i)
+		if cc.ID == "" {
+			*issues = append(*issues, where+": id is required")
+		} else if prev, ok := credentialFirstUse[cc.ID]; ok {
+			*issues = append(*issues, fmt.Sprintf("%s: duplicate id %q first used by credentials[%d]", where, cc.ID, prev))
+		} else {
+			credentialFirstUse[cc.ID] = i
+			idx.Credentials[cc.ID] = cc
+		}
+	}
+	return credentialFirstUse
+}
+
+// indexRegionScopes registers region scopes by ID and validates each scope's
+// credential reference and region field. Credentials must already be indexed.
+func (c Config) indexRegionScopes(issues *[]string, idx *ScopeIndex) {
+	regionFirstUse := map[RegionScopeID]int{}
+	for i, rc := range c.RegionScopes {
+		where := fmt.Sprintf("regionScopes[%d]", i)
+		if rc.ID == "" {
+			*issues = append(*issues, where+": id is required")
+		} else if prev, ok := regionFirstUse[rc.ID]; ok {
+			*issues = append(*issues, fmt.Sprintf("%s: duplicate id %q first used by regionScopes[%d]", where, rc.ID, prev))
+		} else {
+			regionFirstUse[rc.ID] = i
+			idx.RegionScopes[rc.ID] = rc
+		}
+		if rc.CredentialID == "" {
+			*issues = append(*issues, where+": credentialId is required")
+		} else if credential, ok := idx.Credentials[rc.CredentialID]; !ok {
+			*issues = append(*issues, fmt.Sprintf("%s: credentialId %q does not exist", where, rc.CredentialID))
+		} else if !credentialProviderResolvesAWS(credential.Provider) {
+			*issues = append(*issues, fmt.Sprintf("%s: credentialId %q uses provider %q, which cannot resolve AWS credentials", where, rc.CredentialID, credential.Provider))
+		}
+		if strings.TrimSpace(rc.Region) == "" {
+			*issues = append(*issues, where+": region is required")
+		}
+	}
+}
+
+// indexGroupScopes registers group scopes by ID and validates each group's
+// member list. Region scopes must already be indexed.
+func (c Config) indexGroupScopes(issues *[]string, idx *ScopeIndex) {
+	groupFirstUse := map[GroupScopeID]int{}
+	for i, gc := range c.GroupScopes {
+		where := fmt.Sprintf("groupScopes[%d]", i)
+		if gc.ID == "" {
+			*issues = append(*issues, where+": id is required")
+		} else if prev, ok := groupFirstUse[gc.ID]; ok {
+			*issues = append(*issues, fmt.Sprintf("%s: duplicate id %q first used by groupScopes[%d]", where, gc.ID, prev))
+		} else {
+			groupFirstUse[gc.ID] = i
+			idx.GroupScopes[gc.ID] = gc
+		}
+		if len(gc.RegionScopeIDs) == 0 {
+			*issues = append(*issues, where+": regionScopeIds must not be empty")
+		}
+		validateGroupMembers(issues, idx, where, gc.RegionScopeIDs)
+	}
+}
+
+// validateGroupMembers checks one group's member list for empty, duplicate,
+// and dangling region-scope references.
+func validateGroupMembers(issues *[]string, idx *ScopeIndex, where string, memberIDs []RegionScopeID) {
+	seenMembers := map[RegionScopeID]int{}
+	for j, memberID := range memberIDs {
+		if memberID == "" {
+			*issues = append(*issues, fmt.Sprintf("%s.regionScopeIds[%d]: regionScope id is required", where, j))
+			continue
+		}
+		if prev, ok := seenMembers[memberID]; ok {
+			*issues = append(*issues, fmt.Sprintf("%s.regionScopeIds[%d]: duplicate member %q first used at regionScopeIds[%d]", where, j, memberID, prev))
+		} else {
+			seenMembers[memberID] = j
+		}
+		if _, ok := idx.RegionScopes[memberID]; !ok {
+			*issues = append(*issues, fmt.Sprintf("%s.regionScopeIds[%d]: regionScope %q does not exist", where, j, memberID))
+		}
+	}
+}
+
 func (c Config) validateCredential(issues *[]string, idx ScopeIndex, i int, cc Credential) {
 	where := fmt.Sprintf("credentials[%d]", i)
 	switch cc.Provider {
 	case CredentialProviderSDKProfile:
 		// SDK provider needs no payload; profile is optional.
 	case CredentialProviderSSORegistration:
-		if cc.SSORegistration == nil {
-			*issues = append(*issues, where+": ssoRegistration provider details are required")
-			return
-		}
-		if strings.TrimSpace(cc.SSORegistration.StartURL) == "" {
-			*issues = append(*issues, where+": ssoRegistration.startUrl is required")
-		}
-		if strings.TrimSpace(cc.SSORegistration.Region) == "" {
-			*issues = append(*issues, where+": ssoRegistration.region is required")
-		}
+		validateSSORegistrationCredential(issues, where, cc.SSORegistration)
 	case CredentialProviderSSORole:
-		if cc.SSORole == nil {
-			*issues = append(*issues, where+": ssoRole provider details are required")
-			return
-		}
-		registrationID := cc.SSORole.RegistrationCredentialID
-		if registrationID == "" {
-			*issues = append(*issues, where+": ssoRole.registrationCredentialId is required")
-		} else if registration, ok := idx.Credentials[registrationID]; !ok {
-			*issues = append(*issues, fmt.Sprintf("%s: ssoRole.registrationCredentialId %q does not exist", where, registrationID))
-		} else if registration.Provider != CredentialProviderSSORegistration {
-			*issues = append(*issues, fmt.Sprintf("%s: ssoRole.registrationCredentialId %q uses provider %q, want %q", where, registrationID, registration.Provider, CredentialProviderSSORegistration))
-		}
-		if strings.TrimSpace(cc.SSORole.AccountID) == "" {
-			*issues = append(*issues, where+": ssoRole.accountId is required")
-		}
-		if strings.TrimSpace(cc.SSORole.RoleName) == "" {
-			*issues = append(*issues, where+": ssoRole.roleName is required")
-		}
+		validateSSORoleCredential(issues, idx, where, cc.SSORole)
 	case CredentialProviderAssumeRole:
-		if cc.AssumeRole == nil {
-			*issues = append(*issues, where+": assumeRole provider details are required")
-			return
-		}
-		if cc.AssumeRole.SourceCredentialID == "" {
-			*issues = append(*issues, where+": assumeRole.sourceCredentialId is required")
-		} else if source, ok := idx.Credentials[cc.AssumeRole.SourceCredentialID]; !ok {
-			*issues = append(*issues, fmt.Sprintf("%s: assumeRole.sourceCredentialId %q does not exist", where, cc.AssumeRole.SourceCredentialID))
-		} else if !credentialProviderResolvesAWS(source.Provider) {
-			*issues = append(*issues, fmt.Sprintf("%s: assumeRole.sourceCredentialId %q uses provider %q, which cannot resolve AWS credentials", where, cc.AssumeRole.SourceCredentialID, source.Provider))
-		}
-		if strings.TrimSpace(cc.AssumeRole.RoleARN) == "" {
-			*issues = append(*issues, where+": assumeRole.roleArn is required")
-		}
-		if cc.AssumeRole.DurationSeconds < 0 {
-			*issues = append(*issues, where+": assumeRole.durationSeconds cannot be negative")
-		}
-		for j, tag := range cc.AssumeRole.Tags {
-			if strings.TrimSpace(tag.Key) == "" {
-				*issues = append(*issues, fmt.Sprintf("%s: assumeRole.tags[%d].key is required", where, j))
-			}
-		}
-		for j, key := range cc.AssumeRole.TransitiveTagKeys {
-			if strings.TrimSpace(key) == "" {
-				*issues = append(*issues, fmt.Sprintf("%s: assumeRole.transitiveTagKeys[%d] is required", where, j))
-			}
-		}
+		validateAssumeRoleCredential(issues, idx, where, cc.AssumeRole)
 	default:
 		*issues = append(*issues, fmt.Sprintf("%s: provider %q is not supported", where, cc.Provider))
+	}
+}
+
+func validateSSORegistrationCredential(issues *[]string, where string, p *SSORegistrationCredentialProvider) {
+	if p == nil {
+		*issues = append(*issues, where+": ssoRegistration provider details are required")
+		return
+	}
+	if strings.TrimSpace(p.StartURL) == "" {
+		*issues = append(*issues, where+": ssoRegistration.startUrl is required")
+	}
+	if strings.TrimSpace(p.Region) == "" {
+		*issues = append(*issues, where+": ssoRegistration.region is required")
+	}
+}
+
+func validateSSORoleCredential(issues *[]string, idx ScopeIndex, where string, p *SSORoleCredentialProvider) {
+	if p == nil {
+		*issues = append(*issues, where+": ssoRole provider details are required")
+		return
+	}
+	registrationID := p.RegistrationCredentialID
+	if registrationID == "" {
+		*issues = append(*issues, where+": ssoRole.registrationCredentialId is required")
+	} else if registration, ok := idx.Credentials[registrationID]; !ok {
+		*issues = append(*issues, fmt.Sprintf("%s: ssoRole.registrationCredentialId %q does not exist", where, registrationID))
+	} else if registration.Provider != CredentialProviderSSORegistration {
+		*issues = append(*issues, fmt.Sprintf("%s: ssoRole.registrationCredentialId %q uses provider %q, want %q", where, registrationID, registration.Provider, CredentialProviderSSORegistration))
+	}
+	if strings.TrimSpace(p.AccountID) == "" {
+		*issues = append(*issues, where+": ssoRole.accountId is required")
+	}
+	if strings.TrimSpace(p.RoleName) == "" {
+		*issues = append(*issues, where+": ssoRole.roleName is required")
+	}
+}
+
+func validateAssumeRoleCredential(issues *[]string, idx ScopeIndex, where string, p *AssumeRoleCredentialProvider) {
+	if p == nil {
+		*issues = append(*issues, where+": assumeRole provider details are required")
+		return
+	}
+	if p.SourceCredentialID == "" {
+		*issues = append(*issues, where+": assumeRole.sourceCredentialId is required")
+	} else if source, ok := idx.Credentials[p.SourceCredentialID]; !ok {
+		*issues = append(*issues, fmt.Sprintf("%s: assumeRole.sourceCredentialId %q does not exist", where, p.SourceCredentialID))
+	} else if !credentialProviderResolvesAWS(source.Provider) {
+		*issues = append(*issues, fmt.Sprintf("%s: assumeRole.sourceCredentialId %q uses provider %q, which cannot resolve AWS credentials", where, p.SourceCredentialID, source.Provider))
+	}
+	if strings.TrimSpace(p.RoleARN) == "" {
+		*issues = append(*issues, where+": assumeRole.roleArn is required")
+	}
+	if p.DurationSeconds < 0 {
+		*issues = append(*issues, where+": assumeRole.durationSeconds cannot be negative")
+	}
+	for j, tag := range p.Tags {
+		if strings.TrimSpace(tag.Key) == "" {
+			*issues = append(*issues, fmt.Sprintf("%s: assumeRole.tags[%d].key is required", where, j))
+		}
+	}
+	for j, key := range p.TransitiveTagKeys {
+		if strings.TrimSpace(key) == "" {
+			*issues = append(*issues, fmt.Sprintf("%s: assumeRole.transitiveTagKeys[%d] is required", where, j))
+		}
 	}
 }
 
