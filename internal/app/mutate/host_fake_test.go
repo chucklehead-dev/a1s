@@ -14,10 +14,12 @@ import (
 )
 
 type fakeHost struct {
-	snap       browse.Snapshot
-	session    browse.Session
-	browseComp browse.Component
-	surface    BodySurface
+	snap         browse.Snapshot
+	session      browse.Session
+	browseComp   browse.Component
+	surface      BodySurface
+	activeRef    browse.Ref
+	groupMembers []browse.Scope
 
 	mutator    awsclient.ResourceMutator
 	mutatorErr error
@@ -105,8 +107,8 @@ func (f *fakeHost) PriorityDetailGetter(scope browse.Scope) (fetch.DetailGetter,
 func (f *fakeHost) OpenOverlay(o Overlay)        { f.opened = append(f.opened, o) }
 func (f *fakeHost) CloseOverlay()                { f.closed++ }
 func (f *fakeHost) BodySurface() BodySurface     { return f.surface }
-func (f *fakeHost) ActiveRef() browse.Ref        { return browse.Ref{} }
-func (f *fakeHost) GroupMembers() []browse.Scope { return nil }
+func (f *fakeHost) ActiveRef() browse.Ref        { return f.activeRef }
+func (f *fakeHost) GroupMembers() []browse.Scope { return f.groupMembers }
 func (f *fakeHost) GroupOrigin(scope browse.Scope) browse.Origin {
 	return browse.Origin{}
 }
