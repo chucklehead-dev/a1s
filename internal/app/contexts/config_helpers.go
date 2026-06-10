@@ -1,17 +1,17 @@
-package main
+package contexts
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"strconv"
 	"strings"
 
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
-func newGroupScopeID(alias string, cfg config.Config) config.GroupScopeID {
+func NewGroupScopeID(alias string, cfg config.Config) config.GroupScopeID {
 	base := mutate.ExportSlug(alias)
 	if base == "resources" {
 		base = "group"
@@ -32,7 +32,7 @@ func newGroupScopeID(alias string, cfg config.Config) config.GroupScopeID {
 	}
 }
 
-func credentialAliasExists(cfg config.Config, alias string) bool {
+func CredentialAliasExists(cfg config.Config, alias string) bool {
 	alias = strings.TrimSpace(alias)
 	for _, credential := range cfg.Credentials {
 		if alias == strings.TrimSpace(firstNonEmpty(credential.Alias, string(credential.ID))) {
@@ -42,7 +42,7 @@ func credentialAliasExists(cfg config.Config, alias string) bool {
 	return false
 }
 
-func credentialAliasConflict(cfg config.Config, alias string, owner config.CredentialID) string {
+func CredentialAliasConflict(cfg config.Config, alias string, owner config.CredentialID) string {
 	alias = strings.TrimSpace(alias)
 	for _, credential := range cfg.Credentials {
 		if credential.ID == owner {
@@ -55,7 +55,7 @@ func credentialAliasConflict(cfg config.Config, alias string, owner config.Crede
 	return ""
 }
 
-func usedCredentialAliases(cfg config.Config) map[string]struct{} {
+func UsedCredentialAliases(cfg config.Config) map[string]struct{} {
 	used := make(map[string]struct{}, len(cfg.Credentials)*2)
 	for _, credential := range cfg.Credentials {
 		if alias := strings.TrimSpace(credential.Alias); alias != "" {
@@ -68,7 +68,7 @@ func usedCredentialAliases(cfg config.Config) map[string]struct{} {
 	return used
 }
 
-func defaultSSORoleCredentialAlias(item accountRoleItem) string {
+func DefaultSSORoleCredentialAlias(item AccountRoleItem) string {
 	account := firstNonEmpty(item.AccountName, item.AccountID)
 	base := mutate.ExportSlug(account + "-" + item.RoleName)
 	if base == "resources" {
@@ -77,7 +77,7 @@ func defaultSSORoleCredentialAlias(item accountRoleItem) string {
 	return base
 }
 
-func uniqueCredentialAlias(base string, used map[string]struct{}) string {
+func UniqueCredentialAlias(base string, used map[string]struct{}) string {
 	if strings.TrimSpace(base) == "" {
 		base = "credential"
 	}
@@ -94,7 +94,7 @@ func uniqueCredentialAlias(base string, used map[string]struct{}) string {
 	}
 }
 
-func existingSSORoleCredentialAlias(cfg config.Config, registrationID config.CredentialID, accountID, roleName string) (string, bool) {
+func ExistingSSORoleCredentialAlias(cfg config.Config, registrationID config.CredentialID, accountID, roleName string) (string, bool) {
 	for _, credential := range cfg.Credentials {
 		if credential.Provider != config.CredentialProviderSSORole || credential.SSORole == nil {
 			continue
@@ -108,7 +108,7 @@ func existingSSORoleCredentialAlias(cfg config.Config, registrationID config.Cre
 	return "", false
 }
 
-func newCredentialID(alias string, cfg config.Config) config.CredentialID {
+func NewCredentialID(alias string, cfg config.Config) config.CredentialID {
 	base := mutate.ExportSlug(alias)
 	if base == "resources" {
 		base = "credential"
@@ -129,7 +129,7 @@ func newCredentialID(alias string, cfg config.Config) config.CredentialID {
 	}
 }
 
-func targetAliasFromConfig(cfg config.Config, ref config.ScopeRef) string {
+func TargetAliasFromConfig(cfg config.Config, ref config.ScopeRef) string {
 	switch ref.Kind {
 	case config.ScopeKindRegion:
 		for _, rc := range cfg.RegionScopes {
@@ -147,7 +147,7 @@ func targetAliasFromConfig(cfg config.Config, ref config.ScopeRef) string {
 	return ref.ID
 }
 
-func targetAliasConflict(cfg config.Config, alias string, owner config.ScopeRef) string {
+func TargetAliasConflict(cfg config.Config, alias string, owner config.ScopeRef) string {
 	alias = strings.TrimSpace(alias)
 	for _, rc := range cfg.RegionScopes {
 		ref := config.ScopeRef{Kind: config.ScopeKindRegion, ID: string(rc.ID)}
@@ -170,7 +170,7 @@ func targetAliasConflict(cfg config.Config, alias string, owner config.ScopeRef)
 	return ""
 }
 
-func renameTargetAlias(cfg *config.Config, ref config.ScopeRef, alias string) {
+func RenameTargetAlias(cfg *config.Config, ref config.ScopeRef, alias string) {
 	ownerKind := config.AliasOwnerRegionScope
 	switch ref.Kind {
 	case config.ScopeKindRegion:
@@ -202,7 +202,7 @@ func renameTargetAlias(cfg *config.Config, ref config.ScopeRef, alias string) {
 	})
 }
 
-func resolveCredential(cfg config.Config, token string) (config.CredentialID, string, bool) {
+func ResolveCredentialToken(cfg config.Config, token string) (config.CredentialID, string, bool) {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return "", "", false
@@ -216,7 +216,7 @@ func resolveCredential(cfg config.Config, token string) (config.CredentialID, st
 	return "", "", false
 }
 
-func ssoRegistrationFingerprint(id config.CredentialID, reg config.SSORegistrationCredentialProvider) string {
+func SSORegistrationFingerprint(id config.CredentialID, reg config.SSORegistrationCredentialProvider) string {
 	return fingerprintParts(
 		"sso-registration",
 		string(id),
@@ -225,7 +225,7 @@ func ssoRegistrationFingerprint(id config.CredentialID, reg config.SSORegistrati
 	)
 }
 
-func credentialContextFingerprint(cfg config.Config, id config.CredentialID) string {
+func CredentialContextFingerprint(cfg config.Config, id config.CredentialID) string {
 	return credentialContextFingerprintWithSeen(cfg, id, map[config.CredentialID]bool{})
 }
 
@@ -301,7 +301,7 @@ func fingerprintParts(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func parseOptionalInt32(raw string) (int32, bool) {
+func ParseOptionalInt32(raw string) (int32, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return 0, true
@@ -313,8 +313,8 @@ func parseOptionalInt32(raw string) (int32, bool) {
 	return int32(value), true
 }
 
-func parseCredentialTags(raw string) ([]config.CredentialTag, bool) {
-	parts := splitCSV(raw)
+func ParseCredentialTags(raw string) ([]config.CredentialTag, bool) {
+	parts := SplitCSV(raw)
 	if len(parts) == 0 {
 		return nil, true
 	}
@@ -331,7 +331,7 @@ func parseCredentialTags(raw string) ([]config.CredentialTag, bool) {
 	return out, true
 }
 
-func splitCSV(raw string) []string {
+func SplitCSV(raw string) []string {
 	fields := strings.Split(raw, ",")
 	out := make([]string, 0, len(fields))
 	seen := make(map[string]struct{}, len(fields))
@@ -349,7 +349,7 @@ func splitCSV(raw string) []string {
 	return out
 }
 
-func defaultRegionScopeAliases(credentialAlias string, regions []string) []string {
+func DefaultRegionScopeAliases(credentialAlias string, regions []string) []string {
 	base := mutate.ExportSlug(credentialAlias)
 	if base == "resources" {
 		base = "resource"
@@ -361,7 +361,7 @@ func defaultRegionScopeAliases(credentialAlias string, regions []string) []strin
 	return out
 }
 
-func defaultGroupAlias(credentialAlias string, regions []string, idx config.ScopeIndex) string {
+func DefaultGroupAlias(credentialAlias string, regions []string, idx config.ScopeIndex) string {
 	base := mutate.ExportSlug(credentialAlias)
 	if base == "resources" {
 		base = "group"
@@ -378,7 +378,7 @@ func defaultGroupAlias(credentialAlias string, regions []string, idx config.Scop
 	}
 }
 
-func firstTargetAliasConflict(idx config.ScopeIndex, aliases []string) string {
+func FirstTargetAliasConflict(idx config.ScopeIndex, aliases []string) string {
 	seen := make(map[string]struct{}, len(aliases))
 	for _, alias := range aliases {
 		alias = strings.TrimSpace(alias)
@@ -396,7 +396,7 @@ func firstTargetAliasConflict(idx config.ScopeIndex, aliases []string) string {
 	return ""
 }
 
-func containsString(values []string, needle string) bool {
+func ContainsString(values []string, needle string) bool {
 	for _, value := range values {
 		if value == needle {
 			return true
@@ -405,7 +405,7 @@ func containsString(values []string, needle string) bool {
 	return false
 }
 
-func newRegionScopeID(alias string, cfg config.Config) config.RegionScopeID {
+func NewRegionScopeID(alias string, cfg config.Config) config.RegionScopeID {
 	base := mutate.ExportSlug(alias)
 	if base == "resources" {
 		base = "resource"
@@ -426,7 +426,7 @@ func newRegionScopeID(alias string, cfg config.Config) config.RegionScopeID {
 	}
 }
 
-func nonEmpty(values []string) []string {
+func NonEmpty(values []string) []string {
 	out := values[:0]
 	for _, value := range values {
 		value = strings.TrimSpace(value)
