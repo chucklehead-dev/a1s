@@ -184,7 +184,7 @@ func (m *model) returnToSSORegistrationCredential(status string) tea.Cmd {
 // helpBindings advertises only esc (cancel the wait and step back); the device
 // is authorized in the browser, so there is no in-TUI nav/select here, and the
 // browser hotkeys (a/g/s/c, ':', refresh) are gated to no-ops by handleGlobalKeys
-// on this screen. help/quit are unioned in by footerView.
+// on this screen. help is unioned in by helpKeyMap (rendered in shellFooter).
 func (s *deviceAuthScreen) helpBindings(m *model) []key.Binding {
 	return []key.Binding{m.keys.Back}
 }

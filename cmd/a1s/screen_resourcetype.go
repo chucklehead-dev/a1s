@@ -205,7 +205,7 @@ func (s *resourceTypeScreen) createResourceTypeAlias(m *model, alias, typeName s
 
 // helpBindings is the prompt set: completion cycle, completion accept, submit,
 // and cancel. Browser hotkeys are gated to no-ops here, so they're omitted.
-// help/quit are unioned in by footerView.
+// help is unioned in by helpKeyMap (rendered in shellFooter).
 func (s *resourceTypeScreen) helpBindings(m *model) []key.Binding {
 	return []key.Binding{m.keys.Up, m.keys.Down, promptCompleteHelpBinding, m.keys.Select, m.keys.Back}
 }

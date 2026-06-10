@@ -15,7 +15,8 @@ import (
 // helpBindings reports the screen's live bindings in legacy footer display order.
 // Screens that need different header/footer placement can additionally implement
 // helpLayoutController. Both methods must be side-effect-free reads of m because
-// footerView is rendered to measure layout.
+// helpKeyMap/headerActions read them inside every rendered frame (shellFooter,
+// shellHeader).
 type screenController interface {
 	update(m *model, msg tea.Msg) tea.Cmd
 	view(m *model) string

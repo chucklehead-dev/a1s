@@ -246,30 +246,6 @@ func TestScreenResizeIdempotent(t *testing.T) {
 	}
 }
 
-func TestFooterClearsTerminalLineSuffixes(t *testing.T) {
-	m := withSession(newTestModel(t))
-	_ = m.openContextTable(contextTableCredentials)
-	m.propagateSize()
-
-	footer := m.footerView()
-	for _, line := range strings.Split(footer, "\n") {
-		if !strings.HasSuffix(line, "\x1b[K") {
-			t.Fatalf("footer line is missing clear-to-EOL sequence: %q", line)
-		}
-	}
-}
-
-func TestHeaderClearsTerminalLineSuffix(t *testing.T) {
-	m := withSession(newTestModel(t))
-	m.overlay = overlayColumns
-	m.propagateSize()
-
-	header := m.headerView()
-	if !strings.HasSuffix(header, "\x1b[K") {
-		t.Fatalf("header line is missing clear-to-EOL sequence: %q", header)
-	}
-}
-
 func TestBodyClearsTerminalLineSuffixes(t *testing.T) {
 	for _, tc := range []struct {
 		name string

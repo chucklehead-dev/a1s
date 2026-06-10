@@ -367,8 +367,8 @@ func (s *confirmScreen) summaryLines() []string {
 }
 
 // helpBindings advertises the overlay's live verbs (help-only bindings — the
-// actual handling is the literal-key switch in update). help/quit are unioned in
-// by footerView.
+// actual handling is the literal-key switch in update). help is unioned in by
+// helpKeyMap (rendered in shellFooter).
 func (s *confirmScreen) helpBindings(m *model) []key.Binding {
 	confirmVerb := "confirm"
 	if s.kind == confirmCreate || s.kind == confirmUpdate {

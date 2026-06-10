@@ -378,8 +378,8 @@ var (
 
 // helpBindings advertises the column picker's own verbs while it is the active
 // overlay. It returns its own set (never falling back to the global keyMap, whose
-// a/g/s/c hotkeys are not live under this overlay). help/quit are unioned in by
-// footerView.
+// a/g/s/c hotkeys are not live under this overlay). help is unioned in by
+// helpKeyMap (rendered in shellFooter).
 func (s *columnPickerScreen) helpBindings(m *model) []key.Binding {
 	return []key.Binding{
 		m.keys.Up, m.keys.Down,

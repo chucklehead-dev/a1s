@@ -49,7 +49,6 @@ type Styles struct {
 	Accent        lipgloss.Style
 	Dim           lipgloss.Style
 	Err           lipgloss.Style
-	Header        lipgloss.Style
 	Crumb         lipgloss.Style
 	HeaderLabel   lipgloss.Style
 	HeaderValue   lipgloss.Style
@@ -60,7 +59,6 @@ type Styles struct {
 	TitleCount    lipgloss.Style
 	FilterBadge   lipgloss.Style
 	HeaderLogo    lipgloss.Style
-	Sep           lipgloss.Style
 	DiffAdd       lipgloss.Style
 	DiffDel       lipgloss.Style
 	TableBorder   string
@@ -106,7 +104,6 @@ var (
 	accentStyle        lipgloss.Style
 	dimStyle           lipgloss.Style
 	errStyle           lipgloss.Style
-	headerStyle        lipgloss.Style
 	crumbStyle         lipgloss.Style
 	headerLabelStyle   lipgloss.Style
 	headerValueStyle   lipgloss.Style
@@ -117,7 +114,6 @@ var (
 	titleCountStyle    lipgloss.Style
 	filterBadgeStyle   lipgloss.Style
 	headerLogoStyle    lipgloss.Style
-	sepStyle           lipgloss.Style
 	diffAddStyle       lipgloss.Style
 	diffDelStyle       lipgloss.Style
 	tableBorderColor   string
@@ -136,14 +132,9 @@ func rebuildStyles(p palette) {
 
 func stylesFromPalette(p palette) Styles {
 	return Styles{
-		Accent: lipgloss.NewStyle().Foreground(lipgloss.Color(p.accent)).Bold(true),
-		Dim:    lipgloss.NewStyle().Foreground(lipgloss.Color(p.dim)),
-		Err:    lipgloss.NewStyle().Foreground(lipgloss.Color(p.err)),
-		Header: lipgloss.NewStyle().
-			Background(lipgloss.Color(p.accent)).
-			Foreground(lipgloss.Color(p.headerValue)).
-			Bold(true).
-			Padding(0, 1),
+		Accent:        lipgloss.NewStyle().Foreground(lipgloss.Color(p.accent)).Bold(true),
+		Dim:           lipgloss.NewStyle().Foreground(lipgloss.Color(p.dim)),
+		Err:           lipgloss.NewStyle().Foreground(lipgloss.Color(p.err)),
 		Crumb:         lipgloss.NewStyle().Foreground(lipgloss.Color(p.crumb)).Background(lipgloss.Color(p.crumbBg)).Padding(0, 1),
 		HeaderLabel:   lipgloss.NewStyle().Foreground(lipgloss.Color(p.headerLabel)),
 		HeaderValue:   lipgloss.NewStyle().Foreground(lipgloss.Color(p.headerValue)).Bold(true),
@@ -154,7 +145,6 @@ func stylesFromPalette(p palette) Styles {
 		TitleCount:    lipgloss.NewStyle().Foreground(lipgloss.Color(p.titleCount)),
 		FilterBadge:   lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color(p.filterFrame)),
 		HeaderLogo:    lipgloss.NewStyle().Foreground(lipgloss.Color(p.logo)).Bold(true),
-		Sep:           lipgloss.NewStyle().Foreground(lipgloss.Color(p.dim)),
 		DiffAdd:       lipgloss.NewStyle().Foreground(lipgloss.Color(p.diffAdd)),
 		DiffDel:       lipgloss.NewStyle().Foreground(lipgloss.Color(p.diffDel)),
 		TableBorder:   p.tableBorder,
@@ -168,7 +158,6 @@ func packageStyles() Styles {
 		Accent:        accentStyle,
 		Dim:           dimStyle,
 		Err:           errStyle,
-		Header:        headerStyle,
 		Crumb:         crumbStyle,
 		HeaderLabel:   headerLabelStyle,
 		HeaderValue:   headerValueStyle,
@@ -179,7 +168,6 @@ func packageStyles() Styles {
 		TitleCount:    titleCountStyle,
 		FilterBadge:   filterBadgeStyle,
 		HeaderLogo:    headerLogoStyle,
-		Sep:           sepStyle,
 		DiffAdd:       diffAddStyle,
 		DiffDel:       diffDelStyle,
 		TableBorder:   tableBorderColor,
@@ -192,7 +180,6 @@ func installStyles(s Styles) {
 	accentStyle = s.Accent
 	dimStyle = s.Dim
 	errStyle = s.Err
-	headerStyle = s.Header
 	crumbStyle = s.Crumb
 	headerLabelStyle = s.HeaderLabel
 	headerValueStyle = s.HeaderValue
@@ -203,7 +190,6 @@ func installStyles(s Styles) {
 	titleCountStyle = s.TitleCount
 	filterBadgeStyle = s.FilterBadge
 	headerLogoStyle = s.HeaderLogo
-	sepStyle = s.Sep
 	diffAddStyle = s.DiffAdd
 	diffDelStyle = s.DiffDel
 	tableBorderColor = s.TableBorder
