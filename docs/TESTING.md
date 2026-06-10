@@ -115,12 +115,18 @@ Use the npm wrappers rather than invoking Bombadil directly:
 ```bash
 npm run test:bombadil:types
 npm run test:bombadil:readonly
+npm run test:bombadil:sdk-mock
 A1S_BOMBADIL_LIVE=1 A1S_LIVE_CONFIG_DIR=/path/to/a1s/config npm run test:bombadil:live
 ```
 
 The wrappers use a source-built/newer `bombadil` binary from `PATH` (or
 `BOMBADIL_BIN`), build `.tmp/bombadil-bin/a1s`, and pass an absolute executable
 path to Bombadil. Do not use `go run ./cmd/a1s` for Bombadil terminal tests.
+
+`test:bombadil:sdk-mock` also generates a deterministic CloudFormation-schema
+world, starts a local AWS SDK mock for the browsing calls `a1s` uses, and checks
+the mock call log after Bombadil exits. Reproduce data/action choices with
+`A1S_BOMBADIL_SWARM_SEED` and `A1S_BOMBADIL_SWARM_PROFILE`.
 
 ## Golden Workflow
 

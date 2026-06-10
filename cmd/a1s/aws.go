@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -334,11 +336,13 @@ func (s *awsSession) setType(typeName string) {
 func (s *awsSession) ccClient() *cloudcontrol.Client {
 	key := newClientKey(s.creds, s.region)
 	if s.cc == nil || s.ccKey != key {
-		s.cc = cloudcontrol.New(cloudcontrol.Options{
+		opts := cloudcontrol.Options{
 			Region:      s.region,
 			Credentials: s.creds,
 			RetryMode:   aws.RetryModeAdaptive,
-		})
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDCONTROL")
+		s.cc = cloudcontrol.New(opts)
 		s.ccKey = key
 	}
 	return s.cc
@@ -354,11 +358,13 @@ func (s *awsSession) ccClient() *cloudcontrol.Client {
 func (s *awsSession) ccPrioClient() *cloudcontrol.Client {
 	key := newClientKey(s.creds, s.region)
 	if s.ccPrio == nil || s.ccPrioKey != key {
-		s.ccPrio = cloudcontrol.New(cloudcontrol.Options{
+		opts := cloudcontrol.Options{
 			Region:      s.region,
 			Credentials: s.creds,
 			RetryMode:   aws.RetryModeAdaptive,
-		})
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDCONTROL")
+		s.ccPrio = cloudcontrol.New(opts)
 		s.ccPrioKey = key
 	}
 	return s.ccPrio
@@ -369,14 +375,28 @@ func (s *awsSession) ccPrioClient() *cloudcontrol.Client {
 func (s *awsSession) cfnClient() *cloudformation.Client {
 	key := newClientKey(s.creds, s.region)
 	if s.cfn == nil || s.cfnKey != key {
-		s.cfn = cloudformation.New(cloudformation.Options{
+		opts := cloudformation.Options{
 			Region:      s.region,
 			Credentials: s.creds,
 			RetryMode:   aws.RetryModeAdaptive,
-		})
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDFORMATION")
+		s.cfn = cloudformation.New(opts)
 		s.cfnKey = key
 	}
 	return s.cfn
+}
+
+func applyBaseEndpoint(dst **string, service string) {
+	if strings.EqualFold(os.Getenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"), "true") {
+		return
+	}
+	for _, key := range []string{"AWS_ENDPOINT_URL_" + service, "AWS_ENDPOINT_URL"} {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			*dst = aws.String(value)
+			return
+		}
+	}
 }
 
 // detailGetter builds the production (background-lane) detail fetcher backed by

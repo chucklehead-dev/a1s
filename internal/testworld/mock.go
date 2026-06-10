@@ -1,0 +1,446 @@
+package testworld
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type MockServer struct {
+	world     World
+	callsPath string
+	mu        sync.Mutex
+}
+
+func NewMockHandler(world World, callsPath string) http.Handler {
+	return &MockServer{world: world, callsPath: callsPath}
+}
+
+func (s *MockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	operation, params := operationForRequest(r, body)
+	service, signingName, region := serviceForRequest(r, operation)
+	if region == "" {
+		region = firstRegion(s.world)
+	}
+	record := CallRecord{
+		Timestamp:            time.Now().UTC().Format(time.RFC3339Nano),
+		Method:               r.Method,
+		Path:                 r.URL.Path,
+		Service:              service,
+		Operation:            operation,
+		Region:               region,
+		SigningName:          signingName,
+		AuthorizationPresent: r.Header.Get("Authorization") != "",
+		Request:              params,
+	}
+	status, errText := s.dispatch(w, service, operation, region, params)
+	record.Status = status
+	record.Matched = errText == ""
+	record.Error = errText
+	s.recordCall(record)
+}
+
+func operationForRequest(r *http.Request, body []byte) (string, map[string]any) {
+	if target := r.Header.Get("X-Amz-Target"); target != "" {
+		op := target
+		if idx := strings.LastIndex(target, "."); idx >= 0 {
+			op = target[idx+1:]
+		}
+		params := map[string]any{}
+		_ = json.Unmarshal(body, &params)
+		return op, params
+	}
+
+	values, _ := url.ParseQuery(string(body))
+	if len(values) == 0 {
+		values = r.URL.Query()
+	}
+	params := make(map[string]any, len(values))
+	for key, vals := range values {
+		if len(vals) == 1 {
+			params[key] = vals[0]
+		} else {
+			copied := append([]string(nil), vals...)
+			params[key] = copied
+		}
+	}
+	action := valueString(params, "Action")
+	return action, params
+}
+
+func serviceForRequest(r *http.Request, operation string) (string, string, string) {
+	auth := r.Header.Get("Authorization")
+	signingName, region := parseCredentialScope(auth)
+	switch signingName {
+	case "cloudcontrolapi":
+		return "cloudcontrol", signingName, region
+	case "cloudformation", "sts":
+		return signingName, signingName, region
+	}
+	switch operation {
+	case "GetCallerIdentity":
+		return "sts", signingName, region
+	case "ListTypes", "DescribeType":
+		return "cloudformation", signingName, region
+	case "ListResources", "GetResource":
+		return "cloudcontrol", signingName, region
+	default:
+		return signingName, signingName, region
+	}
+}
+
+func parseCredentialScope(auth string) (string, string) {
+	const marker = "Credential="
+	idx := strings.Index(auth, marker)
+	if idx < 0 {
+		return "", ""
+	}
+	rest := auth[idx+len(marker):]
+	end := strings.IndexAny(rest, ", ")
+	if end >= 0 {
+		rest = rest[:end]
+	}
+	parts := strings.Split(rest, "/")
+	if len(parts) < 5 {
+		return "", ""
+	}
+	return parts[3], parts[2]
+}
+
+func (s *MockServer) dispatch(w http.ResponseWriter, service, operation, region string, params map[string]any) (int, string) {
+	if s.world.AWSMock.RequireSignedRequests && len(s.world.AWSMock.AllowedServices) > 0 && service == "" {
+		writeAWSJSONError(w, http.StatusForbidden, "InvalidSignatureException", "missing or unrecognized signing service")
+		return http.StatusForbidden, "missing signing service"
+	}
+	if !allowedService(s.world, service) {
+		writeAWSJSONError(w, http.StatusBadRequest, "UnknownOperationException", "service is not allowed by this scenario")
+		return http.StatusBadRequest, "unexpected service " + service
+	}
+
+	switch service + "." + operation {
+	case "sts.GetCallerIdentity":
+		writeXML(w, stsIdentityXML(s.world))
+		return http.StatusOK, ""
+	case "cloudformation.ListTypes":
+		writeXML(w, cfnListTypesXML(s.world))
+		return http.StatusOK, ""
+	case "cloudformation.DescribeType":
+		return s.describeType(w, valueString(params, "TypeName"))
+	case "cloudcontrol.ListResources":
+		return s.listResources(w, region, valueString(params, "TypeName"), valueString(params, "NextToken"))
+	case "cloudcontrol.GetResource":
+		return s.getResource(w, region, valueString(params, "TypeName"), valueString(params, "Identifier"))
+	default:
+		writeAWSJSONError(w, http.StatusBadRequest, "UnknownOperationException", "operation is not modeled by this harness")
+		return http.StatusBadRequest, "unexpected operation " + service + "." + operation
+	}
+}
+
+func (s *MockServer) describeType(w http.ResponseWriter, typeName string) (int, string) {
+	for _, schema := range s.world.Schemas {
+		if schema.TypeName == typeName {
+			writeXML(w, cfnDescribeTypeXML(schema))
+			return http.StatusOK, ""
+		}
+	}
+	writeAWSErrorXML(w, http.StatusBadRequest, "TypeNotFoundException", "type not found")
+	return http.StatusBadRequest, "type not found " + typeName
+}
+
+func (s *MockServer) listResources(w http.ResponseWriter, region, typeName, nextToken string) (int, string) {
+	scope := scopeID(region)
+	if errFixture, ok := s.mockError("cloudcontrol", "ListResources", scope, region, typeName); ok {
+		writeAWSJSONError(w, errFixture.Status, errFixture.Code, errFixture.Message)
+		return errFixture.Status, errFixture.Message
+	}
+	for _, page := range s.world.ListResources {
+		if page.Region == region && page.TypeName == typeName && page.PageToken == nextToken {
+			writeAWSJSON(w, map[string]any{
+				"TypeName":             typeName,
+				"NextToken":            emptyToNil(page.NextPageToken),
+				"ResourceDescriptions": wireResources(page.Resources),
+			})
+			return http.StatusOK, ""
+		}
+	}
+	writeAWSJSONError(w, http.StatusBadRequest, "TypeNotFoundException", "resource page not found")
+	return http.StatusBadRequest, "resource page not found " + region + " " + typeName
+}
+
+func (s *MockServer) getResource(w http.ResponseWriter, region, typeName, identifier string) (int, string) {
+	scope := scopeID(region)
+	if errFixture, ok := s.mockError("cloudcontrol", "GetResource", scope, region, typeName); ok {
+		writeAWSJSONError(w, errFixture.Status, errFixture.Code, errFixture.Message)
+		return errFixture.Status, errFixture.Message
+	}
+	for _, detail := range s.world.Details {
+		if detail.Region == region && detail.TypeName == typeName && detail.Identifier == identifier {
+			writeAWSJSON(w, map[string]any{
+				"TypeName": typeName,
+				"ResourceDescription": wireResource(Resource{
+					Identifier: detail.Identifier,
+					Properties: detail.Properties,
+				}),
+			})
+			return http.StatusOK, ""
+		}
+	}
+	writeAWSJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "resource detail not found")
+	return http.StatusNotFound, "resource detail not found " + region + " " + typeName + " " + identifier
+}
+
+func (s *MockServer) mockError(service, operation, scope, region, typeName string) (MockError, bool) {
+	for _, errFixture := range s.world.Errors {
+		if errFixture.Service != service || errFixture.Operation != operation {
+			continue
+		}
+		if errFixture.Scope != "" && errFixture.Scope != scope {
+			continue
+		}
+		if errFixture.Region != "" && errFixture.Region != region {
+			continue
+		}
+		if errFixture.TypeName != "" && errFixture.TypeName != typeName {
+			continue
+		}
+		if errFixture.Status == 0 {
+			errFixture.Status = http.StatusBadRequest
+		}
+		return errFixture, true
+	}
+	return MockError{}, false
+}
+
+func (s *MockServer) recordCall(record CallRecord) {
+	if s.callsPath == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := os.OpenFile(s.callsPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_ = json.NewEncoder(f).Encode(record)
+}
+
+func LoadWorld(path string) (World, error) {
+	var world World
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return world, err
+	}
+	if err := json.Unmarshal(raw, &world); err != nil {
+		return world, err
+	}
+	return world, nil
+}
+
+func LoadCalls(path string) ([]CallRecord, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	var calls []CallRecord
+	for {
+		var call CallRecord
+		if err := dec.Decode(&call); err != nil {
+			if err == io.EOF {
+				break
+			}
+			return nil, err
+		}
+		calls = append(calls, call)
+	}
+	return calls, nil
+}
+
+func CheckCalls(world World, calls []CallRecord) CallReport {
+	observed := map[string]int{}
+	var unexpected []string
+	var unmatched []CallRecord
+	allowed := map[string]bool{}
+	for _, service := range world.AWSMock.AllowedServices {
+		allowed[service] = true
+	}
+	for _, call := range calls {
+		key := call.Service + "." + call.Operation
+		observed[key]++
+		if call.Service != "" && len(allowed) > 0 && !allowed[call.Service] {
+			unexpected = append(unexpected, call.Service)
+		}
+		if !call.Matched {
+			unmatched = append(unmatched, call)
+		}
+	}
+	var missing []ExpectedCall
+	for _, expected := range world.AWSMock.ExpectedCalls {
+		got := observed[expected.Service+"."+expected.Operation]
+		if got < expected.Min || (expected.Max > 0 && got > expected.Max) {
+			missing = append(missing, expected)
+		}
+	}
+	sort.Strings(unexpected)
+	return CallReport{
+		Observed:           observed,
+		Missing:            missing,
+		UnexpectedServices: dedupeStrings(unexpected),
+		Unmatched:          unmatched,
+		Calls:              calls,
+	}
+}
+
+func (r CallReport) Passed() bool {
+	return len(r.Missing) == 0 && len(r.UnexpectedServices) == 0 && len(r.Unmatched) == 0
+}
+
+func valueString(params map[string]any, key string) string {
+	if params == nil {
+		return ""
+	}
+	switch v := params[key].(type) {
+	case string:
+		return v
+	case []string:
+		if len(v) > 0 {
+			return v[0]
+		}
+	}
+	return ""
+}
+
+func allowedService(world World, service string) bool {
+	if service == "" || len(world.AWSMock.AllowedServices) == 0 {
+		return true
+	}
+	for _, allowed := range world.AWSMock.AllowedServices {
+		if service == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func firstRegion(world World) string {
+	if len(world.Regions) > 0 {
+		return world.Regions[0]
+	}
+	return "us-east-1"
+}
+
+func firstAccount(world World) Account {
+	if len(world.Accounts) > 0 {
+		return world.Accounts[0]
+	}
+	return Account{ID: "111111111111", Name: "Mock"}
+}
+
+func writeAWSJSON(w http.ResponseWriter, value any) {
+	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeAWSJSONError(w http.ResponseWriter, status int, code, message string) {
+	if status == 0 {
+		status = http.StatusBadRequest
+	}
+	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+	w.Header().Set("X-Amzn-ErrorType", code)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"__type":  code,
+		"message": message,
+	})
+}
+
+func writeXML(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "text/xml")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, body)
+}
+
+func writeAWSErrorXML(w http.ResponseWriter, status int, code, message string) {
+	if status == 0 {
+		status = http.StatusBadRequest
+	}
+	w.Header().Set("Content-Type", "text/xml")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, `<ErrorResponse><Error><Type>Sender</Type><Code>%s</Code><Message>%s</Message></Error><RequestId>mock-request</RequestId></ErrorResponse>`,
+		xmlEscape(code), xmlEscape(message))
+}
+
+func stsIdentityXML(world World) string {
+	account := firstAccount(world)
+	return fmt.Sprintf(`<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Account>%s</Account><Arn>arn:aws:sts::%s:assumed-role/a1s-mock/session</Arn><UserId>A1SMOCKUSER</UserId></GetCallerIdentityResult><ResponseMetadata><RequestId>mock-request</RequestId></ResponseMetadata></GetCallerIdentityResponse>`,
+		xmlEscape(account.ID), xmlEscape(account.ID))
+}
+
+func cfnListTypesXML(world World) string {
+	var b strings.Builder
+	b.WriteString(`<ListTypesResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><ListTypesResult><TypeSummaries>`)
+	for _, rt := range world.ResourceTypes {
+		fmt.Fprintf(&b, `<member><Type>RESOURCE</Type><TypeName>%s</TypeName><ProvisioningType>FULLY_MUTABLE</ProvisioningType><Visibility>PUBLIC</Visibility></member>`, xmlEscape(rt.TypeName))
+	}
+	b.WriteString(`</TypeSummaries></ListTypesResult><ResponseMetadata><RequestId>mock-request</RequestId></ResponseMetadata></ListTypesResponse>`)
+	return b.String()
+}
+
+func cfnDescribeTypeXML(schema SchemaFixture) string {
+	return fmt.Sprintf(`<DescribeTypeResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><DescribeTypeResult><Type>RESOURCE</Type><TypeName>%s</TypeName><ProvisioningType>%s</ProvisioningType><Schema>%s</Schema></DescribeTypeResult><ResponseMetadata><RequestId>mock-request</RequestId></ResponseMetadata></DescribeTypeResponse>`,
+		xmlEscape(schema.TypeName), xmlEscape(schema.ProvisioningType), xmlEscape(schema.Schema))
+}
+
+func xmlEscape(value string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(value))
+	return b.String()
+}
+
+func emptyToNil(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func wireResources(resources []Resource) []map[string]string {
+	out := make([]map[string]string, 0, len(resources))
+	for _, resource := range resources {
+		out = append(out, wireResource(resource))
+	}
+	return out
+}
+
+func wireResource(resource Resource) map[string]string {
+	return map[string]string{
+		"Identifier": resource.Identifier,
+		"Properties": resource.Properties,
+	}
+}
+
+func dedupeStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := values[:0]
+	var last string
+	for i, value := range values {
+		if i == 0 || value != last {
+			out = append(out, value)
+			last = value
+		}
+	}
+	return out
+}

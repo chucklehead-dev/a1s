@@ -124,11 +124,13 @@ func (r *resourceContextRuntime) scopeKey() string {
 func (r *resourceContextRuntime) ccClient() *cloudcontrol.Client {
 	key := newClientKey(r.creds, r.context.Region)
 	if r.cc == nil || r.ccKey != key {
-		r.cc = cloudcontrol.New(cloudcontrol.Options{
+		opts := cloudcontrol.Options{
 			Region:      r.context.Region,
 			Credentials: r.creds,
 			RetryMode:   aws.RetryModeAdaptive,
-		})
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDCONTROL")
+		r.cc = cloudcontrol.New(opts)
 		r.ccKey = key
 	}
 	return r.cc
@@ -137,11 +139,13 @@ func (r *resourceContextRuntime) ccClient() *cloudcontrol.Client {
 func (r *resourceContextRuntime) ccPrioClient() *cloudcontrol.Client {
 	key := newClientKey(r.creds, r.context.Region)
 	if r.ccPrio == nil || r.ccPrioKey != key {
-		r.ccPrio = cloudcontrol.New(cloudcontrol.Options{
+		opts := cloudcontrol.Options{
 			Region:      r.context.Region,
 			Credentials: r.creds,
 			RetryMode:   aws.RetryModeAdaptive,
-		})
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDCONTROL")
+		r.ccPrio = cloudcontrol.New(opts)
 		r.ccPrioKey = key
 	}
 	return r.ccPrio
@@ -150,11 +154,13 @@ func (r *resourceContextRuntime) ccPrioClient() *cloudcontrol.Client {
 func (r *resourceContextRuntime) cfnClient() *cloudformation.Client {
 	key := newClientKey(r.creds, r.context.Region)
 	if r.cfn == nil || r.cfnKey != key {
-		r.cfn = cloudformation.New(cloudformation.Options{
+		opts := cloudformation.Options{
 			Region:      r.context.Region,
 			Credentials: r.creds,
 			RetryMode:   aws.RetryModeAdaptive,
-		})
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDFORMATION")
+		r.cfn = cloudformation.New(opts)
 		r.cfnKey = key
 	}
 	return r.cfn

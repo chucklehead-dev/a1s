@@ -176,6 +176,85 @@ Target coverage:
 5. Resizes across every screen and overlay.
 6. Create/edit/delete cancel paths with fake providers only.
 
+## SDK Mock Swarm Spec
+
+The SDK mock spec runs the real `a1s` binary against generated
+CloudFormation/CloudControl data and a narrow local AWS SDK mock. It is the
+default high-volume hermetic path when the behavior should exercise real SDK
+serialization, endpoint wiring, type schemas, list rows, details, and grouped
+listing errors without reading live AWS.
+
+```bash
+npm run test:bombadil:sdk-mock
+```
+
+The wrapper creates a scenario under `.tmp/bombadil-sdk-mock.*` unless
+`BOMBADIL_OUTPUT_PATH` is set. Durable artifacts include:
+
+- `scenario/scenario.json`: generated world, schemas, resources, errors, and
+  expected AWS calls.
+- `scenario/oracle.json`: visible-state oracle used by Bombadil properties.
+- `scenario/config/config.yaml` and `scenario/config/credentials.yaml`: a
+  complete v3 config for the generated world.
+- `scenario/aws/config` and `scenario/aws/credentials`: SDK profile files
+  pointed at the local mock.
+- `aws-mock-calls.jsonl`: every modeled SDK call observed by the mock.
+- `aws-mock-call-report.json`: post-run call coverage and unmatched-call
+  report.
+- `trace.jsonl`: Bombadil's terminal trace and violations, when present.
+
+Select deterministic swarm profiles with environment variables:
+
+```bash
+A1S_BOMBADIL_SWARM_SEED=42 \
+A1S_BOMBADIL_SWARM_PROFILE=columns-schema \
+npm run test:bombadil:sdk-mock
+```
+
+Run the full profile matrix with:
+
+```bash
+npm run test:bombadil:sdk-mock:profiles
+```
+
+The profile runner creates `.tmp/bombadil-sdk-mock-profiles.<run-id>/`, runs
+each profile/seed into a separate output directory, and writes `summary.tsv`.
+It continues through failures by default. Use
+`A1S_BOMBADIL_SWARM_FAIL_FAST=1` to stop on the first failure, or set
+`A1S_BOMBADIL_SWARM_PROFILES` and `A1S_BOMBADIL_SWARM_SEEDS` to space- or
+comma-separated subsets.
+
+Current profiles:
+
+- `list-basic`: resource-list loading, refresh, marking, and read-only browse
+  actions.
+- `detail-heavy`: biases toward detail opens and automatic `GetResource`
+  coverage.
+- `columns-schema`: selects schema-rich resource types and biases column-picker
+  actions.
+- `group-errors`: browses a generated group where one member region returns a
+  modeled `ListResources` error.
+- `prompt-aliases`: generates multiple resource-type aliases and biases command
+  prompt/palette actions.
+- `resize-overlay`: increases resize pressure while overlays are open.
+- `export-prefetch`: biases save/export and prefetch-warning surfaces.
+- `mutation-cancel`: permits create/edit/delete entrypoints only for cancel-flow
+  coverage; generated properties still prohibit submitted confirmations and
+  mutation progress.
+
+The mock intentionally implements only the calls `a1s` uses for browsing:
+`sts:GetCallerIdentity`, `cloudformation:ListTypes`,
+`cloudformation:DescribeType`, `cloudcontrol:ListResources`, and
+`cloudcontrol:GetResource`. Add a modeled operation only when the app starts
+using it; unknown services, operations, unmatched resources, and failed
+minimum-call expectations are reported in `aws-mock-call-report.json`.
+
+Generated resource types come from `cfn_schemas/`, but the generator filters the
+corpus to schemas that are useful for terminal fuzzing: small top-level property
+sets, one simple primary identifier, list/read handlers, and bounded `$ref`
+counts. This is deliberate; the goal is to find terminal and AWS-wiring bugs,
+not to exhaustively parse every CloudFormation type.
+
 ## Live AWS Spec
 
 The live AWS spec is opt-in and read-only. It is for local or scheduled runs in

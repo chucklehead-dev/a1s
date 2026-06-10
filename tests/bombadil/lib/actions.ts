@@ -38,6 +38,8 @@ const TYPE_FRAGMENTS = [
   "log",
 ];
 
+declare const process: { env: Record<string, string | undefined> };
+
 function typeText(text: string): Action {
   return { TypeText: { text } };
 }
@@ -59,6 +61,11 @@ function isBrowser(): boolean {
     surface.current.screen === "resource-list" ||
     surface.current.screen === "resource-detail"
   );
+}
+
+function swarmProfile(): string {
+  if (typeof process === "undefined") return "list-basic";
+  return process.env.A1S_BOMBADIL_SWARM_PROFILE ?? "list-basic";
 }
 
 export const idle = actions((): Action[] => [typeText("")]);
@@ -306,4 +313,16 @@ export const liveReadOnlyTerminalActions = weighted([
   [28, overlayActions],
   [8, livePickerInput],
   [2, liveWriteCancelEntrypoints],
+]);
+
+const sdkMockProfile = swarmProfile();
+
+export const sdkMockTerminalActions = weighted([
+  [50, idle],
+  [sdkMockProfile === "resize-overlay" ? 18 : 8, resizeTerminal],
+  [22, genericNavigation],
+  [sdkMockProfile === "detail-heavy" || sdkMockProfile === "export-prefetch" ? 42 : 28, browserReadOnlyActions],
+  [sdkMockProfile === "columns-schema" || sdkMockProfile === "resize-overlay" ? 42 : 24, overlayActions],
+  [sdkMockProfile === "prompt-aliases" ? 26 : 8, pickerInput],
+  [sdkMockProfile === "mutation-cancel" ? 8 : 2, writeCancelEntrypoints],
 ]);
