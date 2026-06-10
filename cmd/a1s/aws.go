@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -47,10 +48,20 @@ type ssooidcAPI interface {
 // performed during RetrieveToken persists on the shared instance (the
 // exploratory code used value receivers and silently dropped refreshed
 // tokens).
+//
+// One instance is shared across the Update goroutine (setToken/setRegistration
+// on auth messages), tea.Cmd goroutines, the SSO account-role stream goroutine,
+// and the SDK credentials cache (roleCredentialsProvider refreshes from
+// whatever goroutine needs role creds) — so the mutable material is guarded
+// internally rather than by message ordering.
 type ssoClient struct {
-	region   string
-	startURL string
+	region   string // immutable after construction
+	startURL string // immutable after construction
 
+	// mu guards the registration + token material below. Hold it only for
+	// field access, never across a network call, so the Update goroutine's
+	// reads (credsSnapshot, registration checks) can't stall behind a refresh.
+	mu                  sync.Mutex
 	clientID            string
 	clientSecret        string
 	registrationExpires time.Time
@@ -59,8 +70,13 @@ type ssoClient struct {
 	refreshToken string
 	tokenExpires time.Time
 
-	oidc ssooidcAPI
-	sso  *sso.Client
+	// refreshMu serializes refreshAccessToken round-trips (single flight):
+	// concurrent RetrieveToken callers with an expired token wait for one
+	// refresh instead of issuing N CreateToken calls.
+	refreshMu sync.Mutex
+
+	oidc ssooidcAPI  // immutable after construction
+	sso  *sso.Client // immutable after construction
 }
 
 func newSSORegistrationClient(reg config.SSORegistrationCredentialProvider, creds config.SSOCreds) *ssoClient {
@@ -91,6 +107,8 @@ func newSSOClientFromCreds(region, startURL string, creds config.SSOCreds) *ssoC
 
 // setToken records freshly obtained token material.
 func (c *ssoClient) setToken(accessToken, refreshToken string, expires time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.accessToken = accessToken
 	c.refreshToken = refreshToken
 	c.tokenExpires = expires
@@ -98,6 +116,8 @@ func (c *ssoClient) setToken(accessToken, refreshToken string, expires time.Time
 
 // setRegistration records OIDC client registration material.
 func (c *ssoClient) setRegistration(clientID, clientSecret string, expires time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.clientID = clientID
 	c.clientSecret = clientSecret
 	c.registrationExpires = expires
@@ -107,6 +127,8 @@ func (c *ssoClient) credsSnapshot() config.SSOCreds {
 	if c == nil {
 		return config.SSOCreds{}
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return config.SSOCreds{
 		ClientID:            c.clientID,
 		ClientSecret:        c.clientSecret,
@@ -117,46 +139,75 @@ func (c *ssoClient) credsSnapshot() config.SSOCreds {
 	}
 }
 
-// RetrieveToken returns a valid access token, refreshing it via the
-// refresh_token grant when the current one has expired. Pointer receiver so
-// refreshed tokens persist.
-func (c *ssoClient) RetrieveToken(ctx context.Context) (string, error) {
+// validAccessToken returns the current access token when it exists and is not
+// within TokenSkew of expiry (a token with unknown expiry counts as expired).
+func (c *ssoClient) validAccessToken() (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.accessToken == "" {
-		if c.refreshToken == "" {
-			return "", fmt.Errorf("no SSO access token; authorization required")
-		}
-		if err := c.refreshAccessToken(ctx); err != nil {
-			return "", err
-		}
-		return c.accessToken, nil
+		return "", false
 	}
 	if c.tokenExpires.IsZero() || time.Now().Add(config.TokenSkew).After(c.tokenExpires) {
-		if c.refreshToken == "" {
-			return "", fmt.Errorf("SSO token expired and no refresh token available")
-		}
-		if err := c.refreshAccessToken(ctx); err != nil {
-			return "", err
-		}
+		return "", false
 	}
+	return c.accessToken, true
+}
+
+// RetrieveToken returns a valid access token, refreshing it via the
+// refresh_token grant when the current one has expired. Pointer receiver so
+// refreshed tokens persist. Safe for concurrent use; concurrent callers needing
+// a refresh share one CreateToken round-trip (refreshMu + revalidation).
+func (c *ssoClient) RetrieveToken(ctx context.Context) (string, error) {
+	if token, ok := c.validAccessToken(); ok {
+		return token, nil
+	}
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	// Another caller may have refreshed while we waited on refreshMu.
+	if token, ok := c.validAccessToken(); ok {
+		return token, nil
+	}
+	c.mu.Lock()
+	accessToken, refreshToken := c.accessToken, c.refreshToken
+	c.mu.Unlock()
+	if refreshToken == "" {
+		if accessToken == "" {
+			return "", fmt.Errorf("no SSO access token; authorization required")
+		}
+		return "", fmt.Errorf("SSO token expired and no refresh token available")
+	}
+	if err := c.refreshAccessToken(ctx); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.accessToken, nil
 }
 
+// refreshAccessToken performs one refresh_token grant. Callers serialize via
+// refreshMu (see RetrieveToken); mu is held only around field access, not the
+// network call.
 func (c *ssoClient) refreshAccessToken(ctx context.Context) error {
 	if c.oidc == nil {
 		return fmt.Errorf("refresh SSO token: OIDC client is not configured")
 	}
-	out, err := c.oidc.CreateToken(ctx, &ssooidc.CreateTokenInput{
-		ClientId:     &c.clientID,
-		ClientSecret: &c.clientSecret,
+	c.mu.Lock()
+	in := &ssooidc.CreateTokenInput{
+		ClientId:     aws.String(c.clientID),
+		ClientSecret: aws.String(c.clientSecret),
 		GrantType:    aws.String("refresh_token"),
-		RefreshToken: &c.refreshToken,
-	})
+		RefreshToken: aws.String(c.refreshToken),
+	}
+	c.mu.Unlock()
+	out, err := c.oidc.CreateToken(ctx, in)
 	if err != nil {
 		return fmt.Errorf("refresh SSO token: %w", err)
 	}
 	if out == nil || out.AccessToken == nil || aws.ToString(out.AccessToken) == "" {
 		return fmt.Errorf("refresh SSO token: empty access token")
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.accessToken = aws.ToString(out.AccessToken)
 	if out.RefreshToken != nil {
 		c.refreshToken = aws.ToString(out.RefreshToken)

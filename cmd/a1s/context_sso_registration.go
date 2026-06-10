@@ -202,6 +202,8 @@ func (c *ssoClient) clientRegistrationValidAt(now time.Time) bool {
 	if c == nil {
 		return false
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.clientID != "" &&
 		c.clientSecret != "" &&
 		!c.registrationExpires.IsZero() &&

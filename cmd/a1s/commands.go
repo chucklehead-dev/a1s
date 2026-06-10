@@ -99,28 +99,31 @@ func registerSSOClientCmd(c *ssoClient) tea.Cmd {
 // OIDC client registration and returns the verification URL + poll parameters.
 func startDeviceAuthorizationCmd(c *ssoClient) tea.Cmd {
 	return func() tea.Msg {
-		if c.clientID == "" || c.clientSecret == "" {
+		// Snapshot once: this runs on a command goroutine while the Update
+		// goroutine may install fresh registration material.
+		reg := c.credsSnapshot()
+		if reg.ClientID == "" || reg.ClientSecret == "" {
 			return errMsg{err: fmt.Errorf("SSO registration is not registered")}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 		defer cancel()
 		dev, err := c.oidc.StartDeviceAuthorization(ctx, &ssooidc.StartDeviceAuthorizationInput{
-			ClientId:     &c.clientID,
-			ClientSecret: &c.clientSecret,
-			StartUrl:     &c.startURL,
+			ClientId:     aws.String(reg.ClientID),
+			ClientSecret: aws.String(reg.ClientSecret),
+			StartUrl:     aws.String(c.startURL),
 		})
 		if err != nil {
 			return errMsg{err: fmt.Errorf("start device authorization: %w", err)}
 		}
 
 		return deviceAuthStartedMsg{
-			clientID:                c.clientID,
-			clientSecret:            c.clientSecret,
+			clientID:                reg.ClientID,
+			clientSecret:            reg.ClientSecret,
 			deviceCode:              aws.ToString(dev.DeviceCode),
 			verificationURIComplete: aws.ToString(dev.VerificationUriComplete),
 			interval:                dev.Interval,
 			expiresIn:               dev.ExpiresIn,
-			registrationExpires:     c.registrationExpires,
+			registrationExpires:     reg.RegistrationExpires,
 		}
 	}
 }
@@ -141,15 +144,19 @@ func registerAndStartDeviceAuthCmd(c *ssoClient) tea.Cmd {
 
 func authorizeSSOClientCmd(c *ssoClient) tea.Cmd {
 	return func() tea.Msg {
-		if c.accessToken != "" || c.refreshToken != "" {
+		if creds := c.credsSnapshot(); creds.AccessToken != "" || creds.RefreshToken != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 			defer cancel()
 			token, err := c.RetrieveToken(ctx)
 			if err == nil {
+				// Re-snapshot: RetrieveToken may have rotated the refresh
+				// token, and the completion message must carry the pair that
+				// matches the returned access token.
+				refreshed := c.credsSnapshot()
 				return authCompleteMsg{
 					accessToken:  token,
-					refreshToken: c.refreshToken,
-					tokenExpires: c.tokenExpires,
+					refreshToken: refreshed.RefreshToken,
+					tokenExpires: refreshed.TokenExpires,
 				}
 			}
 		}
