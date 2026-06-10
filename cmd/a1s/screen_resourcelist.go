@@ -109,15 +109,15 @@ func (s *resourceListScreen) columns() []table.Column {
 // action overlay; the same cursor→id resolution the enter handler uses to open
 // the detail view.
 func (s *resourceListScreen) selectedID() string {
-	return s.selectedRef(nil).identifier
+	return s.selectedRef(nil).Identifier
 }
 
 func (s *resourceListScreen) selectedRef(m *model) resourceRef {
 	ref, ok := s.tbl.SelectedKey()
-	if !ok || ref.identifier == "" {
+	if !ok || ref.Identifier == "" {
 		return resourceRef{}
 	}
-	return ref.withScopeFallback(s.scopeAt(m, -1))
+	return ref.WithScopeFallback(s.scopeAt(m, -1))
 }
 
 // openDetail transitions to the resource-detail view for identifier id. It is
@@ -129,17 +129,17 @@ func (s *resourceListScreen) selectedRef(m *model) resourceRef {
 // user just opened jumps ahead of background page-filling prefetches. Mirrors
 // refreshDetail.
 func (s *resourceListScreen) openDetail(m *model, id string) tea.Cmd {
-	return s.openDetailRef(m, resourceRef{scope: m.browseScope(), identifier: id})
+	return s.openDetailRef(m, resourceRef{Scope: m.browseScope(), Identifier: id})
 }
 
 func (s *resourceListScreen) openDetailRef(m *model, ref resourceRef) tea.Cmd {
-	ref = ref.withScopeFallback(m.browseScope())
+	ref = ref.WithScopeFallback(m.browseScope())
 	m.state = screenResourceDetail
 	m.status = ""
 	m.resourceDtl.resetRef(ref)
 	m.propagateSize()
 	if m.fetch != nil {
-		if raw, ok := m.fetch.Cached(ref.scope.cacheKey(), m.aws.typeName, ref.identifier); ok {
+		if raw, ok := m.fetch.Cached(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier); ok {
 			m.resourceDtl.showRef(ref, props.PropertiesToYAML(raw))
 			return nil
 		}
@@ -248,13 +248,13 @@ func (s *resourceListScreen) update(m *model, msg tea.Msg) tea.Cmd {
 		switch msg.String() {
 		case "enter":
 			ref := s.selectedRef(m)
-			if ref.identifier == "" {
+			if ref.Identifier == "" {
 				return nil
 			}
 			return s.openDetailRef(m, ref)
 		case "y":
 			ref := s.selectedRef(m)
-			if ref.identifier == "" {
+			if ref.Identifier == "" {
 				return nil
 			}
 			return s.openDetailRef(m, ref)

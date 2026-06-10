@@ -150,8 +150,8 @@ func TestResourceMarksAreOriginScopedForDuplicateIdentifiers(t *testing.T) {
 		t.Fatalf("mark count = %d, want both duplicate-origin rows marked", got)
 	}
 	for _, ref := range []resourceRef{
-		{scope: east, identifier: "shared-id"},
-		{scope: west, identifier: "shared-id"},
+		{Scope: east, Identifier: "shared-id"},
+		{Scope: west, Identifier: "shared-id"},
 	} {
 		if !m.resourceList.tbl.Marked(ref) {
 			t.Fatalf("missing mark for %#v", ref)

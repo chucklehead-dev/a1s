@@ -42,7 +42,7 @@ func (s *resourceListScreen) restore(m *model, entry *listCacheEntry) tea.Cmd {
 	s.refIndex = make(map[resourceRef]int, len(s.ids))
 	for i, id := range s.ids {
 		s.idIndex[id] = i
-		s.refIndex[resourceRef{scope: s.scopeAt(m, i), identifier: id}] = i
+		s.refIndex[resourceRef{Scope: s.scopeAt(m, i), Identifier: id}] = i
 	}
 	s.rows = s.buildRows(m)
 	s.setTable(m, s.columns(), s.rows)
@@ -80,10 +80,10 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	// Guard against stale pages: a different type/scope, or a superseded
 	// generation of the same type/scope (an in-flight page-fill that 'r'
 	// refresh left running — refresh keeps the type/scope but bumps gen).
-	if msg.stamp.staleFor(m) {
+	if msg.stamp.StaleFor(m.browseSnapshot()) {
 		return nil
 	}
-	scope := msg.stamp.targetScope(m)
+	scope := msg.stamp.TargetScope(m.browseSnapshot())
 	s.err = "" // a successful page supersedes any prior page error
 	if m.activeGroupScopeID != "" {
 		m.noteGroupPageDone()
@@ -95,7 +95,7 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	base := len(s.ids)
 	s.ids = append(s.ids, msg.ids...)
 	for i := range msg.ids {
-		s.scopes = append(s.scopes, pageRowScope(msg, i, msg.rowScope.withFallback(scope)))
+		s.scopes = append(s.scopes, pageRowScope(msg, i, msg.rowScope.WithFallback(scope)))
 	}
 	s.listProps = append(s.listProps, msg.props...)
 	if m.activeGroupScopeID == "" {
@@ -108,7 +108,7 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 		idx := base + i
 		rowScope := s.scopeAt(m, idx)
 		s.idIndex[id] = idx
-		s.refIndex[resourceRef{scope: rowScope, identifier: id}] = idx
+		s.refIndex[resourceRef{Scope: rowScope, Identifier: id}] = idx
 	}
 	s.rows = s.buildRows(m)
 	// Set columns together with rows: both derive from s.cols, so the table can
@@ -137,7 +137,7 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	// Fill the detail window around the cursor, and keep paging in rows until the
 	// buffer reaches prefetchAhead beyond the cursor (chains page-by-page).
 	if m.activeGroupScopeID != "" {
-		rowScope := msg.rowScope.withFallback(scope)
+		rowScope := msg.rowScope.WithFallback(scope)
 		nextPage := m.loadNextGroupResourcePage(rowScope, msg.nextToken)
 		s.loading = m.groupBrowse.pageLoads > 0
 		return tea.Batch(s.ensureDetails(m), nextPage)
@@ -192,7 +192,7 @@ func (s *resourceListScreen) detailRequestAt(m *model, idx int, priority bool) (
 	if m == nil || m.aws == nil || idx < 0 || idx >= len(s.ids) {
 		return fetch.DetailRequest{}, false
 	}
-	req, err := m.detailRequestForRef(resourceRef{scope: s.scopeAt(m, idx), identifier: s.ids[idx]}, priority)
+	req, err := m.detailRequestForRef(resourceRef{Scope: s.scopeAt(m, idx), Identifier: s.ids[idx]}, priority)
 	if err != nil {
 		return fetch.DetailRequest{}, false
 	}

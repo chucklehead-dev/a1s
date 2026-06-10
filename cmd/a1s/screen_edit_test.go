@@ -37,12 +37,12 @@ func editTestParsed() props.CreateSchema {
 // newCreateSess.
 func newEditSess(m *model, body string) string {
 	path, _ := writeEditTempFile(body)
-	ref := resourceRef{scope: m.browseScope(), identifier: "my-id"}
+	ref := resourceRef{Scope: m.browseScope(), Identifier: "my-id"}
 	m.editSess = editSession{
 		active:     true,
 		typeName:   m.aws.typeName,
 		ref:        ref,
-		scopeKey:   ref.scope.cacheKey(),
+		scopeKey:   ref.Scope.CacheKey(),
 		identifier: "my-id",
 		path:       path,
 		schema:     editTestSchema,
@@ -88,8 +88,8 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
 	m.resourceList.idIndex = map[string]int{"shared-id": 1}
 	m.resourceList.refIndex = map[resourceRef]int{
-		{scope: east, identifier: "shared-id"}: 0,
-		{scope: west, identifier: "shared-id"}: 1,
+		{Scope: east, Identifier: "shared-id"}: 0,
+		{Scope: west, Identifier: "shared-id"}: 1,
 	}
 	m.resourceList.rows = m.resourceList.buildRows(&m)
 	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
@@ -142,11 +142,11 @@ func TestEditFromGroupedListUsesSelectedRowOrigin(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected an edit-load command")
 	}
-	if got := m.editSess.ref; !got.matches(resourceRef{scope: west, identifier: "shared-id"}) {
+	if got := m.editSess.ref; !got.Matches(resourceRef{Scope: west, Identifier: "shared-id"}) {
 		t.Fatalf("editSess.ref = %#v, want west/shared-id", got)
 	}
-	if got := m.editSess.scopeKey; got != west.cacheKey() {
-		t.Fatalf("editSess.scopeKey = %q, want %q", got, west.cacheKey())
+	if got := m.editSess.scopeKey; got != west.CacheKey() {
+		t.Fatalf("editSess.scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if m.editSess.identifier != "shared-id" {
 		t.Fatalf("editSess.identifier = %q, want shared-id", m.editSess.identifier)
@@ -354,8 +354,8 @@ func TestSubmitUpdateAttributesMutationToEditOrigin(t *testing.T) {
 	m.providers.mutator = func(*awsSession) resourceMutator { return mut }
 	path := newEditSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
-	m.editSess.ref = resourceRef{scope: west, identifier: "shared-id"}
-	m.editSess.scopeKey = west.cacheKey()
+	m.editSess.ref = resourceRef{Scope: west, Identifier: "shared-id"}
+	m.editSess.scopeKey = west.CacheKey()
 	m.editSess.identifier = "shared-id"
 	m.editSess.patch = `[{"op":"replace","path":"/VersioningStatus","value":"Enabled"}]`
 
@@ -373,8 +373,8 @@ func TestSubmitUpdateAttributesMutationToEditOrigin(t *testing.T) {
 	if !ok {
 		t.Fatalf("update command returned %T, want mutationStartedMsg", updateMsg)
 	}
-	if got := started.scopeKey; got != west.cacheKey() {
-		t.Fatalf("mutation scopeKey = %q, want %q", got, west.cacheKey())
+	if got := started.scopeKey; got != west.CacheKey() {
+		t.Fatalf("mutation scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if mut.gotID != "shared-id" || mut.gotPatch != m.editSess.patch {
 		t.Fatalf("mutator saw id=%q patch=%q", mut.gotID, mut.gotPatch)
@@ -500,7 +500,7 @@ func TestUpdateMutationDoneSuccessRefreshesDetailInPlace(t *testing.T) {
 	gen := m.gen
 	path := newEditSess(&m, "x: 1\n")
 	m.editSess.identifier = "i-0abc123"
-	m.editSess.ref = resourceRef{scope: m.browseScope(), identifier: "i-0abc123"}
+	m.editSess.ref = resourceRef{Scope: m.browseScope(), Identifier: "i-0abc123"}
 	next, cmd := m.Update(mutationDoneMsg{
 		op: mutationUpdate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
 		identifier: "i-0abc123", sourcePath: path,
@@ -521,23 +521,23 @@ func TestUpdateMutationDoneInvalidatesEditedOriginOnly(t *testing.T) {
 	m, east, west := groupedEditModel(t)
 	path := newEditSess(&m, "x: 1\n")
 	m.editSess.identifier = "shared-id"
-	m.editSess.ref = resourceRef{scope: west, identifier: "shared-id"}
-	m.editSess.scopeKey = west.cacheKey()
-	m.fetch.Store(east.cacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
-	m.fetch.Store(west.cacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
+	m.editSess.ref = resourceRef{Scope: west, Identifier: "shared-id"}
+	m.editSess.scopeKey = west.CacheKey()
+	m.fetch.Store(east.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
+	m.fetch.Store(west.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
 
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationUpdate, gen: m.gen, scopeKey: west.cacheKey(), typeName: m.aws.typeName,
+		op: mutationUpdate, gen: m.gen, scopeKey: west.CacheKey(), typeName: m.aws.typeName,
 		identifier: "shared-id", sourcePath: path,
 	})
 	m = next.(model)
 	if cmd == nil {
 		t.Fatal("expected a reload command after update success")
 	}
-	if _, ok := m.fetch.Cached(west.cacheKey(), m.aws.typeName, "shared-id"); ok {
+	if _, ok := m.fetch.Cached(west.CacheKey(), m.aws.typeName, "shared-id"); ok {
 		t.Fatal("west origin detail cache was not invalidated")
 	}
-	if got, ok := m.fetch.Cached(east.cacheKey(), m.aws.typeName, "shared-id"); !ok || !strings.Contains(got, "arn:east") {
+	if got, ok := m.fetch.Cached(east.CacheKey(), m.aws.typeName, "shared-id"); !ok || !strings.Contains(got, "arn:east") {
 		t.Fatalf("east origin cache = %q ok=%v, want untouched east detail", got, ok)
 	}
 }

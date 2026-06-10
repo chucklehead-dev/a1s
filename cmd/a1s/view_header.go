@@ -69,12 +69,12 @@ func (m model) resourceDetailTitle() string {
 
 func (m model) resourceDetailTitleDetails() string {
 	ref := m.resourceDtl.ref(&m)
-	if ref.identifier == "" {
+	if ref.Identifier == "" {
 		return ""
 	}
-	origin := m.originForScope(ref.scope)
-	scope := firstNonEmpty(origin.Context, m.activeScopeDisplayAlias(), ref.scope.cacheKey(), "n/a")
-	return strings.Join([]string{scope, ref.identifier}, "/")
+	origin := m.originForScope(ref.Scope)
+	scope := firstNonEmpty(origin.Context, m.activeScopeDisplayAlias(), ref.Scope.CacheKey(), "n/a")
+	return strings.Join([]string{scope, ref.Identifier}, "/")
 }
 
 func (m model) awsAccountID() string {

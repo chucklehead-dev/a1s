@@ -159,10 +159,10 @@ type createSession struct {
 
 func (s createSession) browseScope(fallback browseScope) browseScope {
 	scope := s.targetScope
-	if scope.empty() && s.scopeKey != "" {
+	if scope.Empty() && s.scopeKey != "" {
 		scope = browseScopeFromCacheKey(s.scopeKey)
 	}
-	return scope.withFallback(fallback)
+	return scope.WithFallback(fallback)
 }
 
 // editSession holds the transient state of one edit-in-$EDITOR (update) flow,
@@ -189,13 +189,13 @@ type editSession struct {
 
 func (s editSession) resourceRef(fallback browseScope) resourceRef {
 	ref := s.ref
-	if ref.identifier == "" {
-		ref.identifier = s.identifier
+	if ref.Identifier == "" {
+		ref.Identifier = s.identifier
 	}
-	if ref.scope.empty() && s.scopeKey != "" {
-		ref.scope = browseScopeFromCacheKey(s.scopeKey)
+	if ref.Scope.Empty() && s.scopeKey != "" {
+		ref.Scope = browseScopeFromCacheKey(s.scopeKey)
 	}
-	return ref.withScopeFallback(fallback)
+	return ref.WithScopeFallback(fallback)
 }
 
 // listCacheEntry is the session cache of one (scope, type) pair's paginated

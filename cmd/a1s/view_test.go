@@ -254,7 +254,7 @@ var viewCases = []viewCase{
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.resourceList.reset()
-		return step(m, resourcesPageErrMsg{stamp: browseStamp{gen: m.gen}, err: errStub("AWS::Foo::Bar does not support listing")})
+		return step(m, resourcesPageErrMsg{stamp: browseStamp{Gen: m.gen}, err: errStub("AWS::Foo::Bar does not support listing")})
 	}},
 
 	// ---- resource detail ----

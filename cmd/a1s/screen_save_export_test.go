@@ -391,7 +391,7 @@ func TestSaveExportWritesAllPropertiesJSONLFromCache(t *testing.T) {
 func TestSaveExportAllPropertiesIncludesGroupedMetadata(t *testing.T) {
 	m := groupedExportModel(t)
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.fetch.Store(west.cacheKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready"}`)
+	m.fetch.Store(west.CacheKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready"}`)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
 	cmd := m.startAllPropertiesExportJob(path)

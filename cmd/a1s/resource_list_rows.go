@@ -56,7 +56,7 @@ func resourceMetadataValue(origin groupOrigin, column string) (string, bool) {
 }
 
 func (s *resourceListScreen) scopeAt(m *model, idx int) browseScope {
-	if idx >= 0 && idx < len(s.scopes) && !s.scopes[idx].empty() {
+	if idx >= 0 && idx < len(s.scopes) && !s.scopes[idx].Empty() {
 		return s.scopes[idx]
 	}
 	if m != nil {
@@ -69,7 +69,7 @@ func (s *resourceListScreen) detailLookupForScope(m *model, scope browseScope) r
 	if m == nil || m.fetch == nil || m.aws == nil {
 		return nil
 	}
-	scopeKey, typeName := scope.cacheKey(), m.aws.typeName
+	scopeKey, typeName := scope.CacheKey(), m.aws.typeName
 	return func(identifier string) (string, bool) {
 		return m.fetch.Cached(scopeKey, typeName, identifier)
 	}
@@ -170,7 +170,7 @@ func (s *resourceListScreen) clearMarks(m *model) {
 }
 
 func pageRowScope(msg resourcesPageMsg, idx int, fallback browseScope) browseScope {
-	if idx >= 0 && idx < len(msg.scopes) && !msg.scopes[idx].empty() {
+	if idx >= 0 && idx < len(msg.scopes) && !msg.scopes[idx].Empty() {
 		return msg.scopes[idx]
 	}
 	return fallback
@@ -226,7 +226,7 @@ func (s *resourceListScreen) rowKeyAt(m *model, idx int) resourceRef {
 	if idx < 0 || idx >= len(s.ids) {
 		return resourceRef{}
 	}
-	return resourceRef{scope: s.scopeAt(m, idx), identifier: s.ids[idx]}
+	return resourceRef{Scope: s.scopeAt(m, idx), Identifier: s.ids[idx]}
 }
 
 func (s *resourceListScreen) rowKeysForIndexes(m *model, indexes []int) []resourceRef {
@@ -238,20 +238,20 @@ func (s *resourceListScreen) rowKeysForIndexes(m *model, indexes []int) []resour
 }
 
 func selectableResourceRef(_ int, ref resourceRef) bool {
-	return ref.identifier != ""
+	return ref.Identifier != ""
 }
 
 // patchDetail updates the row for identifier in the current browse scope (if
 // loaded) after its detail JSON is cached. Returns true if a row was patched.
 func (s *resourceListScreen) patchDetail(m *model, identifier string) bool {
-	return s.patchDetailRef(m, resourceRef{scope: m.browseScope(), identifier: identifier})
+	return s.patchDetailRef(m, resourceRef{Scope: m.browseScope(), Identifier: identifier})
 }
 
 // patchDetailRef updates the row for a specific origin+identifier. Grouped
 // browsing can load the same identifier from multiple contexts; the origin is
 // part of the row identity so a late detail result only patches its own row.
 func (s *resourceListScreen) patchDetailRef(m *model, ref resourceRef) bool {
-	ref = ref.withScopeFallback(m.browseScope())
+	ref = ref.WithScopeFallback(m.browseScope())
 	i, ok := s.refIndex[ref]
 	if !ok {
 		return false

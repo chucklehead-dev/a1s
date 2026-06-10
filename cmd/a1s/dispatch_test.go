@@ -275,7 +275,7 @@ func TestStaleDetailResultDropped(t *testing.T) {
 	// A successful result tagged with an OLD generation: had it not been dropped,
 	// the !loaded detail view would have rendered the fresh JSON.
 	m = drive(m, resourceDetailReadyMsg{
-		stamp:      browseStamp{gen: m.gen - 1},
+		stamp:      browseStamp{Gen: m.gen - 1},
 		identifier: "bucket-gamma",
 		json:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
 	})
@@ -302,7 +302,7 @@ func TestStalePageResultDroppedViaUpdate(t *testing.T) {
 	before := len(m.resourceList.ids)
 
 	stale := samplePageMsg(m)
-	stale.stamp.gen = m.gen - 1 // superseded generation of the same type/scope
+	stale.stamp.Gen = m.gen - 1 // superseded generation of the same type/scope
 
 	m = drive(m, stale)
 

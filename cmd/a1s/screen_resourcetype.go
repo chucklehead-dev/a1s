@@ -47,7 +47,7 @@ func (s *resourceTypeScreen) showCommands(m *model) tea.Cmd {
 // enter populates the candidate item set from the session cache if available,
 // else fires a fetch. The visible prompt starts empty and focused.
 func (s *resourceTypeScreen) enter(m *model) tea.Cmd {
-	if m.aws == nil || m.browseScope().empty() {
+	if m.aws == nil || m.browseScope().Empty() {
 		return s.showCommands(m)
 	}
 	key := m.browseScopeKey()

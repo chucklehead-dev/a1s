@@ -72,7 +72,7 @@ func (s *resourceListScreen) markedDeleteTargets(m *model) []deleteTarget {
 	}
 	targets := make([]deleteTarget, 0, s.markCount())
 	for i, id := range s.ids {
-		ref := resourceRef{scope: s.scopeAt(m, i), identifier: id}
+		ref := resourceRef{Scope: s.scopeAt(m, i), Identifier: id}
 		if !s.tbl.Marked(ref) {
 			continue
 		}
@@ -87,7 +87,7 @@ func (m *model) selectedDeleteTargets() []deleteTarget {
 	}
 	if m.state == screenResourceDetail {
 		ref := m.resourceDtl.ref(m)
-		if ref.identifier == "" {
+		if ref.Identifier == "" {
 			return nil
 		}
 		return []deleteTarget{m.deleteTargetForRef(ref)}
@@ -96,15 +96,15 @@ func (m *model) selectedDeleteTargets() []deleteTarget {
 		return m.resourceList.markedDeleteTargets(m)
 	}
 	ref := m.resourceList.selectedRef(m)
-	if ref.identifier == "" {
+	if ref.Identifier == "" {
 		return nil
 	}
 	return []deleteTarget{m.deleteTargetForRef(ref)}
 }
 
 func (m *model) deleteTargetForRef(ref resourceRef) deleteTarget {
-	ref = ref.withScopeFallback(m.browseScope())
-	origin := m.originForScope(ref.scope)
+	ref = ref.WithScopeFallback(m.browseScope())
+	origin := m.originForScope(ref.Scope)
 	typeName := ""
 	if m.aws != nil {
 		typeName = m.aws.typeName
@@ -152,7 +152,7 @@ func (m *model) submitDeleteBatch() tea.Cmd {
 	}
 	m.deleteBatch.Status = deleteBatchRunning
 	if len(m.deleteBatch.Targets) == 1 {
-		m.status = "deleting " + m.deleteBatch.Targets[0].Ref.identifier + "…"
+		m.status = "deleting " + m.deleteBatch.Targets[0].Ref.Identifier + "…"
 	} else {
 		m.status = fmt.Sprintf("deleting %d resource(s)…", len(m.deleteBatch.Targets))
 	}
@@ -200,18 +200,18 @@ func (m *model) launchDeleteTarget(index int) tea.Cmd {
 }
 
 func (m *model) deleteTargetMutator(target deleteTarget) (resourceMutator, error) {
-	return m.mutatorForScope(target.Ref.scope)
+	return m.mutatorForScope(target.Ref.Scope)
 }
 
 func (m *model) deleteTargetWaiter(target deleteTarget) (mutationWaiter, error) {
-	return m.mutationWaiterForScope(target.Ref.scope)
+	return m.mutationWaiterForScope(target.Ref.Scope)
 }
 
 func deleteBatchStartCmd(mut resourceMutator, batchID, gen, index int, target deleteTarget) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 		defer cancel()
-		token, err := mut.DeleteResource(ctx, target.TypeName, target.Ref.identifier)
+		token, err := mut.DeleteResource(ctx, target.TypeName, target.Ref.Identifier)
 		return deleteBatchStartedMsg{batchID: batchID, gen: gen, index: index, target: target, token: token, err: err}
 	}
 }

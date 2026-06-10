@@ -107,7 +107,7 @@ func (m *model) openCreateForScope(scope browseScope) tea.Cmd {
 	if m.aws == nil {
 		return nil
 	}
-	scope = scope.withFallback(m.browseScope())
+	scope = scope.WithFallback(m.browseScope())
 	describer, err := m.schemaDescriberForScope(scope)
 	if err != nil {
 		m.showErrorModal("Could not create resource", err, m.resourceErrorFields("DescribeType", m.aws.typeName, scope)...)
@@ -119,7 +119,7 @@ func (m *model) openCreateForScope(scope browseScope) tea.Cmd {
 		active:      true,
 		typeName:    m.aws.typeName,
 		targetScope: scope,
-		scopeKey:    scope.cacheKey(),
+		scopeKey:    scope.CacheKey(),
 	}
 	if entry, ok := m.createSchemaCache[schemaKeyForScope(scope, m.aws.typeName)]; ok {
 		if m.blockNonProvisionable(entry.provisioning, m.aws.typeName) {
@@ -132,7 +132,7 @@ func (m *model) openCreateForScope(scope browseScope) tea.Cmd {
 	m.createSess.pending = true
 	m.status = "loading schema…"
 	m.spinnerActive = true
-	return tea.Batch(m.spinner.Tick, loadCreateSchemaCmd(describer, m.typeStore, m.aws.typeName, scope.cacheKey()))
+	return tea.Batch(m.spinner.Tick, loadCreateSchemaCmd(describer, m.typeStore, m.aws.typeName, scope.CacheKey()))
 }
 
 // startCreateEditor writes the skeleton to a temp file and opens it in $EDITOR.
@@ -254,20 +254,20 @@ func (m *model) openEdit() tea.Cmd {
 	if m.aws == nil {
 		return nil
 	}
-	ref := m.activeResourceRef().withScopeFallback(m.browseScope())
-	if ref.identifier == "" {
+	ref := m.activeResourceRef().WithScopeFallback(m.browseScope())
+	if ref.Identifier == "" {
 		return nil
 	}
-	getter, err := m.priorityDetailGetterForScope(ref.scope)
+	getter, err := m.priorityDetailGetterForScope(ref.Scope)
 	if err != nil {
 		m.showErrorModal("Could not edit resource", err,
-			m.resourceErrorFields("GetResource", m.aws.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
+			m.resourceErrorFields("GetResource", m.aws.typeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
 		return nil
 	}
-	describer, err := m.schemaDescriberForScope(ref.scope)
+	describer, err := m.schemaDescriberForScope(ref.Scope)
 	if err != nil {
 		m.showErrorModal("Could not edit resource", err,
-			m.resourceErrorFields("DescribeType", m.aws.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
+			m.resourceErrorFields("DescribeType", m.aws.typeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
 		return nil
 	}
 	m.clearEditSession() // drop any prior session (and its temp file) first
@@ -276,13 +276,13 @@ func (m *model) openEdit() tea.Cmd {
 		pending:    true,
 		typeName:   m.aws.typeName,
 		ref:        ref,
-		scopeKey:   ref.scope.cacheKey(),
-		identifier: ref.identifier,
+		scopeKey:   ref.Scope.CacheKey(),
+		identifier: ref.Identifier,
 	}
-	m.status = "loading " + ref.identifier + "…"
+	m.status = "loading " + ref.Identifier + "…"
 	m.spinnerActive = true
 	return tea.Batch(m.spinner.Tick,
-		loadEditCmd(getter, describer, m.typeStore, m.aws.typeName, ref.identifier, ref.scope.cacheKey()))
+		loadEditCmd(getter, describer, m.typeStore, m.aws.typeName, ref.Identifier, ref.Scope.CacheKey()))
 }
 
 // handleEditReady consumes the current-state + schema load for an edit and opens
@@ -299,14 +299,14 @@ func (m *model) handleEditReady(msg editReadyMsg) tea.Cmd {
 		ref := m.editSess.resourceRef(m.browseScope())
 		m.cancelEdit("")
 		m.showErrorModal("Could not load resource for editing", msg.err,
-			m.resourceErrorFields("GetResource", msg.typeName, ref.scope, errorModalField{Label: "identifier", Value: msg.identifier})...)
+			m.resourceErrorFields("GetResource", msg.typeName, ref.Scope, errorModalField{Label: "identifier", Value: msg.identifier})...)
 		return nil
 	}
 	if strings.TrimSpace(msg.current) == "" {
 		ref := m.editSess.resourceRef(m.browseScope())
 		m.cancelEdit("")
 		m.showErrorModal("Could not load resource for editing", errors.New("resource has no current state to edit"),
-			m.resourceErrorFields("GetResource", msg.typeName, ref.scope, errorModalField{Label: "identifier", Value: msg.identifier})...)
+			m.resourceErrorFields("GetResource", msg.typeName, ref.Scope, errorModalField{Label: "identifier", Value: msg.identifier})...)
 		return nil
 	}
 	parsed, _ := props.ParseSchemaForCreate(msg.schema)
@@ -318,7 +318,7 @@ func (m *model) handleEditReady(msg editReadyMsg) tea.Cmd {
 	// createSchemaLoadedMsg handler; only on a real result, no negative caching).
 	if msg.schema != "" || msg.provisioning != "" {
 		ref := m.editSess.resourceRef(m.browseScope())
-		m.createSchemaCache[schemaKeyForScope(ref.scope, msg.typeName)] = createSchemaEntry{raw: msg.schema, parsed: parsed, provisioning: msg.provisioning}
+		m.createSchemaCache[schemaKeyForScope(ref.Scope, msg.typeName)] = createSchemaEntry{raw: msg.schema, parsed: parsed, provisioning: msg.provisioning}
 	}
 	return m.startEditEditor()
 }

@@ -26,7 +26,7 @@ func (i createTargetItem) Title() string {
 	if strings.TrimSpace(i.alias) != "" {
 		return i.alias
 	}
-	return i.scope.cacheKey()
+	return i.scope.CacheKey()
 }
 
 func (i createTargetItem) Description() string {

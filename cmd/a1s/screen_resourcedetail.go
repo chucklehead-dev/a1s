@@ -29,12 +29,12 @@ func newResourceDetailScreen() resourceDetailScreen {
 
 // reset prepares the viewport for a new resource and shows a loading message.
 func (s *resourceDetailScreen) reset(identifier string) {
-	s.resetRef(resourceRef{identifier: identifier})
+	s.resetRef(resourceRef{Identifier: identifier})
 }
 
 func (s *resourceDetailScreen) resetRef(ref resourceRef) {
-	s.scope = ref.scope
-	s.identifier = ref.identifier
+	s.scope = ref.Scope
+	s.identifier = ref.Identifier
 	s.ready = false
 	s.loaded = false
 	s.vp.SetContent("loading…")
@@ -47,12 +47,12 @@ func (s *resourceDetailScreen) resetRef(ref resourceRef) {
 // streamed fetch lands for the open resource. Empty content renders the
 // "(no properties returned)" fallback.
 func (s *resourceDetailScreen) show(identifier, pretty string) {
-	s.showRef(resourceRef{scope: s.scope, identifier: identifier}, pretty)
+	s.showRef(resourceRef{Scope: s.scope, Identifier: identifier}, pretty)
 }
 
 func (s *resourceDetailScreen) showRef(ref resourceRef, pretty string) {
-	s.scope = ref.scope
-	s.identifier = ref.identifier
+	s.scope = ref.Scope
+	s.identifier = ref.Identifier
 	s.ready = true
 	s.loaded = true
 	if pretty == "" {
@@ -66,12 +66,12 @@ func (s *resourceDetailScreen) showRef(ref resourceRef, pretty string) {
 // showError renders a fetch error for identifier in place of the content, so a
 // failed GetResource surfaces instead of leaving the view stuck on "loading…".
 func (s *resourceDetailScreen) showError(identifier string, err error) {
-	s.showErrorRef(resourceRef{scope: s.scope, identifier: identifier}, err)
+	s.showErrorRef(resourceRef{Scope: s.scope, Identifier: identifier}, err)
 }
 
 func (s *resourceDetailScreen) showErrorRef(ref resourceRef, err error) {
-	s.scope = ref.scope
-	s.identifier = ref.identifier
+	s.scope = ref.Scope
+	s.identifier = ref.Identifier
 	s.ready = true
 	s.vp.SetContent("⚠ could not load resource detail:\n\n" + formatAWSError(err))
 	s.vp.GotoTop()
@@ -79,10 +79,10 @@ func (s *resourceDetailScreen) showErrorRef(ref resourceRef, err error) {
 
 func (s *resourceDetailScreen) ref(m *model) resourceRef {
 	scope := s.scope
-	if scope.empty() && m != nil {
+	if scope.Empty() && m != nil {
 		scope = m.browseScope()
 	}
-	return resourceRef{scope: scope, identifier: s.identifier}
+	return resourceRef{Scope: scope, Identifier: s.identifier}
 }
 
 func (s *resourceDetailScreen) setSize(w, h int) {

@@ -106,11 +106,11 @@ func (m *model) resourceErrorFields(operation, typeName string, scope browseScop
 		fields = append(fields, errorModalField{Label: "type", Value: typeName})
 	}
 	if m != nil {
-		scope = scope.withFallback(m.browseScope())
+		scope = scope.WithFallback(m.browseScope())
 		origin := m.originForScope(scope)
 		if origin.Context != "" {
 			fields = append(fields, errorModalField{Label: "scope", Value: origin.Context})
-		} else if key := scope.cacheKey(); key != "" {
+		} else if key := scope.CacheKey(); key != "" {
 			fields = append(fields, errorModalField{Label: "scope", Value: key})
 		}
 		if origin.Identity != "" {

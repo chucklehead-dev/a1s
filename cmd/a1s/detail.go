@@ -37,7 +37,7 @@ func (g ccDetailGetter) GetDetail(ctx context.Context, typeName, identifier stri
 // can't silently fail to propagate to one of two hand-copied conversions.
 func detailResultToMsg(r fetch.FetchResult) resourceDetailReadyMsg {
 	return resourceDetailReadyMsg{
-		stamp:      browseStamp{gen: r.Gen, typeName: r.TypeName},
+		stamp:      browseStamp{Gen: r.Gen, TypeName: r.TypeName},
 		scope:      browseScopeFromCacheKey(r.Scope),
 		identifier: r.Identifier,
 		json:       r.JSON,

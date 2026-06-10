@@ -31,32 +31,6 @@ func (g *recordingDetailGetter) callCount() int {
 	return len(g.calls)
 }
 
-func TestBrowseScopeRegionScopeCacheKeyIsIsolated(t *testing.T) {
-	opaque := opaqueBrowseScope("east")
-	east := resourceContextBrowseScope(config.RegionScopeID("east"))
-	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	group := groupContextBrowseScope(config.GroupScopeID("east"))
-
-	if opaque.cacheKey() == east.cacheKey() {
-		t.Fatalf("opaque scope and RegionScopeID scope collided at %q", opaque.cacheKey())
-	}
-	if east.cacheKey() == west.cacheKey() {
-		t.Fatalf("distinct RegionScopeIDs collided at %q", east.cacheKey())
-	}
-	if east.cacheKey() == group.cacheKey() {
-		t.Fatalf("RegionScopeID and GroupScopeID scopes collided at %q", east.cacheKey())
-	}
-
-	roundTrip := browseScopeFromCacheKey(east.cacheKey())
-	if roundTrip.resourceContextID != "east" {
-		t.Fatalf("round-trip resourceContextID = %q, want east", roundTrip.resourceContextID)
-	}
-	groupRoundTrip := browseScopeFromCacheKey(group.cacheKey())
-	if groupRoundTrip.groupContextID != "east" {
-		t.Fatalf("round-trip groupContextID = %q, want east", groupRoundTrip.groupContextID)
-	}
-}
-
 func TestDetailRateKeyUsesCredentialAndRegion(t *testing.T) {
 	m := withSession(newTestModel(t))
 
@@ -88,14 +62,14 @@ func TestResourceListPatchesDuplicateIdentifiersByOrigin(t *testing.T) {
 	m.resourceList.scopes = []browseScope{east, west}
 	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
 	m.resourceList.refIndex = map[resourceRef]int{
-		{scope: east, identifier: "shared-id"}: 0,
-		{scope: west, identifier: "shared-id"}: 1,
+		{Scope: east, Identifier: "shared-id"}: 0,
+		{Scope: west, Identifier: "shared-id"}: 1,
 	}
 	m.resourceList.rows = m.resourceList.buildRows(&m)
 	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
 
-	m.fetch.Store(west.cacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
-	if !m.resourceList.patchDetailRef(&m, resourceRef{scope: west, identifier: "shared-id"}) {
+	m.fetch.Store(west.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
+	if !m.resourceList.patchDetailRef(&m, resourceRef{Scope: west, Identifier: "shared-id"}) {
 		t.Fatal("expected west row to patch")
 	}
 	if got := m.resourceList.rows[0][1]; got != "" {
@@ -105,8 +79,8 @@ func TestResourceListPatchesDuplicateIdentifiersByOrigin(t *testing.T) {
 		t.Fatalf("west row Arn = %q, want arn:west", got)
 	}
 
-	m.fetch.Store(east.cacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
-	if !m.resourceList.patchDetailRef(&m, resourceRef{scope: east, identifier: "shared-id"}) {
+	m.fetch.Store(east.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
+	if !m.resourceList.patchDetailRef(&m, resourceRef{Scope: east, Identifier: "shared-id"}) {
 		t.Fatal("expected east row to patch")
 	}
 	if got := m.resourceList.rows[0][1]; got != "arn:east" {
@@ -134,8 +108,8 @@ func TestGroupedPrefetchAllQueuesScopedDetails(t *testing.T) {
 	m.resourceList.scopes = []browseScope{east, west}
 	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
 	m.resourceList.refIndex = map[resourceRef]int{
-		{scope: east, identifier: "shared-id"}: 0,
-		{scope: west, identifier: "shared-id"}: 1,
+		{Scope: east, Identifier: "shared-id"}: 0,
+		{Scope: west, Identifier: "shared-id"}: 1,
 	}
 	m.resourceList.rows = m.resourceList.buildRows(&m)
 	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
@@ -148,11 +122,11 @@ func TestGroupedPrefetchAllQueuesScopedDetails(t *testing.T) {
 
 	got := map[string]bool{}
 	for _, msg := range msgs {
-		got[msg.scope.cacheKey()+"/"+msg.identifier] = true
+		got[msg.scope.CacheKey()+"/"+msg.identifier] = true
 	}
 	for _, want := range []string{
-		east.cacheKey() + "/shared-id",
-		west.cacheKey() + "/shared-id",
+		east.CacheKey() + "/shared-id",
+		west.CacheKey() + "/shared-id",
 	} {
 		if !got[want] {
 			t.Fatalf("missing scoped detail result %q in %+v", want, msgs)
@@ -172,7 +146,7 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
 	m = step(m, resourcesPageMsg{
-		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: west},
+		stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: west},
 		rowScope: west,
 		ids:      []string{"wrong-context"},
 		props:    []string{`{"Arn":"arn:west"}`},
@@ -183,7 +157,7 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 
 	east := m.browseScope()
 	m = step(m, resourcesPageMsg{
-		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: east},
+		stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: east},
 		rowScope: east,
 		ids:      []string{"right-context"},
 		props:    []string{`{"Arn":"arn:east"}`},
@@ -225,7 +199,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	m.resourceList.reset()
 
 	m = step(m, resourcesPageMsg{
-		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: group},
+		stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
 		rowScope: west,
 		ids:      []string{"shared-id"},
 		props:    []string{`{"Name":"west"}`},
@@ -233,7 +207,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	if len(m.resourceList.ids) != 1 || m.resourceList.ids[0] != "shared-id" {
 		t.Fatalf("ids after west page = %v, want [shared-id]", m.resourceList.ids)
 	}
-	if got := m.resourceList.scopes[0]; got.resourceContextID != "west" {
+	if got := m.resourceList.scopes[0]; got.RegionID != "west" {
 		t.Fatalf("row scope = %#v, want west RegionScope", got)
 	}
 	row := m.resourceList.rows[0]
@@ -249,7 +223,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	if got := row[3]; got != "west" {
 		t.Fatalf("row Name cell = %q, want west", got)
 	}
-	if _, ok := m.resourceList.refIndex[resourceRef{scope: west, identifier: "shared-id"}]; !ok {
+	if _, ok := m.resourceList.refIndex[resourceRef{Scope: west, Identifier: "shared-id"}]; !ok {
 		t.Fatal("west row was not indexed by origin+identifier")
 	}
 	if m.groupBrowse.pageLoads != 1 || !m.spinnerActive {
@@ -257,7 +231,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	}
 
 	m = step(m, resourcesPageErrMsg{
-		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: group},
+		stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
 		rowScope: east,
 		err:      errStub("denied"),
 	})
@@ -302,7 +276,7 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 
 	next := "page-2"
 	m = step(m, resourcesPageMsg{
-		stamp:     browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: group},
+		stamp:     browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
 		rowScope:  west,
 		ids:       []string{"west-1"},
 		props:     []string{`{"Name":"first"}`},
@@ -316,7 +290,7 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 	}
 
 	m = step(m, resourcesPageMsg{
-		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: group},
+		stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
 		rowScope: west,
 		ids:      []string{"west-2"},
 		props:    []string{`{"Name":"second"}`},
@@ -388,7 +362,7 @@ func TestGroupedResourcePageStaleGuardUsesGroupScopeID(t *testing.T) {
 	otherGroup := groupContextBrowseScope(config.GroupScopeID("other"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
 	m = step(m, resourcesPageMsg{
-		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: otherGroup},
+		stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: otherGroup},
 		rowScope: west,
 		ids:      []string{"wrong-group"},
 		props:    []string{`{"Name":"west"}`},
@@ -405,10 +379,10 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 	m.browseRegionScopeID = config.RegionScopeID("east")
 	east := m.browseScope()
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceDtl.resetRef(resourceRef{scope: east, identifier: "shared-id"})
+	m.resourceDtl.resetRef(resourceRef{Scope: east, Identifier: "shared-id"})
 
 	m = step(m, resourceDetailReadyMsg{
-		stamp:      browseStamp{gen: m.gen, typeName: m.aws.typeName},
+		stamp:      browseStamp{Gen: m.gen, TypeName: m.aws.typeName},
 		scope:      west,
 		identifier: "shared-id",
 		json:       `{"Arn":"arn:west"}`,
@@ -421,7 +395,7 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 	}
 
 	m = step(m, resourceDetailReadyMsg{
-		stamp:      browseStamp{gen: m.gen, typeName: m.aws.typeName},
+		stamp:      browseStamp{Gen: m.gen, TypeName: m.aws.typeName},
 		scope:      east,
 		identifier: "shared-id",
 		json:       `{"Arn":"arn:east"}`,

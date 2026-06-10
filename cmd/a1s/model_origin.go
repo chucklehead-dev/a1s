@@ -8,8 +8,8 @@ import (
 )
 
 func (m *model) originForScope(scope browseScope) groupOrigin {
-	if scope.resourceContextID != "" {
-		if rt := m.resourceRuntimeByID(scope.resourceContextID); rt != nil {
+	if scope.RegionID != "" {
+		if rt := m.resourceRuntimeByID(scope.RegionID); rt != nil {
 			identity := rt.credentialIdentity()
 			return groupOrigin{
 				Context:   firstNonEmpty(rt.alias(), string(rt.id())),
@@ -18,16 +18,16 @@ func (m *model) originForScope(scope browseScope) groupOrigin {
 				Region:    rt.region(),
 			}
 		}
-		if rc, ok := m.contextIndex.RegionScopes[scope.resourceContextID]; ok {
+		if rc, ok := m.contextIndex.RegionScopes[scope.RegionID]; ok {
 			return groupOrigin{
 				Context: firstNonEmpty(rc.Alias, string(rc.ID)),
 				Region:  rc.Region,
 			}
 		}
-		return groupOrigin{Context: string(scope.resourceContextID)}
+		return groupOrigin{Context: string(scope.RegionID)}
 	}
 	if m.aws == nil {
-		return groupOrigin{Context: scope.cacheKey()}
+		return groupOrigin{Context: scope.CacheKey()}
 	}
 	account := firstNonEmpty(m.aws.accountName, m.aws.accountID)
 	identity := account
@@ -37,7 +37,7 @@ func (m *model) originForScope(scope browseScope) groupOrigin {
 		identity = m.aws.roleName
 	}
 	return groupOrigin{
-		Context:   firstNonEmpty(m.aws.accountName, m.aws.accountID, scope.cacheKey()),
+		Context:   firstNonEmpty(m.aws.accountName, m.aws.accountID, scope.CacheKey()),
 		Identity:  identity,
 		AccountID: m.aws.accountID,
 		Region:    m.aws.region,
@@ -73,15 +73,15 @@ func resolveForScope[T any](m *model, scope browseScope, override func(*awsSessi
 	if override != nil {
 		return override(m.aws), nil
 	}
-	if id := scope.resourceContextID; id != "" {
+	if id := scope.RegionID; id != "" {
 		rt := m.resourceRuntimeByID(id)
 		if rt == nil {
 			return zero, fmt.Errorf("region scope %q is not available", id)
 		}
 		return fromRuntime(rt), nil
 	}
-	if scope.groupContextID != "" {
-		return zero, fmt.Errorf("group scope %q is not a writable resource origin", scope.groupContextID)
+	if scope.GroupID != "" {
+		return zero, fmt.Errorf("group scope %q is not a writable resource origin", scope.GroupID)
 	}
 	return fallback(), nil
 }
@@ -107,7 +107,7 @@ func (m *model) priorityDetailGetterForScope(scope browseScope) (fetch.DetailGet
 }
 
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
-	ref = ref.withScopeFallback(m.browseScope())
+	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {
 		return fetch.DetailRequest{}, fmt.Errorf("resource type is not configured")
 	}
@@ -115,40 +115,40 @@ func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.Detai
 		getter fetch.DetailGetter
 		err    error
 	)
-	if m.activeGroupScopeID != "" || ref.scope.groupContextID != "" || m.providers.detail != nil {
+	if m.activeGroupScopeID != "" || ref.Scope.GroupID != "" || m.providers.detail != nil {
 		if priority {
-			getter, err = m.priorityDetailGetterForScope(ref.scope)
+			getter, err = m.priorityDetailGetterForScope(ref.Scope)
 		} else {
-			getter, err = m.detailGetterForScope(ref.scope)
+			getter, err = m.detailGetterForScope(ref.Scope)
 		}
 		if err != nil {
 			return fetch.DetailRequest{}, err
 		}
 	}
 	return fetch.DetailRequest{
-		Scope:      ref.scope.cacheKey(),
+		Scope:      ref.Scope.CacheKey(),
 		TypeName:   m.aws.typeName,
-		Identifier: ref.identifier,
+		Identifier: ref.Identifier,
 		Getter:     getter,
-		RateKey:    m.detailRateKeyForScope(ref.scope),
+		RateKey:    m.detailRateKeyForScope(ref.Scope),
 	}, nil
 }
 
 func (m *model) detailRateKeyForScope(scope browseScope) fetch.RateKey {
-	scope = scope.withFallback(m.browseScope())
-	if id := scope.resourceContextID; id != "" {
+	scope = scope.WithFallback(m.browseScope())
+	if id := scope.RegionID; id != "" {
 		if rt := m.resourceRuntimeByID(id); rt != nil {
 			return fetch.RateKey{
 				Credential: string(rt.context.CredentialID),
 				Region:     rt.region(),
-				Scope:      scope.cacheKey(),
+				Scope:      scope.CacheKey(),
 			}
 		}
 		if rc, ok := m.contextIndex.RegionScopes[id]; ok {
 			return fetch.RateKey{
 				Credential: string(rc.CredentialID),
 				Region:     rc.Region,
-				Scope:      scope.cacheKey(),
+				Scope:      scope.CacheKey(),
 			}
 		}
 	}
@@ -156,10 +156,10 @@ func (m *model) detailRateKeyForScope(scope browseScope) fetch.RateKey {
 		return fetch.RateKey{
 			Credential: string(m.activeRegionScope.context.CredentialID),
 			Region:     m.activeRegionScope.region(),
-			Scope:      scope.cacheKey(),
+			Scope:      scope.CacheKey(),
 		}
 	}
-	return fetch.RateKey{Scope: scope.cacheKey()}
+	return fetch.RateKey{Scope: scope.CacheKey()}
 }
 
 func firstNonEmpty(values ...string) string {

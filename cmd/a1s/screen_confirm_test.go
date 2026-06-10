@@ -97,7 +97,7 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	if !m.deleteBatch.IgnoreFurtherErrors {
 		t.Fatal("delete ignore-further-errors default was not copied from config")
 	}
-	gotIDs := []string{m.deleteBatch.Targets[0].Ref.identifier, m.deleteBatch.Targets[1].Ref.identifier}
+	gotIDs := []string{m.deleteBatch.Targets[0].Ref.Identifier, m.deleteBatch.Targets[1].Ref.Identifier}
 	wantIDs := []string{sampleIDs[0], sampleIDs[2]}
 	if !reflect.DeepEqual(gotIDs, wantIDs) {
 		t.Fatalf("batch target ids = %v, want marked row order %v", gotIDs, wantIDs)
@@ -277,8 +277,8 @@ func TestCreateFromGroupOpensTargetSelection(t *testing.T) {
 	if !m.createSess.active || !m.createSess.pending {
 		t.Fatalf("createSess = %+v, want active pending", m.createSess)
 	}
-	if got := m.createSess.scopeKey; got != west.cacheKey() {
-		t.Fatalf("createSess.scopeKey = %q, want %q", got, west.cacheKey())
+	if got := m.createSess.scopeKey; got != west.CacheKey() {
+		t.Fatalf("createSess.scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if cmd == nil {
 		t.Fatal("expected schema load command after target selection")
@@ -312,10 +312,10 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 		pending:     true,
 		typeName:    m.aws.typeName,
 		targetScope: west,
-		scopeKey:    west.cacheKey(),
+		scopeKey:    west.CacheKey(),
 	}
 	if cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
-		scopeKey: east.cacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
+		scopeKey: east.CacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
 	}); cmd != nil {
 		t.Fatal("stale schema load from another origin should not launch the editor")
 	}
@@ -324,7 +324,7 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 	}
 
 	cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
-		scopeKey: west.cacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
+		scopeKey: west.CacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
 	})
 	if cmd == nil {
 		t.Fatal("expected editor command for selected origin schema")
@@ -348,7 +348,7 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 	path := newCreateSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
 	m.createSess.targetScope = west
-	m.createSess.scopeKey = west.cacheKey()
+	m.createSess.scopeKey = west.CacheKey()
 	m.createSess.desired = `{"BucketName":"b"}`
 
 	cmd := m.submitCreate()
@@ -365,8 +365,8 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 	if !ok {
 		t.Fatalf("create command returned %T, want mutationStartedMsg", createMsg)
 	}
-	if got := started.scopeKey; got != west.cacheKey() {
-		t.Fatalf("mutation scopeKey = %q, want %q", got, west.cacheKey())
+	if got := started.scopeKey; got != west.CacheKey() {
+		t.Fatalf("mutation scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if mut.gotDesired != m.createSess.desired {
 		t.Fatalf("mutator desired = %q, want %q", mut.gotDesired, m.createSess.desired)
@@ -384,7 +384,7 @@ func newCreateSess(m *model, body string) string {
 		active:      true,
 		typeName:    m.aws.typeName,
 		targetScope: scope,
-		scopeKey:    scope.cacheKey(),
+		scopeKey:    scope.CacheKey(),
 		path:        path,
 		schema:      confirmTestSchema,
 		parsed:      confirmTestParsed(),
@@ -649,10 +649,10 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 	m, east, west := groupedEditModel(t)
 	path := newCreateSess(&m, "BucketName: b\n")
 	m.createSess.targetScope = west
-	m.createSess.scopeKey = west.cacheKey()
+	m.createSess.scopeKey = west.CacheKey()
 
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: east.cacheKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: east.CacheKey(), typeName: m.aws.typeName,
 		identifier: "wrong", sourcePath: path,
 	})
 	m = next.(model)
@@ -661,7 +661,7 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 	}
 
 	next, cmd = m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: west.cacheKey(), typeName: m.aws.typeName,
+		op: mutationCreate, gen: m.gen, scopeKey: west.CacheKey(), typeName: m.aws.typeName,
 		identifier: "created", sourcePath: path,
 	})
 	m = next.(model)

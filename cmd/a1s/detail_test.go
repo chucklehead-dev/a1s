@@ -16,7 +16,7 @@ func TestDetailResultToMsg(t *testing.T) {
 		got := detailResultToMsg(fetch.FetchResult{
 			Gen: 7, Identifier: "res-1", JSON: `{"Arn":"a"}`,
 		})
-		want := resourceDetailReadyMsg{stamp: browseStamp{gen: 7}, identifier: "res-1", json: `{"Arn":"a"}`}
+		want := resourceDetailReadyMsg{stamp: browseStamp{Gen: 7}, identifier: "res-1", json: `{"Arn":"a"}`}
 		if got != want {
 			t.Errorf("got %+v, want %+v", got, want)
 		}
@@ -25,8 +25,8 @@ func TestDetailResultToMsg(t *testing.T) {
 	t.Run("error preserves gen+identifier and carries err", func(t *testing.T) {
 		boom := errors.New("get resource failed")
 		got := detailResultToMsg(fetch.FetchResult{Gen: 3, Identifier: "res-2", Err: boom})
-		if got.stamp.gen != 3 || got.identifier != "res-2" {
-			t.Errorf("attribution lost: gen=%d id=%q", got.stamp.gen, got.identifier)
+		if got.stamp.Gen != 3 || got.identifier != "res-2" {
+			t.Errorf("attribution lost: gen=%d id=%q", got.stamp.Gen, got.identifier)
 		}
 		if got.err != boom {
 			t.Errorf("err = %v, want the original error", got.err)

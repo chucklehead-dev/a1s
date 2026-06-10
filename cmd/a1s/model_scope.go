@@ -70,14 +70,14 @@ func (m *model) openDeleteOverlay() tea.Cmd {
 // target: the open detail resource on the detail screen, otherwise the selected
 // list row.
 func (m *model) activeResourceID() string {
-	return m.activeResourceRef().identifier
+	return m.activeResourceRef().Identifier
 }
 
 func (m *model) activeResourceRef() resourceRef {
 	if m.state == screenResourceDetail {
 		return m.resourceDtl.ref(m)
 	}
-	return m.resourceList.selectedRef(m).withScopeFallback(m.browseScope())
+	return m.resourceList.selectedRef(m).WithScopeFallback(m.browseScope())
 }
 
 // prewarmTypeInfoCmd best-effort populates the type-description cache for the
@@ -142,7 +142,7 @@ func (m *model) schemaKey(typeName string) string {
 }
 
 func schemaKeyForScope(scope browseScope, typeName string) string {
-	return scope.cacheKey() + "/" + typeName
+	return scope.CacheKey() + "/" + typeName
 }
 
 // listKey identifies a (scope, type) pair for the session list-row cache. It
@@ -253,10 +253,10 @@ func (m *model) startResourceList() tea.Cmd {
 // view, bypassing the cache.
 func (m *model) refreshDetail() tea.Cmd {
 	ref := m.resourceDtl.ref(m)
-	if ref.identifier == "" || m.fetch == nil {
+	if ref.Identifier == "" || m.fetch == nil {
 		return nil
 	}
-	m.fetch.Invalidate(ref.scope.cacheKey(), m.aws.typeName, ref.identifier)
+	m.fetch.Invalidate(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier)
 	m.resourceDtl.resetRef(ref) // show "loading…" again
 	req, err := m.detailRequestForRef(ref, true)
 	if err != nil {

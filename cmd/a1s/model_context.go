@@ -198,11 +198,11 @@ func (m *model) loadGroupResourcePageCmd(member *resourceContextRuntime, targetS
 }
 
 func (m *model) groupMemberByScope(scope browseScope) *resourceContextRuntime {
-	if scope.resourceContextID == "" {
+	if scope.RegionID == "" {
 		return nil
 	}
 	for _, member := range m.activeGroupMembers {
-		if member.id() == scope.resourceContextID {
+		if member.id() == scope.RegionID {
 			return member
 		}
 	}
@@ -217,9 +217,9 @@ type groupOrigin struct {
 }
 
 func (m *model) groupOriginForScope(scope browseScope) groupOrigin {
-	out := groupOrigin{Context: string(scope.resourceContextID)}
+	out := groupOrigin{Context: string(scope.RegionID)}
 	if out.Context == "" {
-		out.Context = scope.cacheKey()
+		out.Context = scope.CacheKey()
 	}
 	member := m.groupMemberByScope(scope)
 	if member == nil {
@@ -278,8 +278,8 @@ func (m *model) recordGroupListingError(msg resourcesPageErrMsg) {
 	member := m.groupMemberByScope(msg.rowScope)
 	err := listingError{
 		GroupScopeID:  m.activeGroupScopeID,
-		RegionScopeID: msg.rowScope.resourceContextID,
-		ResourceType:  msg.stamp.typeName,
+		RegionScopeID: msg.rowScope.RegionID,
+		ResourceType:  msg.stamp.TypeName,
 		OccurredAt:    time.Now(),
 		Err:           msg.err,
 	}
@@ -305,7 +305,7 @@ func (m *model) groupListingErrorCount() int {
 }
 
 func (m *model) loadGroupResourceDetail(ref resourceRef) tea.Cmd {
-	member := m.groupMemberByScope(ref.scope)
+	member := m.groupMemberByScope(ref.Scope)
 	if member == nil {
 		return nil
 	}

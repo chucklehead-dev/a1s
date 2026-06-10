@@ -47,7 +47,7 @@ func (s *confirmScreen) openDeleteBatch(typeName string, targets []deleteTarget)
 	s.typeName = typeName
 	s.identifier = ""
 	if len(targets) == 1 {
-		s.identifier = targets[0].Ref.identifier
+		s.identifier = targets[0].Ref.Identifier
 	}
 	s.deleteRows = append(s.deleteRows[:0], targets...)
 	s.summary = ""
@@ -166,7 +166,7 @@ func (s *confirmScreen) deleteTargetLines() []string {
 		target := s.deleteRows[0]
 		lines := []string{
 			dimStyle.Render("identifier:"),
-			accentStyle.Render(target.Ref.identifier),
+			accentStyle.Render(target.Ref.Identifier),
 		}
 		if target.ContextAlias != "" || target.Region != "" {
 			lines = append(lines, dimStyle.Render("scope: ")+strings.TrimSpace(target.ContextAlias+" "+target.Region))
@@ -185,7 +185,7 @@ func (s *confirmScreen) deleteTargetLines() []string {
 	}
 	for i := 0; i < shown; i++ {
 		target := s.deleteRows[i]
-		lines = append(lines, fmt.Sprintf("%-18s  %-12s  %s", target.ContextAlias, target.Region, target.Ref.identifier))
+		lines = append(lines, fmt.Sprintf("%-18s  %-12s  %s", target.ContextAlias, target.Region, target.Ref.Identifier))
 	}
 	if shown < len(s.deleteRows) {
 		lines = append(lines, dimStyle.Render(fmt.Sprintf("… %d more target(s)", len(s.deleteRows)-shown)))

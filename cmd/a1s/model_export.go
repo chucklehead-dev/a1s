@@ -131,22 +131,22 @@ func (m *model) exportAllPropertiesMissingRefs() []resourceRef {
 	missing := make([]resourceRef, 0, len(m.resourceList.ids))
 	for i := range m.resourceList.ids {
 		ref := resourceRef{
-			scope:      m.resourceList.scopeAt(m, i),
-			identifier: m.resourceList.ids[i],
+			Scope:      m.resourceList.scopeAt(m, i),
+			Identifier: m.resourceList.ids[i],
 		}
 		if !m.exportDetailCached(ref) {
-			missing = append(missing, ref.withScopeFallback(m.browseScope()))
+			missing = append(missing, ref.WithScopeFallback(m.browseScope()))
 		}
 	}
 	return missing
 }
 
 func (m *model) exportDetailCached(ref resourceRef) bool {
-	ref = ref.withScopeFallback(m.browseScope())
+	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil || m.fetch == nil {
 		return false
 	}
-	_, ok := m.fetch.Cached(ref.scope.cacheKey(), m.aws.typeName, ref.identifier)
+	_, ok := m.fetch.Cached(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier)
 	return ok
 }
 
@@ -187,7 +187,7 @@ func (m *model) enqueueExportDetails(refs []resourceRef) error {
 }
 
 func (m *model) exportDetailRequest(ref resourceRef) (fetch.DetailRequest, error) {
-	ref = ref.withScopeFallback(m.browseScope())
+	ref = ref.WithScopeFallback(m.browseScope())
 	return m.detailRequestForRef(ref, true)
 }
 
@@ -213,9 +213,9 @@ func (m *model) flushExportReadyRows() {
 	job := &m.saveExport.job
 	for job.active && job.written < job.total {
 		ref := resourceRef{
-			scope:      m.resourceList.scopeAt(m, job.written),
-			identifier: m.resourceList.ids[job.written],
-		}.withScopeFallback(m.browseScope())
+			Scope:      m.resourceList.scopeAt(m, job.written),
+			Identifier: m.resourceList.ids[job.written],
+		}.WithScopeFallback(m.browseScope())
 		if !m.exportDetailCached(ref) {
 			return
 		}
@@ -259,8 +259,8 @@ func (m *model) exportAllPropertiesRow(idx int) (map[string]any, error) {
 		return nil, fmt.Errorf("row %d is out of range", idx)
 	}
 	ref := resourceRef{
-		scope:      m.resourceList.scopeAt(m, idx),
-		identifier: m.resourceList.ids[idx],
+		Scope:      m.resourceList.scopeAt(m, idx),
+		Identifier: m.resourceList.ids[idx],
 	}
 	raw, err := m.exportDetailJSON(ref)
 	if err != nil {
@@ -268,14 +268,14 @@ func (m *model) exportAllPropertiesRow(idx int) (map[string]any, error) {
 	}
 	out, err := parseExportProperties(raw)
 	if err != nil {
-		return nil, fmt.Errorf("decode properties for %s: %w", ref.identifier, err)
+		return nil, fmt.Errorf("decode properties for %s: %w", ref.Identifier, err)
 	}
 	if m.resourceList.showGroupOrigins {
-		origin := m.groupOriginForScope(ref.scope)
+		origin := m.groupOriginForScope(ref.Scope)
 		out["AccountID"] = origin.AccountID
 		out["Region"] = origin.Region
 	}
-	out["Identifier"] = ref.identifier
+	out["Identifier"] = ref.Identifier
 	return out, nil
 }
 
@@ -286,16 +286,16 @@ func (m *model) exportAllPropertiesRow(idx int) (map[string]any, error) {
 // A miss therefore means the entry was evicted between check and read; fail
 // the row so the job surfaces it instead of blocking on a network call.
 func (m *model) exportDetailJSON(ref resourceRef) (string, error) {
-	ref = ref.withScopeFallback(m.browseScope())
+	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {
 		return "", fmt.Errorf("save/export applies to the resource list")
 	}
 	if m.fetch == nil {
 		return "", fmt.Errorf("detail fetcher is not configured")
 	}
-	raw, ok := m.fetch.Cached(ref.scope.cacheKey(), m.aws.typeName, ref.identifier)
+	raw, ok := m.fetch.Cached(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier)
 	if !ok {
-		return "", fmt.Errorf("detail for %s is no longer cached", ref.identifier)
+		return "", fmt.Errorf("detail for %s is no longer cached", ref.Identifier)
 	}
 	return raw, nil
 }

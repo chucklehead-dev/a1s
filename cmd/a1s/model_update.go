@@ -126,7 +126,7 @@ func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
 
 func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	// Clear the list loading flag only for the current generation's page load.
-	if msg.stamp.staleFor(m) {
+	if msg.stamp.StaleFor(m.browseSnapshot()) {
 		return
 	}
 	if m.activeGroupScopeID != "" {
@@ -138,7 +138,7 @@ func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	m.resourceList.err = ""
 	m.spinnerActive = false
 	m.resourceList.loading = false
-	m.showErrorModal("Could not load resources", msg.err, m.resourceErrorFields("ListResources", msg.stamp.typeName, msg.stamp.targetScope(m))...)
+	m.showErrorModal("Could not load resources", msg.err, m.resourceErrorFields("ListResources", msg.stamp.TypeName, msg.stamp.TargetScope(m.browseSnapshot()))...)
 }
 
 func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
@@ -146,20 +146,20 @@ func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 	wait := waitForDetail(m.fetch.Results())
 	// Drop stale results (superseded generation or a different type). The stamp
 	// carries no target scope — details patch by row ref below.
-	if msg.stamp.staleFor(m) {
+	if msg.stamp.StaleFor(m.browseSnapshot()) {
 		return wait
 	}
 	ref := msg.resourceRef(m)
-	detailOpen := m.state == screenResourceDetail && m.resourceDtl.ref(m).matches(ref)
+	detailOpen := m.state == screenResourceDetail && m.resourceDtl.ref(m).Matches(ref)
 	renderDetail := detailOpen && !m.resourceDtl.loaded
 	if msg.err == nil {
 		if m.fetch != nil {
-			typeName := msg.stamp.typeName
+			typeName := msg.stamp.TypeName
 			if typeName == "" && m.aws != nil {
 				typeName = m.aws.typeName
 			}
 			if typeName != "" {
-				m.fetch.Store(ref.scope.cacheKey(), typeName, msg.identifier, msg.json)
+				m.fetch.Store(ref.Scope.CacheKey(), typeName, msg.identifier, msg.json)
 			}
 		}
 		m.resourceList.patchDetailRef(m, ref)
@@ -171,7 +171,7 @@ func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 	} else if renderDetail {
 		// Surface the error only for the fetch the open detail view is waiting on.
 		m.resourceDtl.showErrorRef(ref, msg.err)
-		m.showErrorModal("Could not load resource detail", msg.err, m.resourceErrorFields("GetResource", msg.stamp.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
+		m.showErrorModal("Could not load resource detail", msg.err, m.resourceErrorFields("GetResource", msg.stamp.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
 	}
 	m.handleExportDetailReady(msg, ref)
 	m.spinnerActive = m.saveExport.job.active || !m.fetch.Idle()
@@ -193,7 +193,7 @@ func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
 	}
 	parsed, _ := props.ParseSchemaForCreate(msg.schema)
 	if msg.schema != "" || msg.provisioning != "" {
-		scope := browseScopeFromCacheKey(msg.scopeKey).withFallback(m.browseScope())
+		scope := browseScopeFromCacheKey(msg.scopeKey).WithFallback(m.browseScope())
 		m.createSchemaCache[schemaKeyForScope(scope, msg.typeName)] = createSchemaEntry{raw: msg.schema, parsed: parsed, provisioning: msg.provisioning}
 	}
 	if m.createSess.active && m.createSess.pending && m.createSess.typeName == msg.typeName {

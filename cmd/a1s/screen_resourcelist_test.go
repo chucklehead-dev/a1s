@@ -73,7 +73,7 @@ func TestResourceColumnWindowPinsMarkAndIdentifier(t *testing.T) {
 	s.ids = []string{"id"}
 	s.cols = []string{"A", "B", "C", "D", "E"}
 	s.rows = []table.Row{{"*", "id", "a", "b", "c", "d", "e"}}
-	s.tbl.SetMarks(map[resourceRef]struct{}{{identifier: "id"}: {}})
+	s.tbl.SetMarks(map[resourceRef]struct{}{{Identifier: "id"}: {}})
 	s.columnOffset = 2
 
 	if got, want := columnTitles(s.columns()), []string{"M", "Identifier", "C", "D"}; !reflect.DeepEqual(got, want) {
@@ -116,7 +116,7 @@ func TestResourceFilterSelectedRefUsesVisibleKey(t *testing.T) {
 	m.resourceList.applyFilter(&m, "bucket-beta")
 
 	ref := m.resourceList.selectedRef(&m)
-	if ref.identifier != "bucket-beta" {
+	if ref.Identifier != "bucket-beta" {
 		t.Fatalf("selected ref = %#v, want bucket-beta", ref)
 	}
 }

@@ -20,7 +20,7 @@ func (m *model) handleMutationStarted(msg mutationStartedMsg) tea.Cmd {
 		m.status = msg.op.verb() + " submitted: " + id
 		m.spinnerActive = false
 		if msg.op == mutationUpdate {
-			ref := resourceRef{scope: browseScopeFromCacheKey(msg.scopeKey), identifier: msg.identifier}
+			ref := resourceRef{Scope: browseScopeFromCacheKey(msg.scopeKey), Identifier: msg.identifier}
 			if m.editSess.path == msg.sourcePath {
 				m.clearEditSession()
 			} else {
@@ -114,7 +114,7 @@ func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
 	}
 	m.status = msg.op.verb() + "d " + id // create->created, delete->deleted, update->updated
 	if msg.op == mutationUpdate {
-		return m.afterUpdate(resourceRef{scope: browseScopeFromCacheKey(msg.scopeKey), identifier: msg.identifier})
+		return m.afterUpdate(resourceRef{Scope: browseScopeFromCacheKey(msg.scopeKey), Identifier: msg.identifier})
 	}
 	return m.reloadResourceList()
 }
@@ -140,7 +140,7 @@ func (m *model) submitCreate() tea.Cmd {
 	m.status = "creating " + typ + "…"
 	m.spinnerActive = true
 	m.propagateSize()
-	return tea.Batch(m.spinner.Tick, createResourceCmd(mut, m.gen, typ, scope.cacheKey(), desired, m.createSess.path))
+	return tea.Batch(m.spinner.Tick, createResourceCmd(mut, m.gen, typ, scope.CacheKey(), desired, m.createSess.path))
 }
 
 // submitUpdate issues UpdateResource for the validated patch. The session/temp
@@ -153,29 +153,29 @@ func (m *model) submitUpdate() tea.Cmd {
 	}
 	typ, id, patch := m.editSess.typeName, m.editSess.identifier, m.editSess.patch
 	ref := m.editSess.resourceRef(m.browseScope())
-	mut, err := m.mutatorForScope(ref.scope)
+	mut, err := m.mutatorForScope(ref.Scope)
 	if err != nil {
 		m.cancelEdit("")
 		m.showErrorModal("Could not update resource", err,
-			m.resourceErrorFields("UpdateResource", typ, ref.scope, errorModalField{Label: "identifier", Value: id})...)
+			m.resourceErrorFields("UpdateResource", typ, ref.Scope, errorModalField{Label: "identifier", Value: id})...)
 		return nil
 	}
 	m.overlay = overlayNone
 	m.status = "updating " + id + "…"
 	m.spinnerActive = true
 	m.propagateSize()
-	return tea.Batch(m.spinner.Tick, updateResourceCmd(mut, m.gen, typ, ref.scope.cacheKey(), id, patch, m.editSess.path))
+	return tea.Batch(m.spinner.Tick, updateResourceCmd(mut, m.gen, typ, ref.Scope.CacheKey(), id, patch, m.editSess.path))
 }
 
 // afterUpdate refreshes the UI after a successful update: it invalidates the
 // resource's cached detail, then refreshes the open detail view in place when
 // we're on it, else re-pages the whole list.
 func (m *model) afterUpdate(ref resourceRef) tea.Cmd {
-	ref = ref.withScopeFallback(m.browseScope())
-	if m.fetch != nil && ref.identifier != "" {
-		m.fetch.Invalidate(ref.scope.cacheKey(), m.aws.typeName, ref.identifier)
+	ref = ref.WithScopeFallback(m.browseScope())
+	if m.fetch != nil && ref.Identifier != "" {
+		m.fetch.Invalidate(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier)
 	}
-	if m.state == screenResourceDetail && m.resourceDtl.ref(m).matches(ref) {
+	if m.state == screenResourceDetail && m.resourceDtl.ref(m).Matches(ref) {
 		return m.refreshDetail()
 	}
 	return m.reloadResourceList()
@@ -190,7 +190,7 @@ func (m *model) acceptMutationResult(op mutationOp, gen int, scopeKey, typeName,
 			if m.createSess.path != sourcePath {
 				return false
 			}
-			return scopeKey == m.createSess.browseScope(m.browseScope()).cacheKey()
+			return scopeKey == m.createSess.browseScope(m.browseScope()).CacheKey()
 		}
 		return scopeKey == m.browseScopeKey()
 	}
@@ -203,7 +203,7 @@ func (m *model) acceptMutationResult(op mutationOp, gen int, scopeKey, typeName,
 	if m.editSess.path != sourcePath {
 		return false
 	}
-	return scopeKey == m.editSess.resourceRef(m.browseScope()).scope.cacheKey()
+	return scopeKey == m.editSess.resourceRef(m.browseScope()).Scope.CacheKey()
 }
 
 func mutationErrorTitle(op mutationOp, identifier string) string {

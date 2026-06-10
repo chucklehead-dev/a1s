@@ -29,7 +29,7 @@ func loadResourcesForTargetScopeCmd(lister resourceLister, gen int, typeName str
 	if pageSize <= 0 {
 		pageSize = 25
 	}
-	stamp := browseStamp{gen: gen, typeName: typeName, scope: targetScope}
+	stamp := browseStamp{Gen: gen, TypeName: typeName, Scope: targetScope}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 		defer cancel()
@@ -51,11 +51,11 @@ func loadResourceDetailForRefCmd(getter fetch.DetailGetter, gen int, typeName st
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 		defer cancel()
-		raw, err := getter.GetDetail(ctx, typeName, ref.identifier)
+		raw, err := getter.GetDetail(ctx, typeName, ref.Identifier)
 		return resourceDetailReadyMsg{
-			stamp:      browseStamp{gen: gen, typeName: typeName},
-			scope:      ref.scope,
-			identifier: ref.identifier,
+			stamp:      browseStamp{Gen: gen, TypeName: typeName},
+			scope:      ref.Scope,
+			identifier: ref.Identifier,
 			json:       raw,
 			err:        err,
 		}
