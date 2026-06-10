@@ -140,10 +140,28 @@ func init() {
 	}
 }
 
+// overlayRenderMode declares how an open overlay composes into the shell frame.
+// It lives on the registry entry so registering an overlay decides its
+// rendering too — there is no second dispatch to update in shell_view.go.
+type overlayRenderMode int
+
+const (
+	// overlayRenderFullBody replaces the shell body with the overlay's view.
+	overlayRenderFullBody overlayRenderMode = iota
+	// overlayRenderPrompt renders the overlay as the command prompt line; the
+	// body keeps showing the underlying screen. Entries with this mode must set
+	// the prompt closure.
+	overlayRenderPrompt
+	// overlayRenderCenteredModal composites the overlay's view centered over
+	// the underlying screen's body.
+	overlayRenderCenteredModal
+)
+
 // overlayRegistry is the single registration point for overlays, collapsing the
 // former switches in updateOverlay, the overlay arm of activeBody, overlayLabel,
-// and the overlay arm of textEntryFocused. Unlike screenRegistry it IS a plain
-// var literal: its entries hold only get/filterActive closures over the passed
+// the overlay arm of textEntryFocused, and the render-mode/prompt dispatch in
+// shellBody/shellPrompt/commandPromptVisible/shellStyles. Unlike screenRegistry
+// it IS a plain var literal: its entries hold only closures over the passed
 // model and no back handlers, so nothing in its initializer reaches a function
 // that reads this var — no init cycle to dodge.
 var overlayRegistry = map[overlayKind]overlayEntry{
@@ -151,11 +169,16 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		get:          func(m *model) screenController { return &m.resourceType },
 		label:        "command",
 		filterActive: func(m *model) bool { return m.resourceType.prompt.Focused() },
+		render:       overlayRenderPrompt,
+		prompt:       func(m *model) string { return m.resourceType.promptLine() },
 	},
 	overlayResourceFilter: {
 		get:          func(m *model) screenController { return &m.resourceFilter },
 		label:        "filter",
 		filterActive: func(m *model) bool { return m.resourceFilter.prompt.Focused() },
+		render:       overlayRenderPrompt,
+		prompt:       func(m *model) string { return m.resourceFilter.promptLine() },
+		promptBorder: func() string { return filterFrameColor },
 	},
 	overlayColumns: {
 		get:   func(m *model) screenController { return &m.columnPicker },
@@ -188,6 +211,7 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		get:          func(m *model) screenController { return &m.saveExport },
 		label:        "save/export",
 		filterActive: func(m *model) bool { return m.saveExport.form.Focused(saveExportPathField) },
+		render:       overlayRenderCenteredModal,
 	},
 	overlayPrefetchWarning: {
 		get:   func(m *model) screenController { return &m.prefetchWarn },
@@ -200,8 +224,9 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// filterActive nil: a y/n modal with no text entry.
 	},
 	overlayError: {
-		get:   func(m *model) screenController { return &m.errorModal },
-		label: "error",
+		get:    func(m *model) screenController { return &m.errorModal },
+		label:  "error",
+		render: overlayRenderCenteredModal,
 		// filterActive nil: read-only modal with no text entry.
 	},
 	overlayCredentialPrompt: {
@@ -222,9 +247,16 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 // filterActive reports whether a text-entry/filter is focused (nil when the
 // overlay has no such input — e.g. the column picker, which deliberately does
 // NOT suppress global keys while its Available filter is active, preserving
-// prior behaviour).
+// prior behaviour). render declares frame composition (zero value: the overlay
+// view replaces the body); prompt supplies the prompt line for
+// overlayRenderPrompt entries; promptBorder optionally overrides the prompt
+// border color while the overlay is open (a closure because theme application
+// reassigns the package color vars at startup).
 type overlayEntry struct {
 	get          func(m *model) screenController
 	label        string
 	filterActive func(m *model) bool
+	render       overlayRenderMode
+	prompt       func(m *model) string
+	promptBorder func() string
 }

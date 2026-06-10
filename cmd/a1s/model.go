@@ -27,6 +27,10 @@ const (
 	screenResourceList
 	screenResourceDetail
 	screenContextTable
+
+	// screenEnd marks the end of the enum for registry-completeness tests; keep
+	// it last when adding screens.
+	screenEnd
 )
 
 // overlayKind identifies a modal picker layered over the resource browser.
@@ -47,6 +51,10 @@ const (
 	overlayError
 	overlayCredentialPrompt
 	overlayCredentialEncryption
+
+	// overlayKindEnd marks the end of the enum for registry-completeness tests;
+	// keep it last when adding overlays.
+	overlayKindEnd
 )
 
 type model struct {

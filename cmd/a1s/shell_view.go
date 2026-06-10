@@ -41,8 +41,8 @@ func (m model) shellView() string {
 
 func (m model) shellStyles() tuishell.RenderStyles {
 	promptBorder := paletteBorderColor
-	if m.overlay == overlayResourceFilter {
-		promptBorder = filterFrameColor
+	if e, ok := overlayRegistry[m.overlay]; ok && e.promptBorder != nil {
+		promptBorder = e.promptBorder()
 	}
 	return tuishell.RenderStyles{
 		HeaderLabel:       headerLabelStyle,
@@ -54,28 +54,31 @@ func (m model) shellStyles() tuishell.RenderStyles {
 }
 
 func (m model) shellPrompt() string {
-	if !m.commandPromptVisible() {
-		return ""
+	if e, ok := overlayRegistry[m.overlay]; ok && e.render == overlayRenderPrompt {
+		return e.prompt(&m)
 	}
-	if m.overlay == overlayResourceFilter {
-		return m.resourceFilter.promptLine()
+	// The resource-type screen IS the command prompt when no overlay is open.
+	if m.overlay == overlayNone && m.state == screenResourceType {
+		return m.resourceType.promptLine()
 	}
-	return m.resourceType.promptLine()
+	return ""
 }
 
 func (m model) commandPromptVisible() bool {
-	return m.overlay == overlayTypePalette || m.overlay == overlayResourceFilter || (m.overlay == overlayNone && m.state == screenResourceType)
+	if e, ok := overlayRegistry[m.overlay]; ok && e.render == overlayRenderPrompt {
+		return true
+	}
+	return m.overlay == overlayNone && m.state == screenResourceType
 }
 
 func (m model) shellBody() string {
-	if m.overlay == overlayTypePalette || m.overlay == overlayResourceFilter {
-		return m.underlyingBody()
-	}
-	if m.overlay == overlaySaveExport {
-		return m.bodyWithModal(m.underlyingBody(), modalBox(m.saveExport.view(&m), m.bodyWidth(), m.bodyHeight()))
-	}
-	if m.overlay == overlayError {
-		return m.bodyWithModal(m.underlyingBody(), modalBox(m.errorModal.view(&m), m.bodyWidth(), m.bodyHeight()))
+	if e, ok := overlayRegistry[m.overlay]; ok {
+		switch e.render {
+		case overlayRenderPrompt:
+			return m.underlyingBody()
+		case overlayRenderCenteredModal:
+			return m.bodyWithModal(m.underlyingBody(), modalBox(e.get(&m).view(&m), m.bodyWidth(), m.bodyHeight()))
+		}
 	}
 	if m.overlay == overlayNone && m.state == screenResourceType {
 		return ""
