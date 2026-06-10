@@ -115,7 +115,6 @@ type ssoAccountRoleBatch struct {
 	err    error
 }
 
-//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string, emit func(AccountRoleUpdate) bool) ([]AccountRole, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -127,56 +126,84 @@ func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for acct := range jobs {
-				items, err := l.listRolesForAccount(ctx, token, acct)
-				select {
-				case results <- ssoAccountRoleBatch{update: AccountRoleUpdate{Items: items, AccountsCompleted: 1}, err: err}:
-				case <-ctx.Done():
-					return
-				}
-				if err != nil {
-					cancel()
-					return
-				}
-			}
+			l.roleWorker(ctx, cancel, token, jobs, results)
 		}()
 	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		defer close(jobs)
-		accountPager := sso.NewListAccountsPaginator(l.SSO, &sso.ListAccountsInput{
-			AccessToken: &token,
-			MaxResults:  aws.Int32(100),
-		})
-		for accountPager.HasMorePages() {
-			page, err := accountPager.NextPage(ctx)
-			if err != nil {
-				sendSsoAccountRoleBatch(ctx, results, ssoAccountRoleBatch{err: fmt.Errorf("list accounts: %w", err)})
-				cancel()
-				return
-			}
-			for _, acct := range page.AccountList {
-				accountID := aws.ToString(acct.AccountId)
-				if accountID == "" {
-					continue
-				}
-				if !sendSsoAccountRoleBatch(ctx, results, ssoAccountRoleBatch{update: AccountRoleUpdate{AccountsDiscovered: 1}}) {
-					return
-				}
-				select {
-				case jobs <- ssoAccountInfo{id: accountID, name: aws.ToString(acct.AccountName)}:
-				case <-ctx.Done():
-					return
-				}
-			}
-		}
+		l.pageAccountsIntoJobs(ctx, cancel, token, jobs, results)
 	}()
 	go func() {
 		wg.Wait()
 		close(results)
 	}()
 
+	items, err := collectAccountRoleBatches(ctx, cancel, results, emit)
+	if err != nil {
+		return nil, err
+	}
+	sortAccountRoles(items)
+	return items, nil
+}
+
+// roleWorker drains account jobs, listing each account's roles and reporting
+// one completed-account batch per job. The first role-listing error cancels
+// the whole fan-out.
+func (l SSOAccountLister) roleWorker(ctx context.Context, cancel context.CancelFunc, token string, jobs <-chan ssoAccountInfo, results chan<- ssoAccountRoleBatch) {
+	for acct := range jobs {
+		items, err := l.listRolesForAccount(ctx, token, acct)
+		select {
+		case results <- ssoAccountRoleBatch{update: AccountRoleUpdate{Items: items, AccountsCompleted: 1}, err: err}:
+		case <-ctx.Done():
+			return
+		}
+		if err != nil {
+			cancel()
+			return
+		}
+	}
+}
+
+// pageAccountsIntoJobs pages the SSO account list, reporting each discovered
+// account as a progress batch and queueing it for role listing. A paging
+// error is reported as a batch and cancels the whole fan-out.
+func (l SSOAccountLister) pageAccountsIntoJobs(ctx context.Context, cancel context.CancelFunc, token string, jobs chan<- ssoAccountInfo, results chan<- ssoAccountRoleBatch) {
+	accountPager := sso.NewListAccountsPaginator(l.SSO, &sso.ListAccountsInput{
+		AccessToken: &token,
+		MaxResults:  aws.Int32(100),
+	})
+	for accountPager.HasMorePages() {
+		page, err := accountPager.NextPage(ctx)
+		if err != nil {
+			sendSsoAccountRoleBatch(ctx, results, ssoAccountRoleBatch{err: fmt.Errorf("list accounts: %w", err)})
+			cancel()
+			return
+		}
+		for _, acct := range page.AccountList {
+			accountID := aws.ToString(acct.AccountId)
+			if accountID == "" {
+				continue
+			}
+			if !sendSsoAccountRoleBatch(ctx, results, ssoAccountRoleBatch{update: AccountRoleUpdate{AccountsDiscovered: 1}}) {
+				return
+			}
+			select {
+			case jobs <- ssoAccountInfo{id: accountID, name: aws.ToString(acct.AccountName)}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+}
+
+// collectAccountRoleBatches drains the results stream until the workers
+// close it: it aggregates completed rows, forwards non-empty updates to emit,
+// and converts the first batch error — or an emit-requested stop — into the
+// returned error. Batches after the first error are drained and discarded so
+// the in-flight workers can finish.
+func collectAccountRoleBatches(ctx context.Context, cancel context.CancelFunc, results <-chan ssoAccountRoleBatch, emit func(AccountRoleUpdate) bool) ([]AccountRole, error) {
 	items := make([]AccountRole, 0, 64)
 	var firstErr error
 	for batch := range results {
@@ -191,19 +218,16 @@ func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string
 		items = append(items, batch.update.Items...)
 		if emit != nil && !emptyAccountRoleUpdate(batch.update) && !emit(batch.update) {
 			cancel()
-			if firstErr == nil {
-				if err := ctx.Err(); err != nil {
-					firstErr = err
-				} else {
-					firstErr = context.Canceled
-				}
+			if err := ctx.Err(); err != nil {
+				firstErr = err
+			} else {
+				firstErr = context.Canceled
 			}
 		}
 	}
 	if firstErr != nil {
 		return nil, firstErr
 	}
-	sortAccountRoles(items)
 	return items, nil
 }
 
