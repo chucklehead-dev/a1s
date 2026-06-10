@@ -1,0 +1,482 @@
+package testworld
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/chucklehead-dev/a1s/internal/config"
+	"gopkg.in/yaml.v3"
+)
+
+type GenerateOptions struct {
+	Seed        int64
+	Profile     string
+	CorpusDir   string
+	TypeCount   int
+	RowsPerType int
+}
+
+func Generate(opts GenerateOptions) (World, error) {
+	profile := opts.Profile
+	if profile == "" {
+		profile = ProfileListBasic
+	}
+	if !knownProfile(profile) {
+		return World{}, fmt.Errorf("unknown swarm profile %q", profile)
+	}
+	seed := opts.Seed
+	if seed == 0 {
+		seed = 1
+	}
+	typeCount := opts.TypeCount
+	if typeCount <= 0 {
+		typeCount = typeCountForProfile(profile)
+	}
+	rowsPerType := opts.RowsPerType
+	if rowsPerType <= 0 {
+		rowsPerType = rowsForProfile(profile)
+	}
+
+	corpus, err := LoadCorpus(CorpusOptions{Dir: opts.CorpusDir})
+	if err != nil {
+		return World{}, err
+	}
+	rng := rand.New(rand.NewSource(seed))
+	selected := pickTypes(corpus, rng, profile, typeCount)
+	if len(selected) == 0 {
+		return World{}, fmt.Errorf("no types selected")
+	}
+
+	world := World{
+		Seed:         seed,
+		SwarmProfile: profile,
+		Accounts:     []Account{{ID: "111111111111", Name: "Mock"}},
+		Regions:      []string{"us-east-1"},
+		Oracle: Oracle{
+			IdentifiersByKey: map[string][]string{},
+			DetailKeys:       map[string][]string{},
+			Aliases:          map[string]string{},
+		},
+		AWSMock: AWSMock{
+			RequireSignedRequests: true,
+			AllowedServices:       []string{"sts", "cloudformation", "cloudcontrol"},
+			ExpectedCalls: []ExpectedCall{
+				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
+				{Service: "cloudformation", Operation: "ListTypes", Min: 1},
+				{Service: "cloudformation", Operation: "DescribeType", Min: 1},
+				{Service: "cloudcontrol", Operation: "ListResources", Min: 1},
+			},
+		},
+	}
+	if profile == ProfileGroupErrors {
+		world.Regions = []string{"us-east-1", "us-west-2"}
+	}
+
+	for i, doc := range selected {
+		alias := fmt.Sprintf("tw%d", i)
+		if i == 0 {
+			alias = aliasForType(doc.TypeName)
+		}
+		world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: doc.TypeName, Alias: alias})
+		world.Schemas = append(world.Schemas, SchemaFixture{
+			TypeName:         doc.TypeName,
+			ProvisioningType: doc.ProvisioningType,
+			Schema:           string(doc.Schema),
+		})
+		world.Oracle.Aliases[alias] = doc.TypeName
+		if i == 0 {
+			world.Oracle.ActiveType = doc.TypeName
+			world.Oracle.ExpectedColumns = preferredColumns(doc, 4)
+		}
+	}
+
+	for _, region := range world.Regions {
+		scope := scopeID(region)
+		for i, doc := range selected {
+			if profile == ProfileGroupErrors && region == "us-west-2" && i == 0 {
+				world.Errors = append(world.Errors, MockError{
+					Service:   "cloudcontrol",
+					Operation: "ListResources",
+					Scope:     scope,
+					Region:    region,
+					TypeName:  doc.TypeName,
+					Code:      "AccessDeniedException",
+					Message:   "mock listing denied for swarm profile",
+					Status:    403,
+				})
+				continue
+			}
+			pageResources, detailResources := generatedResources(doc, rng, scope, region, rowsPerType)
+			world.ListResources = append(world.ListResources, ListPage{
+				Scope:     scope,
+				AccountID: world.Accounts[0].ID,
+				Region:    region,
+				TypeName:  doc.TypeName,
+				PageToken: "",
+				Resources: pageResources,
+			})
+			for _, detail := range detailResources {
+				world.Details = append(world.Details, Detail{
+					Scope:      scope,
+					AccountID:  world.Accounts[0].ID,
+					Region:     region,
+					TypeName:   doc.TypeName,
+					Identifier: detail.Identifier,
+					Properties: detail.Properties,
+				})
+				if doc.TypeName == world.Oracle.ActiveType {
+					key := scope + "|" + detail.Identifier
+					world.Oracle.IdentifiersByKey[scope] = append(world.Oracle.IdentifiersByKey[scope], detail.Identifier)
+					world.Oracle.DetailKeys[key] = topKeys(detail.Properties)
+					world.Oracle.Identifiers = append(world.Oracle.Identifiers, detail.Identifier)
+				}
+			}
+		}
+	}
+	if profile == ProfileDetailHeavy {
+		world.AWSMock.ExpectedCalls = append(world.AWSMock.ExpectedCalls, ExpectedCall{Service: "cloudcontrol", Operation: "GetResource", Min: 1})
+	}
+	world.Config = buildConfig(world)
+	if profile == ProfileGroupErrors {
+		world.Oracle.ActiveScope = "mock-group"
+		world.Oracle.ActiveScopeKind = "group"
+	} else {
+		world.Oracle.ActiveScope = scopeID(world.Regions[0])
+		world.Oracle.ActiveScopeKind = "region"
+	}
+	return world, nil
+}
+
+func Materialize(dir string, world World) error {
+	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "aws"), 0o755); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(dir, "scenario.json"), world); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(dir, "oracle.json"), world.Oracle); err != nil {
+		return err
+	}
+	files := map[string]string{
+		filepath.Join(dir, "config", "config.yaml"):      world.Config.ConfigYAML,
+		filepath.Join(dir, "config", "credentials.yaml"): world.Config.CredentialsYAML,
+		filepath.Join(dir, "aws", "config"):              world.Config.AWSConfig,
+		filepath.Join(dir, "aws", "credentials"):         world.Config.AWSCredentials,
+	}
+	for path, body := range files {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return os.WriteFile(path, data, 0o600)
+}
+
+func knownProfile(profile string) bool {
+	for _, candidate := range Profiles {
+		if candidate == profile {
+			return true
+		}
+	}
+	return false
+}
+
+func typeCountForProfile(profile string) int {
+	switch profile {
+	case ProfilePromptAliases:
+		return 3
+	default:
+		return 1
+	}
+}
+
+func rowsForProfile(profile string) int {
+	switch profile {
+	case ProfileDetailHeavy, ProfileExportPrefetch:
+		return 5
+	default:
+		return 3
+	}
+}
+
+func pickTypes(corpus []CorpusType, rng *rand.Rand, profile string, count int) []CorpusType {
+	filtered := make([]CorpusType, 0, len(corpus))
+	for _, doc := range corpus {
+		if profile == ProfileColumnsSchema && len(doc.Properties) < 6 {
+			continue
+		}
+		filtered = append(filtered, doc)
+	}
+	if len(filtered) == 0 {
+		filtered = corpus
+	}
+	perm := rng.Perm(len(filtered))
+	out := make([]CorpusType, 0, count)
+	seen := map[string]bool{}
+	for _, idx := range perm {
+		doc := filtered[idx]
+		if seen[doc.TypeName] {
+			continue
+		}
+		out = append(out, doc)
+		seen[doc.TypeName] = true
+		if len(out) >= count {
+			break
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].TypeName < out[j].TypeName })
+	return out
+}
+
+func generatedResources(doc CorpusType, rng *rand.Rand, scope, region string, n int) ([]Resource, []Resource) {
+	listRows := make([]Resource, 0, n)
+	details := make([]Resource, 0, n)
+	idName := primaryIdentifierName(doc)
+	columns := preferredColumns(doc, 3)
+	for i := 0; i < n; i++ {
+		id := fmt.Sprintf("%s-%s-%02d", shortTypeName(doc.TypeName), strings.ReplaceAll(region, "-", ""), i+1)
+		full := generatedProperties(doc, rng, idName, id, region, true)
+		sparse := map[string]any{idName: id}
+		for _, col := range columns {
+			if value, ok := full[col]; ok {
+				sparse[col] = value
+			}
+		}
+		listRows = append(listRows, Resource{Identifier: id, Properties: mustJSON(sparse)})
+		details = append(details, Resource{Identifier: id, Properties: mustJSON(full)})
+	}
+	return listRows, details
+}
+
+func generatedProperties(doc CorpusType, rng *rand.Rand, idName, id, region string, full bool) map[string]any {
+	out := map[string]any{idName: id}
+	names := make([]string, 0, len(doc.Properties))
+	for name := range doc.Properties {
+		if name != idName {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	limit := len(names)
+	if !full && limit > 3 {
+		limit = 3
+	}
+	for i, name := range names {
+		if !full && i >= limit {
+			break
+		}
+		out[name] = valueForProperty(doc, name, rng, id, region, 0)
+	}
+	return out
+}
+
+func valueForProperty(doc CorpusType, name string, rng *rand.Rand, id, region string, depth int) any {
+	prop, _ := doc.Properties[name].(map[string]any)
+	if strings.Contains(strings.ToLower(name), "arn") {
+		return fmt.Sprintf("arn:aws:mock:%s:111111111111:%s/%s", region, strings.ToLower(shortTypeName(doc.TypeName)), id)
+	}
+	if strings.EqualFold(name, "Region") {
+		return region
+	}
+	if enum, ok := prop["enum"].([]any); ok && len(enum) > 0 {
+		return enum[rng.Intn(len(enum))]
+	}
+	switch schemaType(prop) {
+	case "integer":
+		return rng.Intn(100)
+	case "number":
+		return float64(rng.Intn(1000)) / 10
+	case "boolean":
+		return rng.Intn(2) == 0
+	case "array":
+		if strings.EqualFold(name, "Tags") {
+			return []map[string]string{{"Key": "Name", "Value": id}}
+		}
+		return []any{fmt.Sprintf("%s-item", strings.ToLower(name))}
+	case "object":
+		if depth > 0 {
+			return map[string]any{"Value": fmt.Sprintf("%s-value", name)}
+		}
+		return map[string]any{"Name": fmt.Sprintf("%s-%s", strings.ToLower(name), id)}
+	default:
+		return fmt.Sprintf("%s-%s", strings.ToLower(name), id)
+	}
+}
+
+func schemaType(prop map[string]any) string {
+	if prop == nil {
+		return "string"
+	}
+	switch t := prop["type"].(type) {
+	case string:
+		return t
+	case []any:
+		for _, v := range t {
+			if s, ok := v.(string); ok && s != "null" {
+				return s
+			}
+		}
+	}
+	if _, ok := prop["properties"]; ok {
+		return "object"
+	}
+	if _, ok := prop["items"]; ok {
+		return "array"
+	}
+	return "string"
+}
+
+func preferredColumns(doc CorpusType, max int) []string {
+	names := make([]string, 0, len(doc.Properties))
+	idName := primaryIdentifierName(doc)
+	names = append(names, idName)
+	for name := range doc.Properties {
+		if name != idName {
+			names = append(names, name)
+		}
+	}
+	tail := names[1:]
+	sort.SliceStable(tail, func(i, j int) bool {
+		a := tail[i]
+		b := tail[j]
+		return columnRank(a) < columnRank(b) || (columnRank(a) == columnRank(b) && a < b)
+	})
+	if len(names) > max {
+		names = names[:max]
+	}
+	return names
+}
+
+func columnRank(name string) int {
+	l := strings.ToLower(name)
+	switch {
+	case strings.Contains(l, "arn"):
+		return 0
+	case strings.Contains(l, "state"), strings.Contains(l, "status"):
+		return 1
+	case strings.Contains(l, "name"):
+		return 2
+	default:
+		return 3
+	}
+}
+
+func buildConfig(world World) ConfigFiles {
+	credentialID := config.CredentialID("mock-sdk")
+	cfg := config.DefaultConfig()
+	cfg.Credentials = []config.Credential{{
+		ID:       credentialID,
+		Alias:    "mock",
+		Provider: config.CredentialProviderSDKProfile,
+		SDKProfile: &config.SDKProfileCredentialProvider{
+			Profile: "a1s-mock",
+		},
+	}}
+	for _, region := range world.Regions {
+		id := config.RegionScopeID(scopeID(region))
+		alias := scopeID(region)
+		cfg.RegionScopes = append(cfg.RegionScopes, config.RegionScope{
+			ID:           id,
+			Alias:        alias,
+			CredentialID: credentialID,
+			Region:       region,
+		})
+		cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
+			Alias:     alias,
+			OwnerKind: config.AliasOwnerRegionScope,
+			OwnerID:   string(id),
+		})
+	}
+	if world.SwarmProfile == ProfileGroupErrors {
+		cfg.GroupScopes = []config.GroupScope{{
+			ID:             "mock-group",
+			Alias:          "mock-group",
+			RegionScopeIDs: []config.RegionScopeID{"mock-us-east-1", "mock-us-west-2"},
+		}}
+		cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
+			Alias:     "mock-group",
+			OwnerKind: config.AliasOwnerGroupScope,
+			OwnerID:   "mock-group",
+		})
+		cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindGroup, ID: "mock-group", ResourceType: world.ResourceTypes[0].TypeName}
+	} else {
+		cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindRegion, ID: scopeID(world.Regions[0]), ResourceType: world.ResourceTypes[0].TypeName}
+	}
+	cfg.ResourceTypeAliases = map[string]string{}
+	for _, rt := range world.ResourceTypes {
+		if rt.Alias != "" {
+			cfg.ResourceTypeAliases[rt.Alias] = rt.TypeName
+		}
+	}
+	cfg.Columns = map[string][]string{world.ResourceTypes[0].TypeName: append([]string(nil), world.Oracle.ExpectedColumns...)}
+	cfg.Fetch.PageSize = 2
+	cfg.Fetch.PrefetchPages = 0
+	cfg.Fetch.PrefetchAhead = 2
+	cfg.Fetch.DetailFetchers = 1
+	cfg.Fetch.Burst = 1
+	cfg.Fetch.RatePerSecond = 20
+	configYAML, _ := yaml.Marshal(cfg)
+	return ConfigFiles{
+		ConfigYAML:      string(configYAML),
+		CredentialsYAML: "{}\n",
+		AWSConfig:       "[profile a1s-mock]\nregion = us-east-1\noutput = json\n",
+		AWSCredentials:  "[a1s-mock]\naws_access_key_id = A1SMOCKACCESSKEY\naws_secret_access_key = A1SMOCKSECRETKEY\naws_session_token = A1SMOCKSESSION\n",
+	}
+}
+
+func topKeys(raw string) []string {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return nil
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func mustJSON(v any) string {
+	data, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+
+func aliasForType(typeName string) string {
+	parts := strings.Split(typeName, "::")
+	if len(parts) >= 3 {
+		return strings.ToLower(parts[1] + "-" + parts[2])
+	}
+	return "type0"
+}
+
+func shortTypeName(typeName string) string {
+	parts := strings.Split(typeName, "::")
+	if len(parts) == 0 {
+		return "resource"
+	}
+	return strings.ToLower(parts[len(parts)-1])
+}
+
+func scopeID(region string) string {
+	return "mock-" + region
+}
