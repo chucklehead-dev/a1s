@@ -115,6 +115,7 @@ type ssoAccountRoleBatch struct {
 	err    error
 }
 
+//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (l SSOAccountLister) listRolesForAccounts(ctx context.Context, token string, emit func(AccountRoleUpdate) bool) ([]AccountRole, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

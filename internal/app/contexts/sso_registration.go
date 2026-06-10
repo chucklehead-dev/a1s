@@ -32,6 +32,7 @@ func (c *Component) OpenSSORegistrationModal(h Host, id config.CredentialID) tea
 	return nil
 }
 
+//nolint:funlen // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (c *Component) updateSSORegistrationModal(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Table
 	_ = s

@@ -48,7 +48,13 @@ Before any change is done:
 gofmt -l ./cmd/a1s ./internal   # must print nothing
 go vet ./...
 go test ./...
+golangci-lint run ./...         # structural budgets (see .golangci.yml)
 ```
+
+The lint budgets (function length/complexity, file length) are a ratchet:
+if new code trips one, split it along an ownership seam rather than raising
+the budget. Grandfathered functions carry an inline `//nolint` with a reason —
+shrink them, don't extend them.
 
 `go test ./cmd/a1s -update` refreshes golden files — only when a render change
 is intended; inspect the diff. The opt-in integration tier is

@@ -151,6 +151,8 @@ func (c *Component) update(h Host, msg tea.Msg) tea.Cmd {
 // updateTableMode is the base table's own interaction: marks, delete, the
 // per-kind creation hotkeys, and cursor movement. Modal modes interpose via
 // modeRegistry before any of this runs.
+//
+//nolint:gocognit // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (c *Component) updateTableMode(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Table
 	_ = s

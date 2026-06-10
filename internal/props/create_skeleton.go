@@ -18,6 +18,8 @@ import (
 // (allowed values, numeric range, string length/pattern) when the schema
 // declares them. Output is deterministic (names sorted within each group) so
 // the editor seed is stable.
+//
+//nolint:funlen // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func BuildCreateSkeleton(s CreateSchema) string {
 	readOnly := setOf(s.ReadOnly)
 	required := setOf(s.Required)
