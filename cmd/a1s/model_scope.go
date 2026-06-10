@@ -361,3 +361,13 @@ func (m *model) goBack() tea.Cmd {
 func deviceDeadline(expiresIn int32) time.Time {
 	return time.Now().Add(time.Duration(expiresIn) * time.Second)
 }
+
+// beginPrefetchAll is the prefetch-all key entry: close any open overlay
+// (conditionally — an overlay-free press must not touch the spinner), then
+// hand to the mutate cluster.
+func (m *model) beginPrefetchAll() tea.Cmd {
+	if m.overlay != overlayNone {
+		m.closeOverlay()
+	}
+	return m.mutate.BeginPrefetchAll(m)
+}

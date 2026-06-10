@@ -110,3 +110,18 @@ func (a saveExportAdapter) setSize(w, h int)     { a.m.mutate.SaveExport.SetSize
 func (a saveExportAdapter) helpBindings(m *model) []key.Binding {
 	return m.mutate.SaveExport.HelpBindings(m)
 }
+
+// prefetchWarningAdapter binds mutate.PrefetchWarningScreen onto
+// screenController.
+type prefetchWarningAdapter struct{ m *model }
+
+var _ screenController = prefetchWarningAdapter{}
+
+func (a prefetchWarningAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	return m.mutate.UpdatePrefetchWarning(m, msg)
+}
+func (a prefetchWarningAdapter) view(m *model) string { return m.mutate.PrefetchWarn.View(m) }
+func (a prefetchWarningAdapter) setSize(w, h int)     { a.m.mutate.PrefetchWarn.SetSize(w, h) }
+func (a prefetchWarningAdapter) helpBindings(m *model) []key.Binding {
+	return m.mutate.PrefetchWarn.HelpBindings(m)
+}

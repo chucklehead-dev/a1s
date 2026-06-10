@@ -205,7 +205,7 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 		t.Fatal("prefetch should not arm fill-all before warning is accepted")
 	}
 
-	cmd = m.prefetchWarn.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd = m.mutate.UpdatePrefetchWarning(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd == nil {
 		t.Fatal("continuing prefetch should return the next page command")
@@ -249,15 +249,15 @@ func TestPrefetchBulkWarningCheckboxIsBatchScoped(t *testing.T) {
 	))
 	_, _ = m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
 
-	_ = m.prefetchWarn.update(&m, tea.KeyPressMsg{Code: tea.KeySpace})
+	_ = m.mutate.UpdatePrefetchWarning(&m, tea.KeyPressMsg{Code: tea.KeySpace})
 
-	if !m.prefetchWarn.dismissed {
+	if !m.mutate.PrefetchWarn.Dismissed() {
 		t.Fatal("space should check the batch-scoped dismissal checkbox")
 	}
 	if m.mutate.Session.BulkWarnings.DismissedDefault {
 		t.Fatal("checkbox should not persist as a new YAML default")
 	}
-	if got := m.prefetchWarn.view(&m); !strings.Contains(got, "[x] dismiss further warnings for this batch") {
+	if got := m.mutate.PrefetchWarn.View(&m); !strings.Contains(got, "[x] dismiss further warnings for this batch") {
 		t.Fatalf("warning view missing checked checkbox:\n%s", got)
 	}
 }

@@ -35,7 +35,6 @@ var (
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
 	_ screenController = (*contextTableScreen)(nil)
-	_ screenController = (*prefetchWarningScreen)(nil)
 	_ screenController = (*errorModalScreen)(nil)
 	_ screenController = (*credentialPromptScreen)(nil)
 	_ screenController = (*credentialEncryptionScreen)(nil)
@@ -196,7 +195,7 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		render:       overlayRenderCenteredModal,
 	},
 	overlayPrefetchWarning: {
-		get:   func(m *model) screenController { return &m.prefetchWarn },
+		get:   func(m *model) screenController { return prefetchWarningAdapter{m} },
 		label: "prefetch warning",
 		// filterActive nil: fixed-choice prompt with no text entry.
 	},

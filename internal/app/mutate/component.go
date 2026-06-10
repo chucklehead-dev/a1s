@@ -25,6 +25,7 @@ type Component struct {
 	CreateTarget CreateTargetScreen
 	DeleteError  DeleteErrorScreen
 	SaveExport   SaveExportScreen
+	PrefetchWarn PrefetchWarningScreen
 	// DeleteSeq numbers delete batches so a stale batch's async results are
 	// dropped. Exported while the batch machinery still lives in cmd/a1s.
 	DeleteSeq int

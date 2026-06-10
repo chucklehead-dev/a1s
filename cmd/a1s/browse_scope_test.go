@@ -113,7 +113,7 @@ func TestGroupedPrefetchAllQueuesScopedDetails(t *testing.T) {
 	}
 	m.browse.List.RebuildAllRows(&m)
 
-	cmd := m.startPrefetchAll()
+	cmd := m.mutate.StartPrefetchAll(&m)
 	if cmd != nil {
 		t.Fatal("group prefetch-all should queue loaded details without a list-page command")
 	}

@@ -96,7 +96,6 @@ type model struct {
 	resourceType     resourceTypeScreen
 	groupedErrs      groupedErrorsScreen
 	contextTable     contextTableScreen
-	prefetchWarn     prefetchWarningScreen
 	errorModal       errorModalScreen
 	credentialPrompt credentialPromptScreen
 	encryptionPrompt credentialEncryptionScreen
@@ -167,7 +166,6 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	m.resourceType = newResourceTypeScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
 	m.contextTable = newContextTableScreen()
-	m.prefetchWarn = newPrefetchWarningScreen()
 	m.credentialPrompt = newCredentialPromptScreen()
 	m.errorModal = newErrorModalScreen()
 	m.encryptionPrompt = newCredentialEncryptionScreen()
