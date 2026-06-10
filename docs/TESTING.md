@@ -136,12 +136,18 @@ First run the test without `-update` and inspect the plain-text diff. Then accep
 the new snapshots with `-update`, and review the full golden diff before
 finishing.
 
-Useful helpers:
+Shared helpers live in `cmd/a1s/harness_test.go` (the canonical home — topical
+test files keep only screen-specific helpers):
 
 - `newTestModel(t)`: temp-dir store and fixed `100x30` size.
+- `withSession(m)` / `browsing(t)` / `browsingWithRows(t)`: a fixed session,
+  parked on the resource list, optionally with sample rows loaded.
+- `step(m, msg)` / `drive(m, ...msgs)`: pure-state drivers (Cmds discarded).
 - `frame(m)`: render and strip ANSI.
-- `assertGolden`: compare against snapshot.
-- `testSetScope`: set scope through the same setters production uses.
+- `hotkey(r)` / `keyPress(code, text)` / `keyName(code)` / `spaceKey()` /
+  `ctrlSpaceKey()`: KeyPressMsg constructors matching the terminal driver.
+- `assertGolden` (expect_test.go): compare against snapshot.
+- `drain` (fake_getter_test.go): adapt streamed fetch results into messages.
 
 Reuse sample-data helpers. Do not construct root models from scratch when an
 existing helper expresses the intended setup.

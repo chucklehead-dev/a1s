@@ -15,36 +15,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// browsing builds a model parked on the resource list with a full scope, the
-// state from which browser hotkeys are live.
-func browsing(t *testing.T) model {
-	t.Helper()
-	m := withSession(newTestModel(t))
-	m.state = screenResourceList
-	m.overlay = overlayNone
-	return m
-}
-
-// browsingWithRows is browsing() with a page of sample rows loaded and the cursor
-// placed on the first row, so hotkeys whose dispatch needs a selected list row
-// can run against a stable target. A fresh page leaves the table cursor at -1 in
-// the harness because no navigation has occurred.
-func browsingWithRows(t *testing.T) model {
-	t.Helper()
-	m := browsing(t)
-	m.resourceList.reset()
-	m = step(m, samplePageMsg(m))
-	m.resourceList.tbl.SetCursor(0)
-	return m
-}
-
-// hotkey builds a printable single-char KeyPressMsg the way the runtime delivers
-// one (Code rune + Text), so msg.String() matches the binding keys in keys.go.
-// Mirrors keyPress in screen_columns_test.go.
-func hotkey(r rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: r, Text: string(r)}
-}
-
 func TestOIsNotAGlobalBrowserHotkey(t *testing.T) {
 	m := browsingWithRows(t)
 

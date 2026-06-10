@@ -335,7 +335,7 @@ func seedUpdateConfirm(m *model, immutable bool) {
 func TestUpdateConfirmSubmits(t *testing.T) {
 	m := browsingWithRows(t)
 	seedUpdateConfirm(&m, false)
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after submit", m.overlay)
 	}
@@ -381,7 +381,7 @@ func TestSubmitUpdateAttributesMutationToEditOrigin(t *testing.T) {
 }
 
 func TestUpdateConfirmCancel(t *testing.T) {
-	for _, k := range []tea.KeyPressMsg{keyConfirm('n'), {Code: tea.KeyEscape}} {
+	for _, k := range []tea.KeyPressMsg{hotkey('n'), {Code: tea.KeyEscape}} {
 		m := browsingWithRows(t)
 		seedUpdateConfirm(&m, false)
 		cmd := m.confirm.update(&m, k)
@@ -402,7 +402,7 @@ func TestUpdateConfirmEditAgain(t *testing.T) {
 	m.editSess.patch = `[{"op":"replace","path":"/VersioningStatus","value":"Enabled"}]`
 	m.overlay = overlayConfirm
 	m.confirm.openUpdate(m.aws.typeName, "my-id", "a\n", "b\n", m.editSess.patch, false)
-	cmd := m.confirm.update(&m, keyConfirm('e'))
+	cmd := m.confirm.update(&m, hotkey('e'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
@@ -637,13 +637,13 @@ func TestUpdateMutationStartedNoTokenFromDetailRefreshesInPlace(t *testing.T) {
 func TestEditRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
 	m.keys = defaultKeyMap().withOverrides(map[string][]string{"edit": {"X"}})
-	if _, handled := m.handleGlobalKeys(keyConfirm('X')); !handled || !m.editSess.active {
+	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.editSess.active {
 		t.Errorf("rebound edit key 'X' did not start the flow (handled=%v active=%v)", handled, m.editSess.active)
 	}
 
 	m2 := browsingWithRows(t)
 	m2.keys = defaultKeyMap().withOverrides(map[string][]string{"edit": {"X"}})
-	if _, handled := m2.handleGlobalKeys(keyConfirm('e')); handled {
+	if _, handled := m2.handleGlobalKeys(hotkey('e')); handled {
 		t.Error("default 'e' still triggered edit after rebind (dispatch uses a literal, not key.Matches)")
 	}
 }

@@ -30,11 +30,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
-
-	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
 var update = flag.Bool("update", false, "rewrite golden frame files with current output")
@@ -44,53 +39,11 @@ const (
 	termHeight = 30
 )
 
-// newTestModel builds a root model with an in-memory store directed at a temp
-// dir (so tests never touch real config) and a fixed terminal size.
-func newTestModel(t *testing.T) model {
-	t.Helper()
-	st, err := config.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	m := newModel(st, config.Config{}, config.Creds{})
-	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	return m
-}
-
 // These tests treat View() as a pure function of model state. Each test
 // constructs the model in the exact state to snapshot — including any list
 // filter state — rather than driving commands. We do NOT run the message pump:
 // command behaviour (filtering, pagination, AWS calls) is out of scope for
 // rendering tests.
-
-// step applies one state-injection message (window size, a *LoadedMsg, a page,
-// a detail) and returns the updated model, discarding the command. It is only
-// used for messages whose Update handler is a pure state transition; tests must
-// not rely on the discarded command running.
-func step(m model, msg tea.Msg) model {
-	next, _ := m.Update(msg)
-	return next.(model)
-}
-
-// drive applies a SEQUENCE of messages through Update synchronously, threading
-// the model and DISCARDING every returned Cmd — it is step() repeated, never a
-// message pump. No Cmds run, so no goroutines start and no async/AWS work fires;
-// this is the deterministic way to exercise the routing state machine (global
-// keys → overlay vs. screen dispatch) and stale-result drops across more than one
-// message. Sequences of pure state transitions are in scope; command behaviour
-// (the Cmds we drop) remains out of scope, exactly as for step().
-func drive(m model, msgs ...tea.Msg) model {
-	for _, msg := range msgs {
-		m = step(m, msg)
-	}
-	return m
-}
-
-// frame renders the model's current view with color stripped, yielding a
-// deterministic, machine-independent plain-text frame.
-func frame(m model) string {
-	return ansi.Strip(m.View().Content)
-}
 
 // ---- golden helper ---------------------------------------------------------
 

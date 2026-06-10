@@ -22,17 +22,6 @@ func openPicker(t *testing.T, available, current []string) model {
 	return m
 }
 
-// keyPress builds a KeyPressMsg the way the runtime delivers one: a key code
-// plus its text. Mirrors how the terminal driver populates the event so
-// msg.String() matches production ("space", "J", "delete", …).
-func keyPress(code rune, text string) tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: code, Text: text}
-}
-
-func keyName(code rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: code}
-}
-
 // TestColumnPicker_SpaceMarks drives a real space keypress and asserts the
 // highlighted row becomes part of the selected working copy. This guards the
 // key-string match (ultraviolet stringifies space as "space", not " ").

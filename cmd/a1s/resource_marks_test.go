@@ -10,14 +10,6 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
-func spaceKey() tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
-}
-
-func ctrlSpaceKey() tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModCtrl}
-}
-
 func ctrlBackslashKey() tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: '\\', Mod: tea.ModCtrl}
 }

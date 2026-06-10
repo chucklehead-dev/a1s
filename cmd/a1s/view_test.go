@@ -85,41 +85,6 @@ func pageMsg(m model, ids, props []string) resourcesPageMsg {
 	}
 }
 
-// withSession installs a fixed awsSession so header/scope render
-// deterministically without touching AWS. The header derives from m.aws, so the
-// session scope is the only thing to set.
-func withSession(m model) model {
-	m.activeTarget = config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}
-	m.browseRegionScopeID = "east"
-	m.activeRegionScope = &resourceContextRuntime{
-		context: config.RegionScope{
-			ID:           "east",
-			Alias:        "east",
-			CredentialID: "sdk",
-			Region:       "us-east-1",
-		},
-		creds: staticProvider("sdk-key"),
-		identity: credentialIdentity{
-			CredentialID: "sdk",
-			Provider:     config.CredentialProviderSDKProfile,
-			AccountID:    "111111111111",
-			AccountName:  "Production",
-			RoleName:     "AdministratorAccess",
-		},
-	}
-	m.aws = &awsSession{
-		accountID:   "111111111111",
-		accountName: "Production",
-		roleName:    "AdministratorAccess",
-		region:      "us-east-1",
-		typeName:    "AWS::EC2::Instance",
-	}
-	// Default column selection, as startResourceList would seed it.
-	m.resourceList.cols = []string{"Arn"}
-	m.propagateSize()
-	return m
-}
-
 // loadTypes installs the resource-type items into the picker and applies the
 // given prompt query. This builds the exact prompt state to render without
 // running the message pump.
@@ -417,7 +382,3 @@ func TestViews(t *testing.T) {
 		})
 	}
 }
-
-type errStub string
-
-func (e errStub) Error() string { return string(e) }

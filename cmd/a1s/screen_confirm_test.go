@@ -12,10 +12,6 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
-// keyPress builds a printable single-char KeyPressMsg (mirrors hotkey in
-// dispatch_test.go) for driving the confirm overlay's literal-key switch.
-func keyConfirm(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
-
 const confirmTestSchema = `{"properties":{"BucketName":{"type":"string"},"Tags":{"type":"array"}},"required":["BucketName"]}`
 
 func confirmTestParsed() props.CreateSchema {
@@ -60,7 +56,7 @@ func TestDeleteConfirmIssuesDelete(t *testing.T) {
 	m := browsingWithRows(t)
 	id := m.resourceList.selectedID()
 	m.openDeleteOverlay()
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after confirm", m.overlay)
 	}
@@ -123,7 +119,7 @@ func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 	m = drive(m, spaceKey())
 	m.openDeleteOverlay()
 
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 
 	if cmd == nil {
 		t.Fatal("confirm should launch delete commands")
@@ -140,7 +136,7 @@ func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 }
 
 func TestDeleteCancel(t *testing.T) {
-	for _, k := range []tea.KeyPressMsg{keyConfirm('n'), {Code: tea.KeyEscape}} {
+	for _, k := range []tea.KeyPressMsg{hotkey('n'), {Code: tea.KeyEscape}} {
 		m := browsingWithRows(t)
 		m.openDeleteOverlay()
 		cmd := m.confirm.update(&m, k)
@@ -192,7 +188,7 @@ func TestDeleteFromDetailReturnsToList(t *testing.T) {
 	m.state = screenResourceDetail
 	m.resourceDtl.reset("i-0abc123")
 	m.openDeleteOverlay()
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.state != screenResourceList {
 		t.Errorf("state = %v, want screenResourceList (delete from detail steps back)", m.state)
 	}
@@ -524,7 +520,7 @@ func TestCreateConfirmSubmits(t *testing.T) {
 	m.createSess = createSession{active: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey(), desired: `{"BucketName":"b"}`}
 	m.overlay = overlayConfirm
 	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, keyConfirm('y'))
+	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after submit", m.overlay)
 	}
@@ -543,7 +539,7 @@ func TestCreateConfirmEditAgain(t *testing.T) {
 	m.createSess.desired = `{"BucketName":"b"}`
 	m.overlay = overlayConfirm
 	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, keyConfirm('e'))
+	cmd := m.confirm.update(&m, hotkey('e'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
@@ -560,7 +556,7 @@ func TestCreateConfirmCancelRemovesTempFile(t *testing.T) {
 	path := newCreateSess(&m, "BucketName: b\n")
 	m.overlay = overlayConfirm
 	m.confirm.openCreate(m.aws.typeName, "BucketName: my-bucket\n")
-	cmd := m.confirm.update(&m, keyConfirm('n'))
+	cmd := m.confirm.update(&m, hotkey('n'))
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone after cancel", m.overlay)
 	}
@@ -801,13 +797,13 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 func TestCreateRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
 	m.keys = defaultKeyMap().withOverrides(map[string][]string{"create": {"X"}})
-	if _, handled := m.handleGlobalKeys(keyConfirm('X')); !handled || !m.createSess.active {
+	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.createSess.active {
 		t.Errorf("rebound create key 'X' did not start the flow (handled=%v active=%v)", handled, m.createSess.active)
 	}
 
 	m2 := browsingWithRows(t)
 	m2.keys = defaultKeyMap().withOverrides(map[string][]string{"create": {"X"}})
-	if _, handled := m2.handleGlobalKeys(keyConfirm('+')); handled {
+	if _, handled := m2.handleGlobalKeys(hotkey('+')); handled {
 		t.Error("default '+' still triggered create after rebind (dispatch uses a literal, not key.Matches)")
 	}
 }
