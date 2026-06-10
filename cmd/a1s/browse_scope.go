@@ -112,7 +112,8 @@ type browseStamp struct {
 }
 
 // currentStamp captures the live browse context a new loader should stamp its
-// results with.
+// results with. Call it on the Update goroutine while BUILDING a command, never
+// inside the command's goroutine (the model must not be read concurrently).
 func (m *model) currentStamp() browseStamp {
 	typeName := ""
 	if m.aws != nil {
@@ -125,7 +126,8 @@ func (m *model) currentStamp() browseStamp {
 // the model's current browse context. gen is always checked; an empty typeName
 // or scope skips that check (the result is a pure function of the remaining
 // discriminators). Refresh keeps type/scope but bumps gen, so gen alone rejects
-// a superseded load of the SAME type/scope.
+// a superseded load of the SAME type/scope. A typed stamp with no live session
+// (m.aws == nil — the active context was deleted mid-flight) counts as stale.
 func (s browseStamp) staleFor(m *model) bool {
 	if s.gen != m.gen {
 		return true

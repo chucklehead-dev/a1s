@@ -98,16 +98,18 @@ func authorizeSSOClientCmd(c *ssoClient) tea.Cmd {
 		if creds := c.credsSnapshot(); creds.AccessToken != "" || creds.RefreshToken != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 			defer cancel()
-			token, err := c.RetrieveToken(ctx)
-			if err == nil {
-				// Re-snapshot: RetrieveToken may have rotated the refresh
-				// token, and the completion message must carry the pair that
-				// matches the returned access token.
-				refreshed := c.credsSnapshot()
+			if _, err := c.RetrieveToken(ctx); err == nil {
+				// One snapshot supplies all three fields so the message carries
+				// a consistent access/refresh/expiry triple even if another
+				// rotation lands between the refresh and this read. (RetrieveToken's
+				// return value is deliberately unused: it could be older than the
+				// snapshot, and pairing it with newer refresh material would
+				// revert single-use refresh tokens downstream.)
+				creds := c.credsSnapshot()
 				return authCompleteMsg{
-					accessToken:  token,
-					refreshToken: refreshed.RefreshToken,
-					tokenExpires: refreshed.TokenExpires,
+					accessToken:  creds.AccessToken,
+					refreshToken: creds.RefreshToken,
+					tokenExpires: creds.TokenExpires,
 				}
 			}
 		}
@@ -232,11 +234,19 @@ func runSsoAccountRolesStream(id config.CredentialID, fingerprint string, c *sso
 	// carries its own recovery (the architecture guide's goroutine invariant):
 	// convert a panic into a normal stream error event so the modal surfaces it,
 	// instead of crashing the whole TUI in alt-screen. Registered after the
-	// close(events) defer so it still runs before the channel closes.
+	// close(events) defer so it still runs before the channel closes. Delivery
+	// must not ride on send(): if the stream ctx already expired, send drops the
+	// event and the bare channel close would synthesize a CLEAN done — a panic
+	// silently reported as success. The bounded select keeps a wedged consumer
+	// from leaking this goroutine forever instead.
 	defer func() {
 		if v := recover(); v != nil {
 			log.Printf("a1s: sso account-role stream panic id=%s: %v\n%s", id, v, rtdebug.Stack())
-			send(ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, err: fmt.Errorf("sso account/role listing panicked: %v", v)})
+			event := ssoAccountRolesStreamEvent{ssoRegistrationID: id, fingerprint: fingerprint, err: fmt.Errorf("sso account/role listing panicked: %v", v)}
+			select {
+			case events <- event:
+			case <-time.After(5 * time.Second):
+			}
 		}
 	}()
 	token, err := c.RetrieveToken(ctx)
