@@ -32,81 +32,21 @@ func (c *Component) OpenSSORegistrationModal(h Host, id config.CredentialID) tea
 	return nil
 }
 
-//nolint:funlen // grandfathered at the 2026-06 budget introduction; shrink, don't extend.
 func (c *Component) updateSSORegistrationModal(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Table
 	_ = s
 	switch msg := msg.(type) {
 	case SSORegistrationRegisteredMsg:
-		if s.SSORegistration == nil || s.SSORegistrationID == "" {
-			return nil
-		}
-		s.SSORegistration.SetRegistration(msg.ClientID, msg.ClientSecret, msg.RegistrationExpires)
-		if err := c.persistSSORegistrationClient(h, s.SSORegistrationID, msg); err != nil {
-			s.SSOAuthErr = err.Error()
-			h.SetStatus("⚠ " + err.Error())
-			return nil
-		}
-		c.SyncResolverCreds()
-		s.SSOAuthErr = ""
-		_ = h.SetBusy(false)
-		h.SetStatus("registered SSO registration " + c.CredentialAlias(s.SSORegistrationID))
-		return nil
+		return c.handleSSORegistrationRegistered(h, msg)
 	case DeviceAuthStartedMsg:
-		if s.SSORegistration == nil || s.SSORegistrationID == "" {
-			return nil
-		}
-		s.SSORegistration.SetRegistration(msg.ClientID, msg.ClientSecret, msg.RegistrationExpires)
-		if err := c.persistSSORegistrationClientMaterial(h, s.SSORegistrationID, msg.ClientID, msg.ClientSecret, msg.RegistrationExpires); err != nil {
-			s.SSORegistration = nil
-			s.SSOAuthURI = ""
-			s.SSOAuthParams = DeviceAuthParams{}
-			s.SSOAuthWaiting = false
-			s.SSOAuthErr = err.Error()
-			_ = h.SetBusy(false)
-			h.SetStatus("⚠ " + err.Error())
-			return nil
-		}
-		c.SyncResolverCreds()
-		s.SSOAuthURI = msg.VerificationURIComplete
-		s.SSOAuthParams = DeviceAuthParams{
-			Region:       s.SSORegistration.Region(),
-			ClientID:     msg.ClientID,
-			ClientSecret: msg.ClientSecret,
-			DeviceCode:   msg.DeviceCode,
-			Interval:     time.Duration(max(msg.Interval, 1)) * time.Second,
-			Deadline:     DeviceDeadline(msg.ExpiresIn),
-		}
-		s.SSOAuthWaiting = true
-		s.SSOAuthErr = ""
-		_ = h.SetBusy(true)
-		return PollTokenCmd(s.SSOAuthParams, s.SSORegistration)
+		return c.handleDeviceAuthStarted(h, msg)
 	case AuthPollMsg:
 		if s.SSOAuthWaiting && s.SSORegistration != nil {
 			return PollTokenCmd(s.SSOAuthParams, s.SSORegistration)
 		}
 		return nil
 	case AuthCompleteMsg:
-		if s.SSORegistration == nil || s.SSORegistrationID == "" {
-			return nil
-		}
-		s.SSORegistration.SetToken(msg.AccessToken, msg.RefreshToken, msg.TokenExpires)
-		if err := c.persistSSORegistrationToken(h, s.SSORegistrationID, msg); err != nil {
-			s.SSOAuthErr = err.Error()
-			h.SetStatus("⚠ " + err.Error())
-			return nil
-		}
-		c.SyncResolverCreds()
-		s.SSOAuthWaiting = false
-		s.SSOAuthURI = ""
-		s.SSOAuthParams = DeviceAuthParams{}
-		s.SSOAuthErr = ""
-		_ = h.SetBusy(false)
-		if c.CredPrompt.AwaitingSsoAuth {
-			return c.completeCredPromptSsoAuthorization(h, "authorized SSO registration "+c.CredentialAlias(s.SSORegistrationID))
-		}
-		h.SetStatus("authorized SSO registration " + c.CredentialAlias(s.SSORegistrationID))
-		return nil
+		return c.handleSSOAuthComplete(h, msg)
 	case AuthTimeoutMsg:
 		s.SSOAuthWaiting = false
 		s.SSOAuthErr = "device authorization expired; try again"
@@ -118,26 +58,115 @@ func (c *Component) updateSSORegistrationModal(h Host, msg tea.Msg) tea.Cmd {
 		_ = h.SetBusy(false)
 		return nil
 	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "esc":
-			if c.CredPrompt.AwaitingSsoAuth {
-				return c.cancelCredPromptSsoAuthorization(h, "SSO authorization cancelled")
-			}
-			s.Mode = TableModeTable
-			s.SSORegistrationID = ""
-			s.SSORegistration = nil
-			s.SSOAuthURI = ""
-			s.SSOAuthWaiting = false
-			s.SSOAuthErr = ""
-			_ = h.SetBusy(false)
-			_ = c.open(h, TableCredentials)
-			h.SetStatus("SSO registration closed")
-			return nil
-		case "r":
-			return c.RegisterSSORegistration(h)
-		case "a":
-			return c.AuthorizeSSORegistration(h)
+		return c.handleSSORegistrationModalKey(h, msg)
+	}
+	return nil
+}
+
+// handleSSORegistrationRegistered records and persists the (re)registered
+// OIDC client.
+func (c *Component) handleSSORegistrationRegistered(h Host, msg SSORegistrationRegisteredMsg) tea.Cmd {
+	s := &c.Table
+	if s.SSORegistration == nil || s.SSORegistrationID == "" {
+		return nil
+	}
+	s.SSORegistration.SetRegistration(msg.ClientID, msg.ClientSecret, msg.RegistrationExpires)
+	if err := c.persistSSORegistrationClient(h, s.SSORegistrationID, msg); err != nil {
+		s.SSOAuthErr = err.Error()
+		h.SetStatus("⚠ " + err.Error())
+		return nil
+	}
+	c.SyncResolverCreds()
+	s.SSOAuthErr = ""
+	_ = h.SetBusy(false)
+	h.SetStatus("registered SSO registration " + c.CredentialAlias(s.SSORegistrationID))
+	return nil
+}
+
+// handleDeviceAuthStarted persists the registration material that device auth
+// minted, surfaces the verification URI, and arms token polling. A persist
+// failure tears the modal's auth state back down.
+func (c *Component) handleDeviceAuthStarted(h Host, msg DeviceAuthStartedMsg) tea.Cmd {
+	s := &c.Table
+	if s.SSORegistration == nil || s.SSORegistrationID == "" {
+		return nil
+	}
+	s.SSORegistration.SetRegistration(msg.ClientID, msg.ClientSecret, msg.RegistrationExpires)
+	if err := c.persistSSORegistrationClientMaterial(h, s.SSORegistrationID, msg.ClientID, msg.ClientSecret, msg.RegistrationExpires); err != nil {
+		s.SSORegistration = nil
+		s.SSOAuthURI = ""
+		s.SSOAuthParams = DeviceAuthParams{}
+		s.SSOAuthWaiting = false
+		s.SSOAuthErr = err.Error()
+		_ = h.SetBusy(false)
+		h.SetStatus("⚠ " + err.Error())
+		return nil
+	}
+	c.SyncResolverCreds()
+	s.SSOAuthURI = msg.VerificationURIComplete
+	s.SSOAuthParams = DeviceAuthParams{
+		Region:       s.SSORegistration.Region(),
+		ClientID:     msg.ClientID,
+		ClientSecret: msg.ClientSecret,
+		DeviceCode:   msg.DeviceCode,
+		Interval:     time.Duration(max(msg.Interval, 1)) * time.Second,
+		Deadline:     DeviceDeadline(msg.ExpiresIn),
+	}
+	s.SSOAuthWaiting = true
+	s.SSOAuthErr = ""
+	_ = h.SetBusy(true)
+	return PollTokenCmd(s.SSOAuthParams, s.SSORegistration)
+}
+
+// handleSSOAuthComplete records and persists the authorized token, then
+// resolves the credential prompt's pending authorization when one is waiting.
+func (c *Component) handleSSOAuthComplete(h Host, msg AuthCompleteMsg) tea.Cmd {
+	s := &c.Table
+	if s.SSORegistration == nil || s.SSORegistrationID == "" {
+		return nil
+	}
+	s.SSORegistration.SetToken(msg.AccessToken, msg.RefreshToken, msg.TokenExpires)
+	if err := c.persistSSORegistrationToken(h, s.SSORegistrationID, msg); err != nil {
+		s.SSOAuthErr = err.Error()
+		h.SetStatus("⚠ " + err.Error())
+		return nil
+	}
+	c.SyncResolverCreds()
+	s.SSOAuthWaiting = false
+	s.SSOAuthURI = ""
+	s.SSOAuthParams = DeviceAuthParams{}
+	s.SSOAuthErr = ""
+	_ = h.SetBusy(false)
+	if c.CredPrompt.AwaitingSsoAuth {
+		return c.completeCredPromptSsoAuthorization(h, "authorized SSO registration "+c.CredentialAlias(s.SSORegistrationID))
+	}
+	h.SetStatus("authorized SSO registration " + c.CredentialAlias(s.SSORegistrationID))
+	return nil
+}
+
+// handleSSORegistrationModalKey handles the modal's esc/register/authorize
+// keys; all other keys are swallowed (the modal owns the screen).
+func (c *Component) handleSSORegistrationModalKey(h Host, msg tea.KeyPressMsg) tea.Cmd {
+	s := &c.Table
+	switch msg.String() {
+	case "esc":
+		if c.CredPrompt.AwaitingSsoAuth {
+			return c.cancelCredPromptSsoAuthorization(h, "SSO authorization cancelled")
 		}
+		s.Mode = TableModeTable
+		s.SSORegistrationID = ""
+		s.SSORegistration = nil
+		s.SSOAuthURI = ""
+		s.SSOAuthWaiting = false
+		s.SSOAuthErr = ""
+		_ = h.SetBusy(false)
+		_ = c.open(h, TableCredentials)
+		h.SetStatus("SSO registration closed")
+		return nil
+	case "r":
+		return c.RegisterSSORegistration(h)
+	case "a":
+		return c.AuthorizeSSORegistration(h)
 	}
 	return nil
 }
