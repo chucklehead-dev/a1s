@@ -195,7 +195,7 @@ func (m *model) loadGroupResourcePageCmd(member *resourceContextRuntime, targetS
 		targetScope,
 		rowScope,
 		nextToken,
-		m.fetchCfg.PageSize,
+		m.browse.Session.FetchCfg.PageSize,
 	)
 }
 

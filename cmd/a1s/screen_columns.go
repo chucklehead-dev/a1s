@@ -141,15 +141,15 @@ func (s *columnPickerScreen) update(m *model, msg tea.Msg) tea.Cmd {
 	}
 
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
-		if resourceMarkRangeKey(keyMsg) {
+		if browse.MarkRangeKey(keyMsg) {
 			s.markRangeToCursor()
 			return nil
 		}
-		if resourceClearMarksKey(keyMsg) {
+		if browse.ClearMarksKey(keyMsg) {
 			s.clearMarks()
 			return nil
 		}
-		if resourceToggleMarkKey(keyMsg) {
+		if browse.ToggleMarkKey(keyMsg) {
 			s.toggleCurrentMark()
 			return nil
 		}
@@ -384,7 +384,7 @@ var (
 // helpKeyMap (rendered in shellFooter).
 func (s *columnPickerScreen) helpBindings(m *model) []key.Binding {
 	return []key.Binding{
-		m.keys.Up, m.keys.Down,
+		m.browse.Session.Keys.Up, m.browse.Session.Keys.Down,
 		colMarkHelpBinding, colMarkRangeHelpBinding, colClearMarksHelpBinding,
 		colRemoveHelpBinding, colMoveUpHelpBinding, colMoveDownHelpBinding,
 		colSaveHelpBinding, colCancelHelpBinding,
@@ -395,7 +395,7 @@ func (s *columnPickerScreen) helpLayout(m *model) helpLayout {
 	return helpLayout{
 		Header: []key.Binding{colRemoveHelpBinding, colSaveHelpBinding, colCancelHelpBinding},
 		Footer: []key.Binding{
-			m.keys.Up, m.keys.Down,
+			m.browse.Session.Keys.Up, m.browse.Session.Keys.Down,
 			colMarkHelpBinding, colMarkRangeHelpBinding, colClearMarksHelpBinding,
 			colMoveUpHelpBinding, colMoveDownHelpBinding,
 		},

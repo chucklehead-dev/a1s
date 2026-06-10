@@ -81,20 +81,19 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 	}
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.reset()
-	m.resourceList.cols = []string{"Name"}
-	m.resourceList.showGroupOrigins = true
-	m.resourceList.ids = []string{"shared-id", "shared-id"}
-	m.resourceList.scopes = []browseScope{east, west}
-	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
-	m.resourceList.idIndex = map[string]int{"shared-id": 1}
-	m.resourceList.refIndex = map[resourceRef]int{
+	m.browse.List.Reset()
+	m.browse.List.Cols = []string{"Name"}
+	m.browse.List.ShowGroupOrigins = true
+	m.browse.List.IDs = []string{"shared-id", "shared-id"}
+	m.browse.List.Scopes = []browseScope{east, west}
+	m.browse.List.ListProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
+	m.browse.List.IDIndex = map[string]int{"shared-id": 1}
+	m.browse.List.RefIndex = map[resourceRef]int{
 		{Scope: east, Identifier: "shared-id"}: 0,
 		{Scope: west, Identifier: "shared-id"}: 1,
 	}
-	m.resourceList.rows = m.resourceList.buildRows(&m)
-	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
-	m.resourceList.tbl.SetCursor(1)
+	m.browse.List.RebuildAllRows(&m)
+	m.browse.List.Tbl.SetCursor(1)
 	return m, east, west
 }
 
@@ -102,7 +101,7 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 
 func TestEditHotkeyOpensFromList(t *testing.T) {
 	m := browsingWithRows(t)
-	id := m.resourceList.selectedID()
+	id := m.browse.List.SelectedID()
 	if id == "" {
 		t.Fatal("setup: no selected row")
 	}
@@ -156,7 +155,7 @@ func TestEditFromGroupedListUsesSelectedRowOrigin(t *testing.T) {
 
 func TestEditNoOpWhenEmpty(t *testing.T) {
 	m := browsing(t)
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m = step(m, resourcesPageMsg{Stamp: m.currentStamp()})
 	cmd := m.openEdit()
 	if m.editSess.active {
@@ -638,13 +637,13 @@ func TestUpdateMutationStartedNoTokenFromDetailRefreshesInPlace(t *testing.T) {
 // ride TestRebindReachesDispatchAllActions's overlay assertion.)
 func TestEditRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
-	m.keys = appkeys.Default().WithOverrides(map[string][]string{"edit": {"X"}})
+	m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"edit": {"X"}})
 	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.editSess.active {
 		t.Errorf("rebound edit key 'X' did not start the flow (handled=%v active=%v)", handled, m.editSess.active)
 	}
 
 	m2 := browsingWithRows(t)
-	m2.keys = appkeys.Default().WithOverrides(map[string][]string{"edit": {"X"}})
+	m2.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"edit": {"X"}})
 	if _, handled := m2.handleGlobalKeys(hotkey('e')); handled {
 		t.Error("default 'e' still triggered edit after rebind (dispatch uses a literal, not key.Matches)")
 	}

@@ -32,10 +32,10 @@ func (m model) shellBodyTitle() string {
 }
 
 func (m model) resourceListTitle() string {
-	count := len(m.resourceList.ids)
-	filter := strings.TrimSpace(m.resourceList.filterQuery)
+	count := len(m.browse.List.IDs)
+	filter := strings.TrimSpace(m.browse.List.FilterQuery)
 	if filter != "" {
-		count = m.resourceList.matchCount()
+		count = m.browse.List.MatchCount()
 	}
 	if m.aws == nil {
 		return tableTitleWithFilter("resources", "", count, filter)

@@ -81,7 +81,7 @@ func wrapModalText(text string, width int) []string {
 }
 
 func (s *errorModalScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Back, m.keys.Select}
+	return []key.Binding{m.browse.Session.Keys.Back, m.browse.Session.Keys.Select}
 }
 
 func (m *model) showErrorModal(title string, err error, fields ...errorModalField) {

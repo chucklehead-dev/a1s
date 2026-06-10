@@ -74,7 +74,7 @@ func TestLayoutSmallHeightHonest(t *testing.T) {
 		// Resource list: has data + a reserved pagination status line.
 		ml := withSession(newTestModel(t))
 		ml.state = screenResourceList
-		ml.resourceList.reset()
+		ml.browse.List.Reset()
 		ml = step(ml, samplePageMsg(ml))
 		ml = step(ml, tea.WindowSizeMsg{Width: termWidth, Height: h})
 
@@ -86,7 +86,7 @@ func TestLayoutSmallHeightHonest(t *testing.T) {
 		if bodyCap < tableFloor {
 			bodyCap = tableFloor
 		}
-		body := ml.resourceList.view(&ml)
+		body := ml.browse.List.View(&ml)
 		if bl := lipgloss.Height(body); bl > bodyCap {
 			t.Errorf("resourceList termHeight=%d: list body is %d lines, exceeds max(bodyHeight=%d, tableFloor=%d)=%d:\n%s",
 				h, bl, bh, tableFloor, bodyCap, body)
@@ -96,9 +96,9 @@ func TestLayoutSmallHeightHonest(t *testing.T) {
 		// bodyHeight), not the terminal height: status only when the body has room
 		// past the table's 2-line floor.
 		wantStatus := bh > tableFloor
-		if ml.resourceList.statusVisible() != wantStatus {
+		if ml.browse.List.StatusVisible() != wantStatus {
 			t.Errorf("resourceList termHeight=%d (bodyHeight=%d): statusVisible()=%v, want %v",
-				h, bh, ml.resourceList.statusVisible(), wantStatus)
+				h, bh, ml.browse.List.StatusVisible(), wantStatus)
 		}
 
 		// A pre-auth screen (no session) must at least render without panicking at a
@@ -123,7 +123,7 @@ func TestLayoutSmallHeightHonest(t *testing.T) {
 func TestReflowResizeRespectsHeights(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m = step(m, samplePageMsg(m))
 
 	// Initial 100x30 frame.
@@ -155,7 +155,7 @@ func boundedBodyScenarios(t *testing.T) []struct {
 	base := func() model {
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		return step(m, samplePageMsg(m))
 	}
 	overlay := func(kind overlayKind, seed func(m *model)) func() model {
@@ -259,7 +259,7 @@ func TestBodyClearsTerminalLineSuffixes(t *testing.T) {
 				t.Helper()
 				m := withSession(newTestModel(t))
 				m.state = screenResourceList
-				m.resourceList.reset()
+				m.browse.List.Reset()
 				return step(m, samplePageMsg(m))
 			},
 		},
@@ -295,7 +295,7 @@ func TestBodyClearsTerminalLineSuffixes(t *testing.T) {
 func TestFrameClearsTerminalLineSuffixesAfterRootJoin(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m = step(m, samplePageMsg(m))
 	_ = m.resourceType.showCommands(&m)
 	m.overlay = overlayTypePalette

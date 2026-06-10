@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
 	"sort"
 	"strings"
@@ -128,13 +129,13 @@ func (f *contextRegionScopeFlow) update(s *contextTableScreen, m *model, msg tea
 func (f *contextRegionScopeFlow) updateCredentialSelect(s *contextTableScreen, m *model, msg tea.Msg) tea.Cmd {
 	if km, ok := msg.(tea.KeyPressMsg); ok {
 		switch {
-		case resourceMarkRangeKey(km):
+		case browse.MarkRangeKey(km):
 			f.markCredentialRangeToCursor(s)
 			return nil
-		case resourceClearMarksKey(km):
+		case browse.ClearMarksKey(km):
 			f.clearCredentialMarks(s)
 			return nil
-		case resourceToggleMarkKey(km):
+		case browse.ToggleMarkKey(km):
 			f.toggleCurrentCredentialMark(s)
 			return nil
 		}
@@ -254,13 +255,13 @@ func (f *contextRegionScopeFlow) updateRegionPicker(s *contextTableScreen, m *mo
 		return nil
 	case tea.KeyPressMsg:
 		switch {
-		case resourceMarkRangeKey(msg):
+		case browse.MarkRangeKey(msg):
 			f.markRegionRangeToCursor(s)
 			return nil
-		case resourceClearMarksKey(msg):
+		case browse.ClearMarksKey(msg):
 			f.clearRegionMarks(s)
 			return nil
-		case resourceToggleMarkKey(msg):
+		case browse.ToggleMarkKey(msg):
 			f.toggleCurrentRegionMark(s)
 			return nil
 		}

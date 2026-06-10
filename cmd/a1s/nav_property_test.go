@@ -42,7 +42,7 @@ func newNavMachine(t *testing.T) *navMachine {
 	m.overlay = overlayNone
 	m.gen = 1
 	m.fetch.Reset(m.gen, fg, m.browseScopeKey(), m.aws.typeName)
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	return &navMachine{m: &m}
 }
 

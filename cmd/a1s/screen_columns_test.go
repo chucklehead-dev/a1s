@@ -102,12 +102,12 @@ func TestColumnPicker_ClearMarksKeepsIdentifierRequired(t *testing.T) {
 // (persisting + updating list cols) while esc leaves cols untouched.
 func TestColumnPicker_EnterSaves(t *testing.T) {
 	m := openPicker(t, []string{"Arn", "State"}, []string{"Arn"})
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 	selectChoice(t, &m, "State")
 	m = step(m, keyPress(tea.KeySpace, " "))
 	m = step(m, keyName(tea.KeyEnter))
 
-	if got := m.resourceList.cols; !reflect.DeepEqual(got, []string{"Arn", "State"}) {
+	if got := m.browse.List.Cols; !reflect.DeepEqual(got, []string{"Arn", "State"}) {
 		t.Errorf("after enter-save, resourceList.cols = %v, want [Arn State]", got)
 	}
 	if m.overlay != overlayNone {
@@ -124,11 +124,11 @@ func TestApplyColumnsForGroupForcesMetadataButPersistsProperties(t *testing.T) {
 	m.browseRegionScopeID = ""
 	m.activeRegionScope = nil
 	m.activeGroupScopeID = "both"
-	m.resourceList.cols = browse.WithMetadataColumns([]string{"Arn"})
+	m.browse.List.Cols = browse.WithMetadataColumns([]string{"Arn"})
 
 	_ = m.applyColumns([]string{"Arn"})
 
-	if got := m.resourceList.cols; !reflect.DeepEqual(got, []string{browse.ColumnAccountID, browse.ColumnRegion, "Arn"}) {
+	if got := m.browse.List.Cols; !reflect.DeepEqual(got, []string{browse.ColumnAccountID, browse.ColumnRegion, "Arn"}) {
 		t.Fatalf("live columns = %v, want [AccountID Region Arn]", got)
 	}
 	if got := m.cfg.Columns[m.aws.typeName]; !reflect.DeepEqual(got, []string{"Arn"}) {
@@ -143,7 +143,7 @@ func TestColumnPicker_SaveAfterRemovingColumnDoesNotPanic(t *testing.T) {
 	m.state = screenResourceList
 	m.gen = 1
 	m.fetch.Reset(1, newFakeGetter(), m.browseScopeKey(), m.aws.typeName)
-	m.resourceList.cols = current
+	m.browse.List.Cols = current
 	m.propagateSize()
 	m = step(m, resourcesPageMsg{
 		Stamp: m.currentStamp(),
@@ -169,25 +169,25 @@ func TestColumnPicker_SaveAfterRemovingColumnDoesNotPanic(t *testing.T) {
 	m = step(m, keyName(tea.KeyEnter))
 
 	want := current[:len(current)-1]
-	if got := m.resourceList.cols; !reflect.DeepEqual(got, want) {
+	if got := m.browse.List.Cols; !reflect.DeepEqual(got, want) {
 		t.Errorf("resourceList.cols = %v, want %v", got, want)
 	}
 	if m.overlay != overlayNone {
 		t.Errorf("enter should close the overlay, overlay = %v", m.overlay)
 	}
-	if got := m.resourceList.selectedID(); got != "policy-1" {
+	if got := m.browse.List.SelectedID(); got != "policy-1" {
 		t.Errorf("selectedID after save = %q, want policy-1", got)
 	}
 }
 
 func TestColumnPicker_EscDiscards(t *testing.T) {
 	m := openPicker(t, []string{"Arn", "State"}, []string{"Arn"})
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 	selectChoice(t, &m, "State")
 	m = step(m, keyPress(tea.KeySpace, " ")) // mark State in working copy
 	m = step(m, keyName(tea.KeyEscape))
 
-	if got := m.resourceList.cols; !reflect.DeepEqual(got, []string{"Arn"}) {
+	if got := m.browse.List.Cols; !reflect.DeepEqual(got, []string{"Arn"}) {
 		t.Errorf("after esc-discard, resourceList.cols = %v, want unchanged [Arn]", got)
 	}
 	if m.overlay != overlayNone {
@@ -291,7 +291,7 @@ func openPickerlessList(t *testing.T) model {
 	m.state = screenResourceList
 	m.gen = 1
 	m.fetch.Reset(1, newFakeGetter(), m.browseScopeKey(), m.aws.typeName)
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 	m.propagateSize()
 	return m
 }

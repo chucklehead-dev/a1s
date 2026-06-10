@@ -33,7 +33,6 @@ type helpLayoutController interface {
 // surfacing as a missing controller at registry lookup.
 var (
 	_ screenController = (*resourceTypeScreen)(nil)
-	_ screenController = (*resourceListScreen)(nil)
 	_ screenController = (*columnPickerScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
 	_ screenController = (*deleteErrorScreen)(nil)
@@ -114,7 +113,7 @@ func init() {
 			get: func(m *model) screenController { return &m.resourceType },
 		},
 		screenResourceList: {
-			get:  func(m *model) screenController { return &m.resourceList },
+			get:  func(m *model) screenController { return listScreenAdapter{m} },
 			back: backToResourceType,
 		},
 		screenResourceDetail: {

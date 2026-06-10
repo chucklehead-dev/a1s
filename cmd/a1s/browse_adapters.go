@@ -23,3 +23,18 @@ func (a detailScreenAdapter) helpBindings(m *model) []key.Binding {
 	return m.browse.Detail.HelpBindings(m)
 }
 func (a detailScreenAdapter) helpLayout(m *model) helpLayout { return m.browse.Detail.HelpLayout(m) }
+
+type listScreenAdapter struct{ m *model }
+
+var _ screenController = listScreenAdapter{}
+var _ helpLayoutController = listScreenAdapter{}
+
+func (a listScreenAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	return m.browse.UpdateList(m, msg)
+}
+func (a listScreenAdapter) view(m *model) string { return m.browse.List.View(m) }
+func (a listScreenAdapter) setSize(w, h int)     { a.m.browse.List.SetSize(w, h) }
+func (a listScreenAdapter) helpBindings(m *model) []key.Binding {
+	return m.browse.List.HelpBindings(m)
+}
+func (a listScreenAdapter) helpLayout(m *model) helpLayout { return m.browse.List.HelpLayout(m) }

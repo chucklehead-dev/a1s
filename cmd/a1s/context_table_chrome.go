@@ -51,9 +51,9 @@ func (s *contextTableScreen) helpBindings(m *model) []key.Binding {
 // tableModeHelpBindings is the base table's help: per-kind creation verbs plus
 // movement and marks.
 func (s *contextTableScreen) tableModeHelpBindings(m *model) []key.Binding {
-	out := []key.Binding{m.keys.Up, m.keys.Down}
+	out := []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down}
 	if s.kind == contextTableResources {
-		out = append(out, m.keys.Select)
+		out = append(out, m.browse.Session.Keys.Select)
 	}
 	switch s.kind {
 	case contextTableCredentials:
@@ -62,7 +62,7 @@ func (s *contextTableScreen) tableModeHelpBindings(m *model) []key.Binding {
 			key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sdk")),
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "sso-reg")),
 			key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sso-role")),
-			m.keys.Delete,
+			m.browse.Session.Keys.Delete,
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 			appkeys.RowMark,
 			appkeys.RowMarkRange,
@@ -71,14 +71,14 @@ func (s *contextTableScreen) tableModeHelpBindings(m *model) []key.Binding {
 	case contextTableSSO:
 		out = append(out,
 			key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "new")),
-			m.keys.Delete,
+			m.browse.Session.Keys.Delete,
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 		)
 	case contextTableResources:
 		out = append(out,
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "region")),
 			key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "group")),
-			m.keys.Delete,
+			m.browse.Session.Keys.Delete,
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 			appkeys.RowMark,
 			appkeys.RowMarkRange,
@@ -87,7 +87,7 @@ func (s *contextTableScreen) tableModeHelpBindings(m *model) []key.Binding {
 	case contextTableAliases:
 		// Read-only table.
 	}
-	return append(out, m.keys.Back)
+	return append(out, m.browse.Session.Keys.Back)
 }
 
 func (s *contextTableScreen) helpLayout(m *model) helpLayout {
@@ -111,7 +111,7 @@ func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
 				key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sdk")),
 				key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "sso-reg")),
 				key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sso-role")),
-				m.keys.Delete,
+				m.browse.Session.Keys.Delete,
 				key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 			},
 			Footer: contextTableFooter(m, false, true, true),
@@ -120,7 +120,7 @@ func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
 		return helpLayout{
 			Header: []key.Binding{
 				key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "new")),
-				m.keys.Delete,
+				m.browse.Session.Keys.Delete,
 				key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 			},
 			Footer: contextTableFooter(m, false, true, false),
@@ -130,7 +130,7 @@ func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
 			Header: []key.Binding{
 				key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "region")),
 				key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "group")),
-				m.keys.Delete,
+				m.browse.Session.Keys.Delete,
 				key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")),
 			},
 			Footer: contextTableFooter(m, true, true, true),
@@ -143,13 +143,13 @@ func (s *contextTableScreen) tableHelpLayout(m *model) helpLayout {
 }
 
 func contextTableFooter(m *model, selectKey, commandKey, marks bool) []key.Binding {
-	out := []key.Binding{m.keys.Up, m.keys.Down}
+	out := []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down}
 	if selectKey {
-		out = append(out, m.keys.Select)
+		out = append(out, m.browse.Session.Keys.Select)
 	}
-	out = append(out, m.keys.Back)
+	out = append(out, m.browse.Session.Keys.Back)
 	if commandKey {
-		out = append(out, m.keys.Filter)
+		out = append(out, m.browse.Session.Keys.Filter)
 	}
 	if marks {
 		out = append(out, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks)

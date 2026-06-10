@@ -130,7 +130,7 @@ func (s *credentialPromptScreen) view(m *model) string {
 }
 
 func (s *credentialPromptScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Select, m.keys.Back}
+	return []key.Binding{m.browse.Session.Keys.Select, m.browse.Session.Keys.Back}
 }
 
 func (m *model) openCredentialChallengePrompt(err error, retry credentialChallengeRetry) bool {

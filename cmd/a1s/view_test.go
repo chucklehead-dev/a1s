@@ -170,14 +170,14 @@ var viewCases = []viewCase{
 	{"list", "loaded", func(t *testing.T) model {
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		return step(m, samplePageMsg(m))
 	}},
 	{"list", "empty", func(t *testing.T) model {
 		// A type that returned no resources.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		return step(m, resourcesPageMsg{
 			Stamp: m.currentStamp(),
 			IDs:   nil,
@@ -190,11 +190,11 @@ var viewCases = []viewCase{
 		// shared sample set (and list/loaded) stays unchanged.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.cols = []string{"Arn", "State"}
+		m.browse.List.Cols = []string{"Arn", "State"}
 		// Re-sync table columns to the new selection (withSession propagated
 		// with the default single column).
 		m.propagateSize()
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		ids := []string{"i-aaa", "i-bbb"}
 		props := []string{
 			`{"InstanceId":"i-aaa","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-aaa","State":"running"}`,
@@ -206,7 +206,7 @@ var viewCases = []viewCase{
 		// A very long Arn exercises column truncation by the table at width 100.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		ids := []string{"i-longarn"}
 		props := []string{`{"InstanceId":"i-longarn","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-0123456789abcdef0123456789abcdef-this-is-a-deliberately-very-long-arn-to-force-truncation"}`}
 		return step(m, pageMsg(m, ids, props))
@@ -215,10 +215,10 @@ var viewCases = []viewCase{
 		// No property columns: Identifier takes the full width.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.cols = nil
+		m.browse.List.Cols = nil
 		// Re-sync table columns to the empty selection.
 		m.propagateSize()
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		return step(m, samplePageMsg(m))
 	}},
 	{"list", "more_below", func(t *testing.T) model {
@@ -228,11 +228,11 @@ var viewCases = []viewCase{
 		// constructing a >prefetchAhead-row buffer.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		m = step(m, samplePageMsg(m))
 		tok := "next-page-token"
-		m.resourceList.nextToken = &tok
-		m.resourceList.loading = false
+		m.browse.List.NextToken = &tok
+		m.browse.List.Loading = false
 		return m
 	}},
 	{"list", "loading_more", func(t *testing.T) model {
@@ -240,11 +240,11 @@ var viewCases = []viewCase{
 		// progress alongside the count loaded so far.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		m = step(m, samplePageMsg(m))
 		tok := "next-page-token"
-		m.resourceList.nextToken = &tok
-		m.resourceList.loading = true
+		m.browse.List.NextToken = &tok
+		m.browse.List.Loading = true
 		return m
 	}},
 	{"list", "error", func(t *testing.T) model {
@@ -253,7 +253,7 @@ var viewCases = []viewCase{
 		// current screen.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		return step(m, resourcesPageErrMsg{Stamp: browseStamp{Gen: m.gen}, Err: errStub("AWS::Foo::Bar does not support listing")})
 	}},
 
@@ -333,9 +333,9 @@ var viewCases = []viewCase{
 		// selected row's identifier; header shows the [confirm] label.
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
-		m.resourceList.reset()
+		m.browse.List.Reset()
 		m = step(m, samplePageMsg(m))
-		m.resourceList.tbl.SetCursor(m.resourceList.idIndex["bucket-beta"])
+		m.browse.List.Tbl.SetCursor(m.browse.List.IDIndex["bucket-beta"])
 		m.openDeleteOverlay()
 		return m
 	}},

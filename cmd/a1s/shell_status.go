@@ -60,8 +60,8 @@ func (m model) loadingStatusText() string {
 			return status
 		}
 	}
-	if m.state == screenResourceList && m.resourceList.loading {
-		loaded := len(m.resourceList.ids)
+	if m.state == screenResourceList && m.browse.List.Loading {
+		loaded := len(m.browse.List.IDs)
 		if m.groupBrowse.pageLoads > 0 {
 			return fmt.Sprintf("listing resources: %d pending, %d loaded", m.groupBrowse.pageLoads, loaded)
 		}
@@ -149,9 +149,9 @@ func (m model) shellFooter() string {
 func (m model) helpKeyMap() help.KeyMap {
 	layout := m.activeHelpLayout()
 	if layout.Footer == nil {
-		return m.keys
+		return m.browse.Session.Keys
 	}
-	return appkeys.BindingHelp(append(append([]key.Binding{}, layout.Footer...), m.keys.Help))
+	return appkeys.BindingHelp(append(append([]key.Binding{}, layout.Footer...), m.browse.Session.Keys.Help))
 }
 
 func (m model) activeHelpLayout() helpLayout {

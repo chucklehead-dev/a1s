@@ -1,80 +1,80 @@
-package main
+package browse
 
 import (
 	"fmt"
-	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
-	"github.com/chucklehead-dev/a1s/internal/app/theme"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/props"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
-// resourceListScreen shows a lazily-paginated table of ListResources results.
+// ListScreen shows a lazily-paginated table of ListResources results.
 // Detail (GetResource) data streams in via the fetcher and patches cells in
 // place; cols selects which property or metadata columns show, in order.
-type resourceListScreen struct {
-	tbl       tableview.Model[resourceRef]
-	ids       []string
-	scopes    []browseScope // parallel to ids/listProps; row origin for grouped/v2 browsing
-	listProps []string      // raw ListResources Properties JSON, parallel to ids/rows
-	rows      []table.Row
-	idIndex   map[string]int      // identifier -> first row index convenience index
-	refIndex  map[resourceRef]int // resource origin+identifier -> row index, for out-of-order detail patching
-	cols      []string            // ordered selected property/metadata columns
-	// scopeFallback is the browse scope used for row keys when a table resize
-	// needs to recompute visible keys without a root model pointer.
-	scopeFallback browseScope
-	filterQuery   string
-	// showGroupOrigins records grouped-listing mode for workflows and exports.
+type ListScreen struct {
+	Tbl       tableview.Model[Ref]
+	IDs       []string
+	Scopes    []Scope  // parallel to ids/listProps; row origin for grouped/v2 browsing
+	ListProps []string // raw ListResources Properties JSON, parallel to ids/rows
+	Rows      []table.Row
+	IDIndex   map[string]int // identifier -> first row index convenience index
+	RefIndex  map[Ref]int    // resource origin+identifier -> row index, for out-of-order detail patching
+	Cols      []string       // ordered selected property/metadata columns
+	// ScopeFallback is the browse scope used for row keys when a table resize
+	// needs to recompute visible keys without a live Host.
+	ScopeFallback Scope
+	FilterQuery   string
+	// ShowGroupOrigins records grouped-listing mode for workflows and exports.
 	// Origin values render through selected metadata columns, not a table prefix.
-	showGroupOrigins bool
-	nextToken        *string
-	loading          bool
-	fillAll          bool
-	columnOffset     int
-	// err holds a page-load failure rendered in-body (in place of the table) rather
+	ShowGroupOrigins bool
+	NextToken        *string
+	Loading          bool
+	FillAll          bool
+	ColumnOffset     int
+	// Err holds a page-load failure rendered in-body (in place of the table) rather
 	// than only the global footer status, so a failed ListResources page is visible
-	// where the data would be. Set by the root resourcesPageErrMsg handler (under
+	// where the data would be. Set by the root PageErrMsg handler (under
 	// its gen guard) and cleared on a successful page / reset / restore.
-	err    string
+	Err    string
 	width  int // table column-width math (columns())
 	height int // body height, to gate the reserved status line at tiny sizes
 }
 
-func newResourceListScreen() resourceListScreen {
+func NewListScreen() ListScreen {
 	t := table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles()))
-	return resourceListScreen{tbl: tableview.New[resourceRef](t), idIndex: make(map[string]int), refIndex: make(map[resourceRef]int)}
+	return ListScreen{Tbl: tableview.New[Ref](t), IDIndex: make(map[string]int), RefIndex: make(map[Ref]int)}
 }
 
 // reset clears all state for a fresh resource type / scope. cols is preserved by
 // the caller (startResourceList seeds it before reset is relevant to columns).
-func (s *resourceListScreen) reset() {
-	s.ids = nil
-	s.scopes = nil
-	s.listProps = nil
-	s.rows = nil
-	s.idIndex = make(map[string]int)
-	s.refIndex = make(map[resourceRef]int)
-	s.tbl.ClearMarks()
-	s.nextToken = nil
-	s.loading = true
-	s.fillAll = false
-	s.columnOffset = 0
-	s.filterQuery = ""
-	s.err = "" // a fresh load (refresh / new type) clears any prior page error
-	s.tbl.SetRows(nil)
-	s.tbl.SetCursor(0)
+func (s *ListScreen) Reset() {
+	s.IDs = nil
+	s.Scopes = nil
+	s.ListProps = nil
+	s.Rows = nil
+	s.IDIndex = make(map[string]int)
+	s.RefIndex = make(map[Ref]int)
+	s.Tbl.ClearMarks()
+	s.NextToken = nil
+	s.Loading = true
+	s.FillAll = false
+	s.ColumnOffset = 0
+	s.FilterQuery = ""
+	s.Err = "" // a fresh load (refresh / new type) clears any prior page error
+	s.Tbl.SetRows(nil)
+	s.Tbl.SetCursor(0)
 }
 
-func (s *resourceListScreen) setSize(w, h int) {
+func (s *ListScreen) SetSize(w, h int) {
 	s.width = w
 	s.height = h
-	s.tbl.SetWidth(w)
+	s.Tbl.SetWidth(w)
 	// Reserve one line for the pagination status line rendered in view(), the
 	// same way the detail screen reserves a line for its identifier header, so the
 	// body's real height stays honest (table + status == h) and never overflows
@@ -84,24 +84,24 @@ func (s *resourceListScreen) setSize(w, h int) {
 	// the table to 2 lines + 1 status = 3 > h and shove the footer off-frame.
 	// statusVisible() gates view() to match: status only when h>2.
 	tblH := h
-	if s.statusVisible() {
+	if s.StatusVisible() {
 		tblH = h - 1
 	}
 	if tblH < 1 {
 		tblH = 1
 	}
-	s.tbl.SetHeight(tblH)
+	s.Tbl.SetHeight(tblH)
 	s.setVisibleTable()
 }
 
-// statusVisible reports whether the body has room for the reserved status line.
+// StatusVisible reports whether the body has room for the reserved status line.
 // Below the table's 2-line floor there is no room (see setSize).
-func (s *resourceListScreen) statusVisible() bool {
+func (s *ListScreen) StatusVisible() bool {
 	return s.height > 2
 }
 
 // columns computes column widths from the current width + selected columns.
-func (s *resourceListScreen) columns() []table.Column {
+func (s *ListScreen) VisibleColumns() []table.Column {
 	return s.columnWindow().columns
 }
 
@@ -109,16 +109,16 @@ func (s *resourceListScreen) columns() []table.Column {
 // list is empty or the cursor is out of range. Used to seed the per-resource
 // action overlay; the same cursor→id resolution the enter handler uses to open
 // the detail view.
-func (s *resourceListScreen) selectedID() string {
-	return s.selectedRef(nil).Identifier
+func (s *ListScreen) SelectedID() string {
+	return s.SelectedRef(nil).Identifier
 }
 
-func (s *resourceListScreen) selectedRef(m *model) resourceRef {
-	ref, ok := s.tbl.SelectedKey()
+func (s *ListScreen) SelectedRef(h Host) Ref {
+	ref, ok := s.Tbl.SelectedKey()
 	if !ok || ref.Identifier == "" {
-		return resourceRef{}
+		return Ref{}
 	}
-	return ref.WithScopeFallback(s.scopeAt(m, -1))
+	return ref.WithScopeFallback(s.ScopeAt(h, -1))
 }
 
 // openDetail transitions to the resource-detail view for identifier id. It is
@@ -129,29 +129,31 @@ func (s *resourceListScreen) selectedRef(m *model) resourceRef {
 // emptiness), else route a fetch through the priority lane so the resource the
 // user just opened jumps ahead of background page-filling prefetches. Mirrors
 // refreshDetail.
-func (s *resourceListScreen) openDetail(m *model, id string) tea.Cmd {
-	return s.openDetailRef(m, resourceRef{Scope: m.browseScope(), Identifier: id})
-}
-
-func (s *resourceListScreen) openDetailRef(m *model, ref resourceRef) tea.Cmd {
-	ref = ref.WithScopeFallback(m.browseScope())
-	m.state = screenResourceDetail
-	m.status = ""
-	m.browse.Detail.ResetRef(ref)
-	m.propagateSize()
-	if m.fetch != nil {
-		if raw, ok := m.fetch.Cached(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier); ok {
-			m.browse.Detail.ShowRef(ref, props.PropertiesToYAML(raw))
+// OpenDetail transitions to the resource-detail view for ref. It is the
+// single entry point shared by the list's enter handler and external callers,
+// so every path opens a resource identically: reuse the prefetched detail when
+// the fetcher already has it (a cached empty string is a legitimate hit — the
+// resource had no properties — so we key off ok, not emptiness), else route a
+// fetch through the priority lane so the resource the user just opened jumps
+// ahead of background page-filling prefetches. Mirrors DetailScreen.Refresh.
+func (c *Component) OpenDetail(h Host, ref Ref) tea.Cmd {
+	snap := h.Snapshot()
+	ref = ref.WithScopeFallback(snap.Scope)
+	c.Detail.ResetRef(ref)
+	h.Navigate(SurfaceDetail)
+	sess := h.Session()
+	if sess.Fetch != nil {
+		if raw, ok := sess.Fetch.Cached(ref.Scope.CacheKey(), snap.TypeName, ref.Identifier); ok {
+			c.Detail.ShowRef(ref, props.PropertiesToYAML(raw))
 			return nil
 		}
-		req, err := m.detailRequestForRef(ref, true)
+		req, err := h.DetailRequest(ref, true)
 		if err != nil {
-			m.browse.Detail.ShowErrorRef(ref, err)
+			c.Detail.ShowErrorRef(ref, err)
 			return nil
 		}
-		m.fetch.EnqueueDetailRequestPriority(req)
-		m.spinnerActive = true
-		return m.spinner.Tick
+		sess.Fetch.EnqueueDetailRequestPriority(req)
+		return h.SetBusy(true)
 	}
 	return nil
 }
@@ -161,15 +163,15 @@ func (s *resourceListScreen) openDetailRef(m *model, ref resourceRef) tea.Cmd {
 // golden-testable, and is clamped to one width-bounded line so it can never
 // inflate the body height. The empty-result note is left to the footer status
 // bar (set by the page handler), so this returns blank in that case.
-func (s *resourceListScreen) statusLine(m *model) string {
-	n := len(s.ids)
+func (s *ListScreen) StatusLine(h Host) string {
+	n := len(s.IDs)
 	var txt string
 	switch {
-	case s.loading && n == 0:
+	case s.Loading && n == 0:
 		txt = "loading…"
-	case s.nextToken != nil && s.loading:
+	case s.NextToken != nil && s.Loading:
 		txt = fmt.Sprintf("%d loaded · fetching more…", n)
-	case s.nextToken != nil:
+	case s.NextToken != nil:
 		txt = fmt.Sprintf("%d loaded · more below (↓)", n)
 	case n == 0:
 		txt = ""
@@ -178,102 +180,103 @@ func (s *resourceListScreen) statusLine(m *model) string {
 		// hint is itself the "fully loaded" signal.
 		txt = fmt.Sprintf("%d loaded", n)
 	}
-	if marks := s.markCount(); marks > 0 {
+	if marks := s.MarkCount(); marks > 0 {
 		if txt == "" {
 			txt = fmt.Sprintf("%d marked", marks)
 		} else {
 			txt = fmt.Sprintf("%s · %d marked", txt, marks)
 		}
 	}
-	if errs := m.groupListingErrorCount(); errs > 0 {
+	if errs := h.GroupListingErrors(); errs > 0 {
 		if txt == "" {
 			txt = fmt.Sprintf("%d errors", errs)
 		} else {
 			txt = fmt.Sprintf("%s · %d errors", txt, errs)
 		}
 	}
-	if s.filterActive() && n > 0 {
-		shown := len(s.filteredRowIndexes(s.columnWindow(), s.rows))
+	if s.FilterActive() && n > 0 {
+		shown := len(s.filteredRowIndexes(s.columnWindow(), s.Rows))
 		if txt == "" {
 			txt = fmt.Sprintf("%d shown of %d loaded", shown, n)
 		} else {
 			txt = fmt.Sprintf("%s · %d shown", txt, shown)
 		}
 	}
-	style := dimStyle
+	style := h.Session().Styles.Dim
 	if s.width > 0 {
 		style = style.MaxWidth(s.width)
 	}
 	return style.Render(txt)
 }
 
-func (s *resourceListScreen) update(m *model, msg tea.Msg) tea.Cmd {
+// UpdateList drives the list screen. It lives on Component (not ListScreen)
+// because enter/y open the sibling detail screen. Page results are routed by
+// the app through ApplyPage, not here.
+func (c *Component) UpdateList(h Host, msg tea.Msg) tea.Cmd {
+	s := &c.List
 	switch msg := msg.(type) {
-	case resourcesPageMsg:
-		return s.handleResourcesPage(m, msg)
-
 	case tea.KeyPressMsg:
 		// Refresh is matched through the (config-overridable) keymap so a
 		// rebound key actually fires; enter/esc stay literal because they're
 		// owned by the table/back navigation, not the rebindable action set.
-		if key.Matches(msg, m.keys.Refresh) {
+		if key.Matches(msg, h.Session().Keys.Refresh) {
 			// Refresh: new generation and reload from page 1. The gen bump makes any
 			// page-fill still in flight from the prior generation stale, so its
-			// resourcesPageMsg is dropped by the gen guard rather than appended onto
+			// PageMsg is dropped by the gen guard rather than appended onto
 			// the freshly-reset rows; fetch.Reset cancels in-flight detail fetches +
 			// clears failed; this type's session list-cache entry is dropped first so
 			// refresh genuinely re-pages. Shared verbatim with the post-mutation
 			// refresh (a successful create/delete reuses the same path).
-			return m.reloadResourceList()
+			return h.Reload()
 		}
-		if resourcePanLeftKey(msg) {
-			s.panColumns(m, -1)
+		if PanLeftKey(msg) {
+			s.panColumns(h, -1)
 			return nil
 		}
-		if resourcePanRightKey(msg) {
-			s.panColumns(m, 1)
+		if PanRightKey(msg) {
+			s.panColumns(h, 1)
 			return nil
 		}
-		if resourceMarkRangeKey(msg) {
-			s.markRangeToCursor(m)
+		if MarkRangeKey(msg) {
+			s.MarkRangeToCursor(h)
 			return nil
 		}
-		if resourceClearMarksKey(msg) {
-			s.clearMarks(m)
+		if ClearMarksKey(msg) {
+			s.ClearMarks(h)
 			return nil
 		}
-		if resourceToggleMarkKey(msg) {
-			s.toggleCurrentMark(m)
+		if ToggleMarkKey(msg) {
+			s.ToggleCurrentMark(h)
 			return nil
 		}
 		switch msg.String() {
 		case "enter":
-			ref := s.selectedRef(m)
+			ref := s.SelectedRef(h)
 			if ref.Identifier == "" {
 				return nil
 			}
-			return s.openDetailRef(m, ref)
+			return c.OpenDetail(h, ref)
 		case "y":
-			ref := s.selectedRef(m)
+			ref := s.SelectedRef(h)
 			if ref.Identifier == "" {
 				return nil
 			}
-			return s.openDetailRef(m, ref)
+			return c.OpenDetail(h, ref)
 		case "esc":
-			return m.goBack()
+			return h.GoBack()
 		}
 	}
 
-	cmd := s.tbl.Update(msg)
+	cmd := s.Tbl.Update(msg)
 
 	// As the cursor moves: keep the detail window around it populated, and top up
 	// the row buffer so it stays ~prefetchAhead rows ahead of the cursor.
-	detailCmd := s.ensureDetails(m)
-	more := s.maybeFillPages(m)
+	detailCmd := s.EnsureDetails(h)
+	more := s.MaybeFillPages(h)
 	return tea.Batch(cmd, detailCmd, more)
 }
 
-func resourceToggleMarkKey(msg tea.KeyPressMsg) bool {
+func ToggleMarkKey(msg tea.KeyPressMsg) bool {
 	key := msg.Key()
 	if key.Mod != 0 {
 		return false
@@ -281,80 +284,80 @@ func resourceToggleMarkKey(msg tea.KeyPressMsg) bool {
 	return key.Code == tea.KeySpace || msg.String() == "space" || msg.String() == " "
 }
 
-func resourceMarkRangeKey(msg tea.KeyPressMsg) bool {
+func MarkRangeKey(msg tea.KeyPressMsg) bool {
 	key := msg.Key()
 	return key.Code == tea.KeySpace && key.Mod == tea.ModCtrl
 }
 
-func resourceClearMarksKey(msg tea.KeyPressMsg) bool {
+func ClearMarksKey(msg tea.KeyPressMsg) bool {
 	key := msg.Key()
 	return key.Code == '\\' && key.Mod == tea.ModCtrl
 }
 
-func resourcePanLeftKey(msg tea.KeyPressMsg) bool {
+func PanLeftKey(msg tea.KeyPressMsg) bool {
 	key := msg.Key()
 	return msg.String() == "h" || (key.Code == tea.KeyLeft && key.Mod == 0)
 }
 
-func resourcePanRightKey(msg tea.KeyPressMsg) bool {
+func PanRightKey(msg tea.KeyPressMsg) bool {
 	key := msg.Key()
 	return msg.String() == "l" || (key.Code == tea.KeyRight && key.Mod == 0)
 }
 
 // helpBindings is the full live browser set for compatibility. helpLayout splits
 // it into header actions and footer navigation/mark help for rendering.
-func (s *resourceListScreen) helpBindings(m *model) []key.Binding {
+func (s *ListScreen) HelpBindings(h Host) []key.Binding {
 	bindings := []key.Binding{
-		m.keys.Up, m.keys.Down, m.keys.Select, m.keys.Back,
-		m.keys.Filter, m.keys.Refresh, m.keys.Columns, m.keys.Actions,
-		m.keys.Prefetch, m.keys.Save,
-		m.keys.Create, m.keys.Edit, m.keys.Delete,
-		appkeys.ResourceYAML,
+		h.Session().Keys.Up, h.Session().Keys.Down, h.Session().Keys.Select, h.Session().Keys.Back,
+		h.Session().Keys.Filter, h.Session().Keys.Refresh, h.Session().Keys.Columns, h.Session().Keys.Actions,
+		h.Session().Keys.Prefetch, h.Session().Keys.Save,
+		h.Session().Keys.Create, h.Session().Keys.Edit, h.Session().Keys.Delete,
+		keys.ResourceYAML,
 	}
-	if m.groupListingErrorCount() > 0 {
-		bindings = append(bindings, m.keys.Errors)
+	if h.GroupListingErrors() > 0 {
+		bindings = append(bindings, h.Session().Keys.Errors)
 	}
 	return bindings
 }
 
-func (s *resourceListScreen) helpLayout(m *model) helpLayout {
-	header := []key.Binding{m.keys.Refresh, m.keys.Columns}
-	if m.groupListingErrorCount() > 0 {
-		header = append(header, m.keys.Errors)
+func (s *ListScreen) HelpLayout(h Host) keys.HelpLayout {
+	header := []key.Binding{h.Session().Keys.Refresh, h.Session().Keys.Columns}
+	if h.GroupListingErrors() > 0 {
+		header = append(header, h.Session().Keys.Errors)
 	}
 	header = append(header,
-		m.keys.Prefetch,
-		m.keys.Save,
-		m.keys.Create,
-		m.keys.Edit,
-		m.keys.Delete,
+		h.Session().Keys.Prefetch,
+		h.Session().Keys.Save,
+		h.Session().Keys.Create,
+		h.Session().Keys.Edit,
+		h.Session().Keys.Delete,
 	)
-	if m.groupListingErrorCount() == 0 {
-		header = append(header, appkeys.ResourceYAML)
+	if h.GroupListingErrors() == 0 {
+		header = append(header, keys.ResourceYAML)
 	}
-	return helpLayout{
+	return keys.HelpLayout{
 		Header: header,
 		Footer: []key.Binding{
-			appkeys.ResourceScroll, m.keys.Select, m.keys.Back, m.keys.Filter,
-			appkeys.ListFilter,
-			appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks,
+			keys.ResourceScroll, h.Session().Keys.Select, h.Session().Keys.Back, h.Session().Keys.Filter,
+			keys.ListFilter,
+			keys.RowMark, keys.RowMarkRange, keys.RowClearMarks,
 		},
 	}
 }
 
-func (s *resourceListScreen) view(m *model) string {
-	if s.err != "" {
+func (s *ListScreen) View(h Host) string {
+	if s.Err != "" {
 		// A page load failed: render the error in-body (where the table would be),
 		// mirroring resourceDetailScreen.showError, instead of relying only on the
 		// global footer status. The body height is the frame's reserved room
 		// (header + body + footer == height); a short error string simply doesn't
 		// fill it, exactly as the table's collapsed viewport doesn't either.
-		return errStyle.Render("⚠ could not load resources:\n\n" + s.err)
+		return h.Session().Styles.Err.Render("⚠ could not load resources:\n\n" + s.Err)
 	}
-	if !s.statusVisible() {
+	if !s.StatusVisible() {
 		// No room for the reserved status line (tiny terminal); the table alone
 		// fills the body. setSize gave the table the full height in this case.
-		return s.tbl.View()
+		return s.Tbl.View()
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, s.tbl.View(), s.statusLine(m))
+	return lipgloss.JoinVertical(lipgloss.Left, s.Tbl.View(), s.StatusLine(h))
 }

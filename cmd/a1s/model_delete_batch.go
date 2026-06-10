@@ -67,16 +67,13 @@ type deleteBatchDoneMsg struct {
 	err     error
 }
 
-func (s *resourceListScreen) markedDeleteTargets(m *model) []deleteTarget {
-	if s.markCount() == 0 {
+func (m *model) markedDeleteTargets() []deleteTarget {
+	refs := m.browse.List.MarkedRefs(m)
+	if len(refs) == 0 {
 		return nil
 	}
-	targets := make([]deleteTarget, 0, s.markCount())
-	for i, id := range s.ids {
-		ref := resourceRef{Scope: s.scopeAt(m, i), Identifier: id}
-		if !s.tbl.Marked(ref) {
-			continue
-		}
+	targets := make([]deleteTarget, 0, len(refs))
+	for _, ref := range refs {
 		targets = append(targets, m.deleteTargetForRef(ref))
 	}
 	return targets
@@ -93,10 +90,10 @@ func (m *model) selectedDeleteTargets() []deleteTarget {
 		}
 		return []deleteTarget{m.deleteTargetForRef(ref)}
 	}
-	if m.resourceList.markCount() > 0 {
-		return m.resourceList.markedDeleteTargets(m)
+	if m.browse.List.MarkCount() > 0 {
+		return m.markedDeleteTargets()
 	}
-	ref := m.resourceList.selectedRef(m)
+	ref := m.browse.List.SelectedRef(m)
 	if ref.Identifier == "" {
 		return nil
 	}
@@ -329,6 +326,6 @@ func (m *model) finishDeleteBatch() tea.Cmd {
 	} else {
 		m.status = fmt.Sprintf("deleted %d resource(s)", total)
 	}
-	m.resourceList.clearMarks(m)
+	m.browse.List.ClearMarks(m)
 	return m.reloadResourceList()
 }

@@ -147,7 +147,7 @@ func (s *saveExportScreen) shouldWarn(m *model) bool {
 	if cfg.DismissedDefault {
 		return false
 	}
-	return len(m.resourceList.ids) >= cfg.InitialThreshold
+	return len(m.browse.List.IDs) >= cfg.InitialThreshold
 }
 
 func (s *saveExportScreen) export(m *model) tea.Cmd {
@@ -213,7 +213,7 @@ func (s *saveExportScreen) view(m *model) string {
 		lines := []string{
 			accentStyle.Render("Large Export"),
 			"",
-			fmt.Sprintf("%s meets warning threshold %d", pluralize(len(m.resourceList.ids), "loaded row"), s.warningThreshold),
+			fmt.Sprintf("%s meets warning threshold %d", pluralize(len(m.browse.List.IDs), "loaded row"), s.warningThreshold),
 			"",
 			fmt.Sprintf("[%s] dismiss further warnings for this batch", checked),
 			"",
@@ -282,7 +282,7 @@ func (s *saveExportScreen) helpBindings(m *model) []key.Binding {
 	if s.job.active {
 		return nil
 	}
-	return []key.Binding{m.keys.Select, appkeys.FieldSwitch, m.keys.Back}
+	return []key.Binding{m.browse.Session.Keys.Select, appkeys.FieldSwitch, m.browse.Session.Keys.Back}
 }
 
 func pluralize(n int, singular string) string {

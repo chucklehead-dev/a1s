@@ -54,23 +54,23 @@ func TestClassifyPrefetchRecordsAndReclassifies(t *testing.T) {
 	typ := m.aws.typeName
 
 	// Sparse row → needs prefetch.
-	m.resourceList.listProps = []string{`{"InstanceId":"i-1"}`}
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.ListProps = []string{`{"InstanceId":"i-1"}`}
+	m.browse.List.Cols = []string{"Arn"}
 	m.classifyPrefetch()
 	if !m.shouldPrefetchDetails(typ) {
 		t.Error("sparse type should be recorded as needing prefetch")
 	}
 
 	// Rich row whose columns are all in the page → reclassified to NOT needed.
-	m.resourceList.listProps = []string{`{"Arn":"a","State":"running"}`}
-	m.resourceList.cols = []string{"Arn", "State"}
+	m.browse.List.ListProps = []string{`{"Arn":"a","State":"running"}`}
+	m.browse.List.Cols = []string{"Arn", "State"}
 	m.classifyPrefetch()
 	if m.shouldPrefetchDetails(typ) {
 		t.Error("rich type with satisfiable columns should be reclassified to not-needed")
 	}
 
 	// User selects a column ListResources doesn't return → re-added to prefetch.
-	m.resourceList.cols = []string{"Arn", "VpcId"}
+	m.browse.List.Cols = []string{"Arn", "VpcId"}
 	m.classifyPrefetch()
 	if !m.shouldPrefetchDetails(typ) {
 		t.Error("a custom column absent from ListResources should re-add the type to the prefetch set")
@@ -93,15 +93,15 @@ func TestShouldPrefetchDetailsAppliesToGroupedBrowsing(t *testing.T) {
 	m.activeGroupScopeID = "group"
 	typ := m.aws.typeName
 
-	m.resourceList.listProps = []string{`{"Arn":"a","State":"running"}`}
-	m.resourceList.cols = browse.WithMetadataColumns([]string{"Arn", "State"})
+	m.browse.List.ListProps = []string{`{"Arn":"a","State":"running"}`}
+	m.browse.List.Cols = browse.WithMetadataColumns([]string{"Arn", "State"})
 	m.classifyPrefetch()
 	if m.shouldPrefetchDetails(typ) {
 		t.Fatal("grouped rich rows with selected columns present should not need detail prefetch")
 	}
 
-	m.resourceList.listProps = []string{`{"Arn":"a","State":"running"}`}
-	m.resourceList.cols = browse.WithMetadataColumns([]string{"Arn", "VpcId"})
+	m.browse.List.ListProps = []string{`{"Arn":"a","State":"running"}`}
+	m.browse.List.Cols = browse.WithMetadataColumns([]string{"Arn", "VpcId"})
 	m.classifyPrefetch()
 	if !m.shouldPrefetchDetails(typ) {
 		t.Fatal("grouped rows should need detail prefetch when a selected property column is missing")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 
@@ -177,34 +178,34 @@ func (s *contextTableScreen) update(m *model, msg tea.Msg) tea.Cmd {
 func (s *contextTableScreen) updateTableMode(m *model, msg tea.Msg) tea.Cmd {
 	if km, ok := msg.(tea.KeyPressMsg); ok {
 		if s.kind == contextTableCredentials {
-			if resourceMarkRangeKey(km) {
+			if browse.MarkRangeKey(km) {
 				s.markCredentialRangeToCursor(m)
 				return nil
 			}
-			if resourceClearMarksKey(km) {
+			if browse.ClearMarksKey(km) {
 				s.clearCredentialMarks()
 				return nil
 			}
-			if resourceToggleMarkKey(km) {
+			if browse.ToggleMarkKey(km) {
 				s.toggleCurrentCredentialMark(m)
 				return nil
 			}
 		}
 		if s.kind == contextTableResources {
-			if resourceMarkRangeKey(km) {
+			if browse.MarkRangeKey(km) {
 				s.markRangeToCursor()
 				return nil
 			}
-			if resourceClearMarksKey(km) {
+			if browse.ClearMarksKey(km) {
 				s.clearMarks()
 				return nil
 			}
-			if resourceToggleMarkKey(km) {
+			if browse.ToggleMarkKey(km) {
 				s.toggleCurrentMark()
 				return nil
 			}
 		}
-		if key.Matches(km, m.keys.Delete) && s.kind != contextTableAliases {
+		if key.Matches(km, m.browse.Session.Keys.Delete) && s.kind != contextTableAliases {
 			return s.openDeletePrompt(m)
 		}
 		switch km.String() {

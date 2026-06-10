@@ -68,16 +68,16 @@ func TestResourceFilterPromptDebouncesTypedQuery(t *testing.T) {
 	if got := m.browse.Filter.Value(); got != "b" {
 		t.Fatalf("prompt value = %q, want b", got)
 	}
-	if got := m.resourceList.filterQuery; got != "" {
+	if got := m.browse.List.FilterQuery; got != "" {
 		t.Fatalf("filter applied before debounce: %q", got)
 	}
 
 	m = step(m, resourceFilterDebouncedMsg{Seq: m.browse.Filter.Seq(), Query: "bucket-beta"})
 
-	if got := m.resourceList.filterQuery; got != "bucket-beta" {
+	if got := m.browse.List.FilterQuery; got != "bucket-beta" {
 		t.Fatalf("filter query = %q, want bucket-beta", got)
 	}
-	if got := m.resourceList.tbl.Rows(); len(got) != 1 || got[0][0] != "bucket-beta" {
+	if got := m.browse.List.Tbl.Rows(); len(got) != 1 || got[0][0] != "bucket-beta" {
 		t.Fatalf("filtered rows = %#v, want bucket-beta only", got)
 	}
 }
@@ -90,18 +90,18 @@ func TestResourceFilterIgnoresStaleDebounce(t *testing.T) {
 	cur := m.browse.Filter.Seq()
 
 	m = step(m, resourceFilterDebouncedMsg{Seq: cur - 1, Query: "bucket-beta"})
-	if got := m.resourceList.filterQuery; got != "" {
+	if got := m.browse.List.FilterQuery; got != "" {
 		t.Fatalf("stale debounce applied filter %q", got)
 	}
-	if got := len(m.resourceList.tbl.Rows()); got != len(sampleIDs) {
+	if got := len(m.browse.List.Tbl.Rows()); got != len(sampleIDs) {
 		t.Fatalf("rows after stale debounce = %d, want %d", got, len(sampleIDs))
 	}
 
 	m = step(m, resourceFilterDebouncedMsg{Seq: cur, Query: "bucket-beta"})
-	if got := m.resourceList.filterQuery; got != "bucket-beta" {
+	if got := m.browse.List.FilterQuery; got != "bucket-beta" {
 		t.Fatalf("latest debounce filter = %q, want bucket-beta", got)
 	}
-	if got := m.resourceList.tbl.Rows(); len(got) != 1 || got[0][0] != "bucket-beta" {
+	if got := m.browse.List.Tbl.Rows(); len(got) != 1 || got[0][0] != "bucket-beta" {
 		t.Fatalf("filtered rows = %#v, want bucket-beta only", got)
 	}
 }
@@ -301,18 +301,18 @@ func TestStaleDetailResultDropped(t *testing.T) {
 func TestStalePageResultDroppedViaUpdate(t *testing.T) {
 	m := browsing(t)
 	m.gen = 3
-	m.resourceList.reset()
-	before := len(m.resourceList.ids)
+	m.browse.List.Reset()
+	before := len(m.browse.List.IDs)
 
 	stale := samplePageMsg(m)
 	stale.Stamp.Gen = m.gen - 1 // superseded generation of the same type/scope
 
 	m = drive(m, stale)
 
-	if got := len(m.resourceList.ids); got != before {
+	if got := len(m.browse.List.IDs); got != before {
 		t.Errorf("stale page appended rows: ids = %d, want %d", got, before)
 	}
-	if !m.resourceList.loading {
+	if !m.browse.List.Loading {
 		t.Error("stale page cleared the loading flag (it must be ignored entirely)")
 	}
 }

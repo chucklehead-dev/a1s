@@ -25,7 +25,7 @@ func (m *model) openTypePalette() tea.Cmd {
 func (m *model) openColumnPicker() tea.Cmd {
 	m.overlay = overlayColumns
 	m.status = ""
-	current := m.resourceList.cols
+	current := m.browse.List.Cols
 	if m.activeGroupScopeID != "" {
 		current = browse.WithMetadataColumns(current)
 	}
@@ -78,7 +78,7 @@ func (m *model) activeResourceRef() resourceRef {
 	if m.state == screenResourceDetail {
 		return m.browse.Detail.Ref(m.browseScope())
 	}
-	return m.resourceList.selectedRef(m).WithScopeFallback(m.browseScope())
+	return m.browse.List.SelectedRef(m).WithScopeFallback(m.browseScope())
 }
 
 // prewarmTypeInfoCmd best-effort populates the type-description cache for the
@@ -103,15 +103,15 @@ func (m *model) reloadResourceList() tea.Cmd {
 	delete(m.browse.Session.ListCache, m.listKey(m.aws.typeName))
 	m.gen++
 	m.resetFetch()
-	m.resourceList.scopeFallback = m.browseScope()
-	m.resourceList.reset()
-	m.resourceList.showGroupOrigins = m.activeGroupScopeID != ""
+	m.browse.List.ScopeFallback = m.browseScope()
+	m.browse.List.Reset()
+	m.browse.List.ShowGroupOrigins = m.activeGroupScopeID != ""
 	m.groupBrowse.listingErrors = nil
 	m.spinnerActive = true
 	if m.activeGroupScopeID != "" {
 		return tea.Batch(m.spinner.Tick, m.loadGroupResourcePages(nil))
 	}
-	return tea.Batch(m.spinner.Tick, loadResourcesForScopeCmd(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.fetchCfg.PageSize))
+	return tea.Batch(m.spinner.Tick, loadResourcesForScopeCmd(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.browse.Session.FetchCfg.PageSize))
 }
 
 // applyColumns commits a column selection: it updates the live table columns,
@@ -124,17 +124,17 @@ func (m *model) applyColumns(cols []string) tea.Cmd {
 		liveCols = browse.WithMetadataColumns(cols)
 		savedCols = browse.PropertyColumns(cols)
 	}
-	m.resourceList.cols = liveCols
-	m.resourceList.columnOffset = 0
+	m.browse.List.Cols = liveCols
+	m.browse.List.ColumnOffset = 0
 	if m.cfg.Columns == nil {
 		m.cfg.Columns = make(map[string][]string)
 	}
 	m.cfg.Columns[m.aws.typeName] = savedCols
 	m.persistConfig()
 	m.classifyPrefetch()
-	m.resourceList.rebuildAllRows(m)
+	m.browse.List.RebuildAllRows(m)
 	m.closeOverlay()
-	return m.resourceList.ensureDetails(m)
+	return m.browse.List.EnsureDetails(m)
 }
 
 // schemaKey identifies a (scope, type) pair for the session schema cache.
@@ -164,11 +164,11 @@ func (m *model) classifyPrefetch() {
 	if m.browse.Session.Prefetch == nil || m.aws == nil {
 		return
 	}
-	raw, ok := m.resourceList.representativeRow()
+	raw, ok := m.browse.List.RepresentativeRow()
 	if !ok {
 		return
 	}
-	_ = m.browse.Session.Prefetch.Set(m.aws.typeName, browse.PrefetchNeeded(raw, m.resourceList.cols))
+	_ = m.browse.Session.Prefetch.Set(m.aws.typeName, browse.PrefetchNeeded(raw, m.browse.List.Cols))
 }
 
 // observedColumns is the union of top-level property names seen across the
@@ -224,27 +224,27 @@ func (m *model) startResourceList() tea.Cmd {
 	m.gen++
 	m.resetFetch()
 	m.groupBrowse.listingErrors = nil
-	m.resourceList.cols = m.columnsForActiveScope(m.aws.typeName)
-	m.resourceList.scopeFallback = m.browseScope()
-	m.resourceList.filterQuery = ""
-	m.resourceList.showGroupOrigins = m.activeGroupScopeID != ""
-	m.resourceList.tbl.ClearMarks()
+	m.browse.List.Cols = m.columnsForActiveScope(m.aws.typeName)
+	m.browse.List.ScopeFallback = m.browseScope()
+	m.browse.List.FilterQuery = ""
+	m.browse.List.ShowGroupOrigins = m.activeGroupScopeID != ""
+	m.browse.List.Tbl.ClearMarks()
 	prewarm := m.prewarmTypeInfoCmd()
 
 	if entry, ok := m.browse.Session.ListCache[m.listKey(m.aws.typeName)]; ok {
-		cmd := m.resourceList.restore(m, entry)
+		cmd := m.browse.List.Restore(m, entry)
 		m.propagateSize()
 		m.spinnerActive = !m.fetch.Idle()
 		return tea.Batch(cmd, prewarm)
 	}
 
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m.propagateSize()
 	m.spinnerActive = true
 	if m.activeGroupScopeID != "" {
 		return tea.Batch(m.spinner.Tick, prewarm, m.loadGroupResourcePages(nil))
 	}
-	return tea.Batch(m.spinner.Tick, prewarm, loadResourcesForScopeCmd(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.fetchCfg.PageSize))
+	return tea.Batch(m.spinner.Tick, prewarm, loadResourcesForScopeCmd(m.resourceLister(), m.gen, m.aws.typeName, m.browseScope(), nil, m.browse.Session.FetchCfg.PageSize))
 }
 
 // refreshDetail re-fetches the single resource currently shown in the detail

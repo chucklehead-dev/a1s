@@ -19,41 +19,41 @@ func TestResourceListSpaceTogglesCurrentRowMark(t *testing.T) {
 
 	m = drive(m, spaceKey())
 
-	if got := m.resourceList.markCount(); got != 1 {
+	if got := m.browse.List.MarkCount(); got != 1 {
 		t.Fatalf("mark count = %d, want 1", got)
 	}
-	if got := m.resourceList.rows[0][0]; got != "*" {
+	if got := m.browse.List.Rows[0][0]; got != "*" {
 		t.Fatalf("mark cell = %q, want *", got)
 	}
-	if got := m.resourceList.statusLine(&m); !strings.Contains(got, "1 marked") {
+	if got := m.browse.List.StatusLine(&m); !strings.Contains(got, "1 marked") {
 		t.Fatalf("statusLine = %q, want marked count", got)
 	}
 
 	m = drive(m, spaceKey())
 
-	if got := m.resourceList.markCount(); got != 0 {
+	if got := m.browse.List.MarkCount(); got != 0 {
 		t.Fatalf("mark count after toggle off = %d, want 0", got)
 	}
-	if got := m.resourceList.rows[0][0]; got != sampleIDs[0] {
+	if got := m.browse.List.Rows[0][0]; got != sampleIDs[0] {
 		t.Fatalf("first cell after clearing last mark = %q, want identifier", got)
 	}
 }
 
 func TestResourceListMarkPreservesScrolledViewport(t *testing.T) {
 	m := resourceListWithManyRows(t, 30)
-	m.resourceList.tbl.SetSize(80, 8)
-	m.resourceList.tbl.SetCursor(0)
+	m.browse.List.Tbl.SetSize(80, 8)
+	m.browse.List.Tbl.SetCursor(0)
 	for i := 0; i < 18; i++ {
 		m = step(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	for i := 0; i < 2; i++ {
 		m = step(m, tea.KeyPressMsg{Code: tea.KeyUp})
 	}
-	beforeView := m.resourceList.tbl.View()
+	beforeView := m.browse.List.Tbl.View()
 	beforeTop := firstVisibleIdentifier(t, beforeView, 30)
 
 	m = drive(m, spaceKey())
-	afterView := m.resourceList.tbl.View()
+	afterView := m.browse.List.Tbl.View()
 
 	if afterTop := firstVisibleIdentifier(t, afterView, 30); afterTop != beforeTop {
 		t.Fatalf("top visible row = %d, want preserved %d\nbefore:\n%s\nafter:\n%s", afterTop, beforeTop, beforeView, afterView)
@@ -66,15 +66,15 @@ func TestResourceListMarkPreservesScrolledViewport(t *testing.T) {
 func TestResourceListCtrlSpaceMarksRangeFromNearestMarkedRow(t *testing.T) {
 	m := browsingWithRows(t)
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(2)
+	m.browse.List.Tbl.SetCursor(2)
 
 	m = drive(m, ctrlSpaceKey())
 
-	if got := m.resourceList.markCount(); got != 3 {
+	if got := m.browse.List.MarkCount(); got != 3 {
 		t.Fatalf("mark count = %d, want 3", got)
 	}
 	for i := 0; i < 3; i++ {
-		if got := m.resourceList.rows[i][0]; got != "*" {
+		if got := m.browse.List.Rows[i][0]; got != "*" {
 			t.Fatalf("row %d mark cell = %q, want *", i, got)
 		}
 	}
@@ -83,18 +83,17 @@ func TestResourceListCtrlSpaceMarksRangeFromNearestMarkedRow(t *testing.T) {
 func resourceListWithManyRows(t *testing.T, n int) model {
 	t.Helper()
 	m := browsing(t)
-	m.resourceList.cols = nil
-	m.resourceList.ids = make([]string, n)
-	m.resourceList.scopes = make([]browseScope, n)
-	m.resourceList.listProps = make([]string, n)
+	m.browse.List.Cols = nil
+	m.browse.List.IDs = make([]string, n)
+	m.browse.List.Scopes = make([]browseScope, n)
+	m.browse.List.ListProps = make([]string, n)
 	for i := 0; i < n; i++ {
-		m.resourceList.ids[i] = resourceID(i)
-		m.resourceList.scopes[i] = m.browseScope()
-		m.resourceList.listProps[i] = "{}"
+		m.browse.List.IDs[i] = resourceID(i)
+		m.browse.List.Scopes[i] = m.browseScope()
+		m.browse.List.ListProps[i] = "{}"
 	}
-	m.resourceList.rows = m.resourceList.buildRows(&m)
-	m.resourceList.setSize(80, 8)
-	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
+	m.browse.List.SetSize(80, 8)
+	m.browse.List.RebuildAllRows(&m)
 	return m
 }
 
@@ -116,15 +115,15 @@ func firstVisibleIdentifier(t *testing.T, view string, n int) int {
 func TestResourceListCtrlBackslashClearsMarks(t *testing.T) {
 	m := browsingWithRows(t)
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(1)
+	m.browse.List.Tbl.SetCursor(1)
 	m = drive(m, spaceKey())
 
 	m = drive(m, ctrlBackslashKey())
 
-	if got := m.resourceList.markCount(); got != 0 {
+	if got := m.browse.List.MarkCount(); got != 0 {
 		t.Fatalf("mark count after clear = %d, want 0", got)
 	}
-	if got := m.resourceList.rows[0][0]; got != sampleIDs[0] {
+	if got := m.browse.List.Rows[0][0]; got != sampleIDs[0] {
 		t.Fatalf("first cell after clear = %q, want identifier", got)
 	}
 }
@@ -132,28 +131,27 @@ func TestResourceListCtrlBackslashClearsMarks(t *testing.T) {
 func TestResourceMarksAreOriginScopedForDuplicateIdentifiers(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
-	m.resourceList.cols = []string{"Name"}
+	m.browse.List.Cols = []string{"Name"}
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.ids = []string{"shared-id", "shared-id"}
-	m.resourceList.scopes = []browseScope{east, west}
-	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
-	m.resourceList.rows = m.resourceList.buildRows(&m)
-	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
-	m.resourceList.tbl.SetCursor(0)
+	m.browse.List.IDs = []string{"shared-id", "shared-id"}
+	m.browse.List.Scopes = []browseScope{east, west}
+	m.browse.List.ListProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
+	m.browse.List.RebuildAllRows(&m)
+	m.browse.List.Tbl.SetCursor(0)
 
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(1)
+	m.browse.List.Tbl.SetCursor(1)
 	m = drive(m, spaceKey())
 
-	if got := m.resourceList.markCount(); got != 2 {
+	if got := m.browse.List.MarkCount(); got != 2 {
 		t.Fatalf("mark count = %d, want both duplicate-origin rows marked", got)
 	}
 	for _, ref := range []resourceRef{
 		{Scope: east, Identifier: "shared-id"},
 		{Scope: west, Identifier: "shared-id"},
 	} {
-		if !m.resourceList.tbl.Marked(ref) {
+		if !m.browse.List.Tbl.Marked(ref) {
 			t.Fatalf("missing mark for %#v", ref)
 		}
 	}

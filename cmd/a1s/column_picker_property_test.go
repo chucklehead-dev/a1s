@@ -26,7 +26,7 @@ func newColumnPickerMachine(t *testing.T) *columnPickerMachine {
 
 	m := rm.m
 	m.overlay = overlayColumns
-	_ = m.columnPicker.open(resourceListColumns, m.resourceList.cols)
+	_ = m.columnPicker.open(resourceListColumns, m.browse.List.Cols)
 	m.propagateSize()
 	return &columnPickerMachine{m: m, schema: slices.Clone(resourceListColumns)}
 }
@@ -142,8 +142,8 @@ func (cm *columnPickerMachine) RuleSaveAndReopen(tc hegel.TestCase) {
 		tc.Errorf("save left overlay = %v, want overlayNone", cm.m.overlay)
 		tc.FailNow()
 	}
-	if !slices.Equal(cm.m.resourceList.cols, want) {
-		tc.Errorf("save cols = %v, want selected %v", cm.m.resourceList.cols, want)
+	if !slices.Equal(cm.m.browse.List.Cols, want) {
+		tc.Errorf("save cols = %v, want selected %v", cm.m.browse.List.Cols, want)
 		tc.FailNow()
 	}
 	if !slices.Equal(cm.m.cfg.Columns[cm.m.aws.typeName], want) {
@@ -155,10 +155,10 @@ func (cm *columnPickerMachine) RuleSaveAndReopen(tc hegel.TestCase) {
 
 func (cm *columnPickerMachine) RuleCancelAndReopen(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	before := slices.Clone(cm.m.resourceList.cols)
+	before := slices.Clone(cm.m.browse.List.Cols)
 	cm.step(keyName(tea.KeyEscape))
-	if !slices.Equal(cm.m.resourceList.cols, before) {
-		tc.Errorf("cancel changed resourceList.cols: %v -> %v", before, cm.m.resourceList.cols)
+	if !slices.Equal(cm.m.browse.List.Cols, before) {
+		tc.Errorf("cancel changed resourceList.cols: %v -> %v", before, cm.m.browse.List.Cols)
 		tc.FailNow()
 	}
 	cm.step(keyPress('c', "c"))
@@ -196,7 +196,7 @@ func (cm *columnPickerMachine) RuleDropStaleSchema(tc hegel.TestCase) {
 
 func (cm *columnPickerMachine) RuleAppendPageWhileOpen(tc hegel.TestCase) {
 	tc.Assume(cm.m.overlay == overlayColumns)
-	rm := &resourceListMachine{m: cm.m, nextID: len(cm.m.resourceList.ids)}
+	rm := &resourceListMachine{m: cm.m, nextID: len(cm.m.browse.List.IDs)}
 	rm.step(rm.currentPageMsg(hegel.Draw(tc, hegel.Integers(0, 3))))
 	cm.m = rm.m
 }
@@ -243,24 +243,24 @@ func columnChoiceIndexes(choices []columnChoice, accept func(columnChoice) bool)
 }
 
 func (cm *columnPickerMachine) InvariantResourceListTableShape(tc hegel.TestCase) {
-	s := &cm.m.resourceList
-	if len(s.rows) != len(s.ids) {
-		tc.Errorf("rows len = %d, ids len = %d", len(s.rows), len(s.ids))
+	s := &cm.m.browse.List
+	if len(s.Rows) != len(s.IDs) {
+		tc.Errorf("Rows len = %d, IDs len = %d", len(s.Rows), len(s.IDs))
 		tc.FailNow()
 	}
-	wantCells := len(s.cols) + 1
-	for i, row := range s.rows {
+	wantCells := len(s.Cols) + 1
+	for i, row := range s.Rows {
 		if len(row) != wantCells {
-			tc.Errorf("row %d cells = %d, want %d (cols=%v row=%v)", i, len(row), wantCells, s.cols, row)
+			tc.Errorf("row %d cells = %d, want %d (Cols=%v row=%v)", i, len(row), wantCells, s.Cols, row)
 			tc.FailNow()
 		}
 	}
-	wantTableCells := len(s.columns())
-	if gotCols := len(s.tbl.Columns()); gotCols != wantTableCells {
-		tc.Errorf("table columns = %d, want visible %d (resource cols=%v)", gotCols, wantTableCells, s.cols)
+	wantTableCells := len(s.VisibleColumns())
+	if gotCols := len(s.Tbl.Columns()); gotCols != wantTableCells {
+		tc.Errorf("table columns = %d, want visible %d (resource cols=%v)", gotCols, wantTableCells, s.Cols)
 		tc.FailNow()
 	}
-	for i, row := range s.tbl.Rows() {
+	for i, row := range s.Tbl.Rows() {
 		if len(row) != wantTableCells {
 			tc.Errorf("visible row %d cells = %d, want %d (row=%v)", i, len(row), wantTableCells, row)
 			tc.FailNow()

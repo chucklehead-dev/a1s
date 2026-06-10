@@ -104,5 +104,5 @@ func (s *createTargetScreen) view(m *model) string {
 }
 
 func (s *createTargetScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, m.keys.Back, appkeys.ListFilter}
+	return []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down, m.browse.Session.Keys.Select, m.browse.Session.Keys.Back, appkeys.ListFilter}
 }

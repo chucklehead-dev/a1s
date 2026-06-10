@@ -12,6 +12,7 @@ import (
 // columns); until then it carries the Session alone.
 type Component struct {
 	Session Session
+	List    ListScreen
 	Detail  DetailScreen
 	Filter  FilterScreen
 }
@@ -27,6 +28,7 @@ type Options struct {
 
 func New(o Options) Component {
 	return Component{
+		List:   NewListScreen(),
 		Detail: NewDetailScreen(),
 		Filter: NewFilterScreen(),
 		Session: Session{

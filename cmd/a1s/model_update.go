@@ -120,9 +120,23 @@ func (m *model) handleSsoAccountRolesStream(msg ssoAccountRolesStreamMsg) tea.Cm
 
 func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
 	// List data is handled at the top level so an in-flight page that lands while
-	// a picker overlay is open is still applied; the screen owns stale-guarding and
-	// row building.
-	return m.resourceList.update(m, msg)
+	// a picker overlay is open is still applied. The app owns the stale-guard and
+	// the group fan-out bookkeeping (PageFlow); the screen owns row building.
+	if msg.Stamp.StaleFor(m.browseSnapshot()) {
+		return nil
+	}
+	flow := browse.PageFlow{}
+	if m.activeGroupScopeID != "" {
+		m.noteGroupPageDone()
+		flow = browse.PageFlow{
+			Group:   true,
+			Loading: func() bool { return m.groupBrowse.pageLoads > 0 },
+			Continue: func(rowScope browse.Scope, nextToken *string) tea.Cmd {
+				return m.loadNextGroupResourcePage(rowScope, nextToken)
+			},
+		}
+	}
+	return m.browse.ApplyPage(m, msg, flow)
 }
 
 func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
@@ -133,12 +147,12 @@ func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	if m.activeGroupScopeID != "" {
 		m.recordGroupListingError(msg)
 		m.noteGroupPageDone()
-		m.resourceList.loading = m.groupBrowse.pageLoads > 0
+		m.browse.List.Loading = m.groupBrowse.pageLoads > 0
 		return
 	}
-	m.resourceList.err = ""
+	m.browse.List.Err = ""
 	m.spinnerActive = false
-	m.resourceList.loading = false
+	m.browse.List.Loading = false
 	m.showErrorModal("Could not load resources", msg.Err, m.resourceErrorFields("ListResources", msg.Stamp.TypeName, msg.Stamp.TargetScope(m.browseSnapshot()))...)
 }
 
@@ -163,7 +177,7 @@ func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 				m.fetch.Store(ref.Scope.CacheKey(), typeName, msg.Identifier, msg.JSON)
 			}
 		}
-		m.resourceList.patchDetailRef(m, ref)
+		m.browse.List.PatchDetailRef(m, ref)
 		// Detail opened before its fetch landed (cache miss / single-resource
 		// refresh): render it from the freshly-cached JSON.
 		if renderDetail {
@@ -255,7 +269,7 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 
 	switch {
-	case key.Matches(msg, m.keys.Help):
+	case key.Matches(msg, m.browse.Session.Keys.Help):
 		m.help.ShowAll = !m.help.ShowAll
 		m.propagateSize()
 		return nil, true
@@ -263,40 +277,40 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case resourceFilterKey(msg) && m.resourceFilterAvailable():
 		return m.openResourceFilter(), true
 
-	case key.Matches(msg, m.keys.Filter) && m.commandPaletteAvailable():
+	case key.Matches(msg, m.browse.Session.Keys.Filter) && m.commandPaletteAvailable():
 		return m.openTypePalette(), true
 	}
 
 	// Browser-only navigation hotkeys (no overlay already open).
 	if m.overlay == overlayNone && (m.state == screenResourceList || m.state == screenResourceDetail) {
 		switch {
-		case key.Matches(msg, m.keys.Columns):
+		case key.Matches(msg, m.browse.Session.Keys.Columns):
 			// Columns apply to the list; only open the picker from the list screen.
 			if m.state == screenResourceList {
 				return m.openColumnPicker(), true
 			}
-		case key.Matches(msg, m.keys.Errors):
+		case key.Matches(msg, m.browse.Session.Keys.Errors):
 			if m.state == screenResourceList {
 				return m.openGroupedErrors(), true
 			}
-		case key.Matches(msg, m.keys.Prefetch):
+		case key.Matches(msg, m.browse.Session.Keys.Prefetch):
 			if m.state == screenResourceList {
 				return m.beginPrefetchAll(), true
 			}
-		case key.Matches(msg, m.keys.Create):
+		case key.Matches(msg, m.browse.Session.Keys.Create):
 			// Create is list-only: it seeds a new resource of the current type.
 			if m.state == screenResourceList {
 				return m.openCreate(), true
 			}
-		case key.Matches(msg, m.keys.Edit):
+		case key.Matches(msg, m.browse.Session.Keys.Edit):
 			// Edit works from the list (selected row) AND the detail view (the open
 			// resource), like Delete. A no-op with no target (openEdit returns nil).
 			return m.openEdit(), true
-		case key.Matches(msg, m.keys.Delete):
+		case key.Matches(msg, m.browse.Session.Keys.Delete):
 			// Delete works from the list (selected row) AND the detail view (the open
 			// resource). A no-op with no target (openDeleteOverlay returns nil).
 			return m.openDeleteOverlay(), true
-		case key.Matches(msg, m.keys.Save):
+		case key.Matches(msg, m.browse.Session.Keys.Save):
 			if m.state == screenResourceList {
 				return m.openSaveExport(), true
 			}

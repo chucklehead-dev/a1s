@@ -54,9 +54,9 @@ func newResourceListMachine(t *testing.T) *resourceListMachine {
 	mm.fetch.Reset(mm.gen, fg, mm.browseScopeKey(), mm.aws.typeName)
 	mm.state = screenResourceList
 	mm.overlay = overlayNone
-	mm.resourceList.cols = slices.Clone(resourceListColumns[:2])
-	mm.resourceList.reset()
-	mm.resourceList.loading = false
+	mm.browse.List.Cols = slices.Clone(resourceListColumns[:2])
+	mm.browse.List.Reset()
+	mm.browse.List.Loading = false
 	mm.browse.Session.SchemaCols[mm.schemaKey(mm.aws.typeName)] = slices.Clone(resourceListColumns)
 	mm.propagateSize()
 	return &resourceListMachine{m: mm, columns: slices.Clone(resourceListColumns)}
@@ -103,13 +103,13 @@ func (rm *resourceListMachine) RuleAppendCurrentPage(tc hegel.TestCase) {
 
 func (rm *resourceListMachine) RuleDropStalePage(tc hegel.TestCase) {
 	tc.Assume(rm.m.aws != nil)
-	beforeIDs := slices.Clone(rm.m.resourceList.ids)
-	beforeRows := len(rm.m.resourceList.rows)
+	beforeIDs := slices.Clone(rm.m.browse.List.IDs)
+	beforeRows := len(rm.m.browse.List.Rows)
 	msg := rm.currentPageMsg(hegel.Draw(tc, hegel.Integers(1, 3)))
 	msg.Stamp.Gen = rm.m.gen - 1
 	rm.step(msg)
-	if !slices.Equal(rm.m.resourceList.ids, beforeIDs) || len(rm.m.resourceList.rows) != beforeRows {
-		tc.Errorf("stale page mutated list: ids %v -> %v rows %d -> %d", beforeIDs, rm.m.resourceList.ids, beforeRows, len(rm.m.resourceList.rows))
+	if !slices.Equal(rm.m.browse.List.IDs, beforeIDs) || len(rm.m.browse.List.Rows) != beforeRows {
+		tc.Errorf("stale page mutated list: ids %v -> %v rows %d -> %d", beforeIDs, rm.m.browse.List.IDs, beforeRows, len(rm.m.browse.List.Rows))
 		tc.FailNow()
 	}
 }
@@ -134,7 +134,7 @@ func (rm *resourceListMachine) RuleRefreshList(tc hegel.TestCase) {
 }
 
 func (rm *resourceListMachine) RuleOpenDetailAndBack(tc hegel.TestCase) {
-	tc.Assume(rm.m.state == screenResourceList && rm.m.overlay == overlayNone && len(rm.m.resourceList.ids) > 0)
+	tc.Assume(rm.m.state == screenResourceList && rm.m.overlay == overlayNone && len(rm.m.browse.List.IDs) > 0)
 	rm.step(keyName(tea.KeyEnter))
 	if rm.m.state == screenResourceDetail {
 		rm.step(keyName(tea.KeyEscape))
@@ -172,8 +172,8 @@ func (rm *resourceListMachine) RuleCancelColumns(tc hegel.TestCase) {
 }
 
 func (rm *resourceListMachine) RuleDetailResult(tc hegel.TestCase) {
-	tc.Assume(rm.m.aws != nil && len(rm.m.resourceList.ids) > 0)
-	id := hegel.Draw(tc, hegel.SampledFrom(rm.m.resourceList.ids))
+	tc.Assume(rm.m.aws != nil && len(rm.m.browse.List.IDs) > 0)
+	id := hegel.Draw(tc, hegel.SampledFrom(rm.m.browse.List.IDs))
 	stale := hegel.Draw(tc, hegel.Booleans())
 	gen := rm.m.gen
 	if stale {
@@ -197,24 +197,24 @@ func (rm *resourceListMachine) InvariantRenderTotal(tc hegel.TestCase) {
 }
 
 func (rm *resourceListMachine) InvariantTableShape(tc hegel.TestCase) {
-	s := &rm.m.resourceList
-	if len(s.rows) != len(s.ids) {
-		tc.Errorf("rows len = %d, ids len = %d", len(s.rows), len(s.ids))
+	s := &rm.m.browse.List
+	if len(s.Rows) != len(s.IDs) {
+		tc.Errorf("rows len = %d, ids len = %d", len(s.Rows), len(s.IDs))
 		tc.FailNow()
 	}
-	wantCells := len(s.cols) + 1
-	for i, row := range s.rows {
+	wantCells := len(s.Cols) + 1
+	for i, row := range s.Rows {
 		if len(row) != wantCells {
-			tc.Errorf("row %d cells = %d, want %d (cols=%v row=%v)", i, len(row), wantCells, s.cols, row)
+			tc.Errorf("row %d cells = %d, want %d (cols=%v row=%v)", i, len(row), wantCells, s.Cols, row)
 			tc.FailNow()
 		}
 	}
-	wantTableCells := len(s.columns())
-	if gotCols := len(s.tbl.Columns()); gotCols != wantTableCells {
-		tc.Errorf("table columns = %d, want visible %d (resource cols=%v)", gotCols, wantTableCells, s.cols)
+	wantTableCells := len(s.VisibleColumns())
+	if gotCols := len(s.Tbl.Columns()); gotCols != wantTableCells {
+		tc.Errorf("table columns = %d, want visible %d (resource cols=%v)", gotCols, wantTableCells, s.Cols)
 		tc.FailNow()
 	}
-	for i, row := range s.tbl.Rows() {
+	for i, row := range s.Tbl.Rows() {
 		if len(row) != wantTableCells {
 			tc.Errorf("visible row %d cells = %d, want %d (row=%v)", i, len(row), wantTableCells, row)
 			tc.FailNow()
@@ -223,12 +223,12 @@ func (rm *resourceListMachine) InvariantTableShape(tc hegel.TestCase) {
 }
 
 func (rm *resourceListMachine) InvariantSelectedIDValid(tc hegel.TestCase) {
-	id := rm.m.resourceList.selectedID()
+	id := rm.m.browse.List.SelectedID()
 	if id == "" {
 		return
 	}
-	if !slices.Contains(rm.m.resourceList.ids, id) {
-		tc.Errorf("selectedID = %q not in ids %v", id, rm.m.resourceList.ids)
+	if !slices.Contains(rm.m.browse.List.IDs, id) {
+		tc.Errorf("selectedID = %q not in ids %v", id, rm.m.browse.List.IDs)
 		tc.FailNow()
 	}
 }

@@ -47,7 +47,7 @@ func init() {
 			update:     (*contextTableScreen).updateGroupPrompt,
 			promptView: (*contextTableScreen).groupPromptView,
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Select, m.browse.Session.Keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.group.AnyFocused() },
 		},
@@ -55,7 +55,7 @@ func init() {
 			update:     (*contextTableScreen).updateSDKPrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.sdkPromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, appkeys.FieldSwitch, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Select, appkeys.FieldSwitch, m.browse.Session.Keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.sdk.AnyFocused() },
 		},
@@ -63,7 +63,7 @@ func init() {
 			update:     (*contextTableScreen).updateAssumeRolePrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.assumeRolePromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, appkeys.FieldSwitch, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Select, appkeys.FieldSwitch, m.browse.Session.Keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.assumeRole.AnyFocused() },
 		},
@@ -71,7 +71,7 @@ func init() {
 			update:     (*contextTableScreen).updateSSOPrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.ssoPromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, appkeys.FieldSwitch, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Select, appkeys.FieldSwitch, m.browse.Session.Keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.sso.AnyFocused() },
 		},
@@ -83,7 +83,7 @@ func init() {
 				s.ssoRoleFlow.tbl.SetColumns(s.a1sAccountRoleColumns())
 			},
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down, m.browse.Session.Keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.browse.Session.Keys.Back}
 			},
 			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
 				return helpLayout{
@@ -97,7 +97,7 @@ func init() {
 			update:     (*contextTableScreen).updateA1SSOAliasPrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.ssoAliasPromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Select, m.browse.Session.Keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.rename.AnyFocused() },
 		},
@@ -108,7 +108,7 @@ func init() {
 				return []key.Binding{
 					key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
 					key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
-					m.keys.Back,
+					m.browse.Session.Keys.Back,
 				}
 			},
 			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
@@ -117,7 +117,7 @@ func init() {
 						key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "register")),
 						key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "authorize")),
 					},
-					Footer: []key.Binding{m.keys.Back},
+					Footer: []key.Binding{m.browse.Session.Keys.Back},
 				}
 			},
 		},
@@ -125,7 +125,7 @@ func init() {
 			update:     (*contextTableScreen).updateRenamePrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return formPromptView(s.renamePromptSpec()) },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Select, m.browse.Session.Keys.Back}
 			},
 			textEntry: func(s *contextTableScreen) bool { return s.forms.rename.AnyFocused() },
 		},
@@ -137,7 +137,7 @@ func init() {
 				s.regionFlow.credentialTbl.SetColumns(s.resCredentialColumns())
 			},
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down, m.browse.Session.Keys.Select, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.browse.Session.Keys.Back}
 			},
 			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
 				return helpLayout{Footer: contextTableFooter(m, true, false, true)}
@@ -151,7 +151,7 @@ func init() {
 				s.regionFlow.regionTbl.SetColumns(s.resRegionColumns())
 			},
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Select, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down, m.browse.Session.Keys.Select, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, m.browse.Session.Keys.Back}
 			},
 			helpLayout: func(_ *contextTableScreen, m *model) helpLayout {
 				return helpLayout{Footer: contextTableFooter(m, true, false, true)}
@@ -162,7 +162,7 @@ func init() {
 			update:     (*contextTableScreen).updateDeletePrompt,
 			promptView: func(s *contextTableScreen, _ *model) string { return s.deletePromptView() },
 			helpBindings: func(_ *contextTableScreen, m *model) []key.Binding {
-				return []key.Binding{m.keys.Select, m.keys.Back}
+				return []key.Binding{m.browse.Session.Keys.Select, m.browse.Session.Keys.Back}
 			},
 		},
 	}

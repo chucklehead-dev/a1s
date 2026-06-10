@@ -123,7 +123,7 @@ func withSession(m model) model {
 		typeName:    "AWS::EC2::Instance",
 	}
 	// Default column selection, as startResourceList would seed it.
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 	m.propagateSize()
 	return m
 }
@@ -145,9 +145,9 @@ func browsing(t *testing.T) model {
 func browsingWithRows(t *testing.T) model {
 	t.Helper()
 	m := browsing(t)
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m = step(m, samplePageMsg(m))
-	m.resourceList.tbl.SetCursor(0)
+	m.browse.List.Tbl.SetCursor(0)
 	return m
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
 	"sort"
 	"strings"
@@ -187,13 +188,13 @@ func (f *contextSSORoleFlow) update(s *contextTableScreen, m *model, msg tea.Msg
 		return nil
 	case tea.KeyPressMsg:
 		switch {
-		case resourceMarkRangeKey(msg):
+		case browse.MarkRangeKey(msg):
 			f.markRangeToCursor(s)
 			return nil
-		case resourceClearMarksKey(msg):
+		case browse.ClearMarksKey(msg):
 			f.clearMarks(s)
 			return nil
-		case resourceToggleMarkKey(msg):
+		case browse.ToggleMarkKey(msg):
 			f.toggleCurrentMark(s)
 			return nil
 		}

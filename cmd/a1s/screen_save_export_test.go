@@ -137,7 +137,7 @@ func TestPrefetchHotkeyFillsRemainingPages(t *testing.T) {
 		Props:     []string{`{"Arn":"arn:a"}`},
 		NextToken: &next,
 	})
-	m.resourceList.loading = false
+	m.browse.List.Loading = false
 	m.spinnerActive = false
 
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
@@ -148,11 +148,11 @@ func TestPrefetchHotkeyFillsRemainingPages(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("prefetch should return the next page command")
 	}
-	if !m.resourceList.fillAll {
+	if !m.browse.List.FillAll {
 		t.Fatal("prefetch should arm fill-all mode")
 	}
-	if !m.resourceList.loading || !m.spinnerActive {
-		t.Fatalf("loading flags: list=%v spinner=%v, want both true", m.resourceList.loading, m.spinnerActive)
+	if !m.browse.List.Loading || !m.spinnerActive {
+		t.Fatalf("loading flags: list=%v spinner=%v, want both true", m.browse.List.Loading, m.spinnerActive)
 	}
 }
 
@@ -160,14 +160,14 @@ func TestPrefetchHotkeyCanBeRebound(t *testing.T) {
 	next := "more"
 	setup := func() model {
 		m := browsing(t)
-		m.keys = appkeys.Default().WithOverrides(map[string][]string{"prefetch": {"x"}})
+		m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"prefetch": {"x"}})
 		m = step(m, resourcesPageMsg{
 			Stamp:     m.currentStamp(),
 			IDs:       []string{"bucket-a"},
 			Props:     []string{`{"Arn":"arn:a"}`},
 			NextToken: &next,
 		})
-		m.resourceList.loading = false
+		m.browse.List.Loading = false
 		return m
 	}
 
@@ -180,7 +180,7 @@ func TestPrefetchHotkeyCanBeRebound(t *testing.T) {
 	if !handled || cmd == nil {
 		t.Fatal("rebound x should prefetch remaining pages")
 	}
-	if !m.resourceList.fillAll {
+	if !m.browse.List.FillAll {
 		t.Fatal("rebound prefetch should arm fill-all mode")
 	}
 }
@@ -195,7 +195,7 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 		Props:     []string{`{"Arn":"arn:a"}`},
 		NextToken: &next,
 	})
-	m.resourceList.loading = false
+	m.browse.List.Loading = false
 	m.spinnerActive = false
 
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
@@ -209,7 +209,7 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	if m.overlay != overlayPrefetchWarning {
 		t.Fatalf("overlay = %v, want prefetch warning", m.overlay)
 	}
-	if m.resourceList.fillAll {
+	if m.browse.List.FillAll {
 		t.Fatal("prefetch should not arm fill-all before warning is accepted")
 	}
 
@@ -221,7 +221,7 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v, want closed", m.overlay)
 	}
-	if !m.resourceList.fillAll {
+	if !m.browse.List.FillAll {
 		t.Fatal("prefetch should arm fill-all after warning is accepted")
 	}
 }
@@ -230,9 +230,9 @@ func TestPrefetchHotkeyDoesNotWarnForSmallGroupedLists(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
 	m.activeGroupScopeID = config.GroupScopeID("both")
-	m.resourceList.ids = make([]string, 16)
-	for i := range m.resourceList.ids {
-		m.resourceList.ids[i] = fmt.Sprintf("row-%02d", i)
+	m.browse.List.IDs = make([]string, 16)
+	for i := range m.browse.List.IDs {
+		m.browse.List.IDs[i] = fmt.Sprintf("row-%02d", i)
 	}
 
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
@@ -280,7 +280,7 @@ func TestPrefetchBulkWarningDefaultSkipsPrompt(t *testing.T) {
 		Props:     []string{`{"Arn":"arn:a"}`},
 		NextToken: &next,
 	})
-	m.resourceList.loading = false
+	m.browse.List.Loading = false
 
 	cmd, handled := m.handleGlobalKeys(tea.KeyPressMsg{Text: "P"})
 
@@ -290,14 +290,14 @@ func TestPrefetchBulkWarningDefaultSkipsPrompt(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v, want none", m.overlay)
 	}
-	if !m.resourceList.fillAll {
+	if !m.browse.List.FillAll {
 		t.Fatal("prefetch should arm fill-all when warning default is dismissed")
 	}
 }
 
 func TestSaveExportWritesShownColumnsJSONL(t *testing.T) {
 	m := browsing(t)
-	m.resourceList.cols = []string{"Arn", "BucketName"}
+	m.browse.List.Cols = []string{"Arn", "BucketName"}
 	m = step(m, pageMsg(m,
 		[]string{"bucket-a", "bucket-b"},
 		[]string{`{"Arn":"arn:a","BucketName":"alpha"}`, `{"Arn":"arn:b","BucketName":"beta"}`},
@@ -327,7 +327,7 @@ func TestSaveExportWritesShownColumnsJSONL(t *testing.T) {
 
 func TestSaveExportWritesGroupedMetadataShownColumnsJSONL(t *testing.T) {
 	m := groupedExportModel(t)
-	m.resourceList.cols = browse.WithMetadataColumns([]string{"BucketName"})
+	m.browse.List.Cols = browse.WithMetadataColumns([]string{"BucketName"})
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
 	count, err := m.exportShownColumnsJSONL(path)
@@ -509,7 +509,7 @@ func TestSaveExportSubmitAllPropertiesShowsProgressWhenFetchingDetails(t *testin
 		[]string{"bucket-a", "bucket-b"},
 		[]string{`{"Arn":"list-arn-a"}`, `{"Arn":"list-arn-b"}`},
 	))
-	m.fetch = fetch.New(m.fetchCfg)
+	m.fetch = fetch.New(m.browse.Session.FetchCfg)
 	m.fetch.Reset(m.gen, getter, m.browseScopeKey(), m.aws.typeName)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
@@ -574,10 +574,10 @@ func TestSaveExportAllPropertiesFetchesDetailsInParallel(t *testing.T) {
 		[]string{"bucket-a", "bucket-b"},
 		[]string{`{"Arn":"list-arn-a"}`, `{"Arn":"list-arn-b"}`},
 	))
-	m.fetchCfg.DetailFetchers = 2
-	m.fetchCfg.Burst = 2
-	m.fetchCfg.RatePerSecond = 1000000
-	m.fetch = fetch.New(m.fetchCfg)
+	m.browse.Session.FetchCfg.DetailFetchers = 2
+	m.browse.Session.FetchCfg.Burst = 2
+	m.browse.Session.FetchCfg.RatePerSecond = 1000000
+	m.fetch = fetch.New(m.browse.Session.FetchCfg)
 	m.fetch.Reset(m.gen, getter, m.browseScopeKey(), m.aws.typeName)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 	m.overlay = overlaySaveExport
@@ -748,9 +748,9 @@ func groupedExportModel(t *testing.T) model {
 	m.activeGroupScopeID = "both"
 	m.activeGroupMembers = []*resourceContextRuntime{westMember}
 	m.aws = awsSessionForGroupScope(config.GroupScope{ID: "both", Alias: "both-prod"}, m.activeGroupMembers, m.aws.typeName)
-	m.resourceList.showGroupOrigins = true
-	m.resourceList.ids = []string{"bucket-a"}
-	m.resourceList.scopes = []browseScope{resourceContextBrowseScope("west")}
-	m.resourceList.listProps = []string{`{"BucketName":"alpha"}`}
+	m.browse.List.ShowGroupOrigins = true
+	m.browse.List.IDs = []string{"bucket-a"}
+	m.browse.List.Scopes = []browseScope{resourceContextBrowseScope("west")}
+	m.browse.List.ListProps = []string{`{"BucketName":"alpha"}`}
 	return m
 }

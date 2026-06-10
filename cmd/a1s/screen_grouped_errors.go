@@ -134,5 +134,5 @@ func (s *groupedErrorsScreen) view(m *model) string {
 }
 
 func (s *groupedErrorsScreen) helpBindings(m *model) []key.Binding {
-	return []key.Binding{m.keys.Up, m.keys.Down, m.keys.Back}
+	return []key.Binding{m.browse.Session.Keys.Up, m.browse.Session.Keys.Down, m.browse.Session.Keys.Back}
 }

@@ -14,7 +14,7 @@ func (m *model) openResourceFilter() tea.Cmd {
 	if m.overlay != overlayNone || m.state != screenResourceList {
 		return nil
 	}
-	cmd := m.browse.Filter.Open(m.resourceList.filterQuery)
+	cmd := m.browse.Filter.Open(m.browse.List.FilterQuery)
 	m.overlay = overlayResourceFilter
 	m.propagateSize()
 	return cmd
@@ -31,8 +31,8 @@ func (m *model) applyResourceFilter(query string) tea.Cmd {
 	if m.state != screenResourceList {
 		return nil
 	}
-	m.resourceList.applyFilter(m, strings.TrimSpace(query))
-	return m.resourceList.ensureDetails(m)
+	m.browse.List.ApplyFilter(m, strings.TrimSpace(query))
+	return m.browse.List.EnsureDetails(m)
 }
 
 func (m *model) closeResourceFilter() tea.Cmd {

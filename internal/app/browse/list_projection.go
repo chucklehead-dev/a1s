@@ -1,4 +1,4 @@
-package main
+package browse
 
 import (
 	"strings"
@@ -6,14 +6,14 @@ import (
 	"charm.land/bubbles/v2/table"
 )
 
-type resourceColumnWindow struct {
+type columnWindowSpec struct {
 	columns []table.Column
 	indexes []int
 }
 
-const minResourceDataColumnWidth = 8
+const minDataColumnWidth = 8
 
-func (s *resourceListScreen) columnWindow() resourceColumnWindow {
+func (s *ListScreen) columnWindow() columnWindowSpec {
 	width := s.tableWidth()
 	indexes := []int{}
 	columns := []table.Column{}
@@ -30,8 +30,8 @@ func (s *resourceListScreen) columnWindow() resourceColumnWindow {
 		idBudget = 1
 	}
 	idWidth := idBudget
-	if len(s.cols) > 0 {
-		idWidth = identifierColumnWidth(idBudget, len(s.cols), s.ids)
+	if len(s.Cols) > 0 {
+		idWidth = IdentifierColumnWidth(idBudget, len(s.Cols), s.IDs)
 		if idWidth > idBudget {
 			idWidth = idBudget
 		}
@@ -41,87 +41,87 @@ func (s *resourceListScreen) columnWindow() resourceColumnWindow {
 	}
 	columns = append(columns, table.Column{Title: "Identifier", Width: idWidth})
 	indexes = append(indexes, rowOffset)
-	if len(s.cols) == 0 {
-		return resourceColumnWindow{columns: columns, indexes: indexes}
+	if len(s.Cols) == 0 {
+		return columnWindowSpec{columns: columns, indexes: indexes}
 	}
 	offset := s.clampedColumnOffset()
-	remaining := len(s.cols) - offset
-	visible := visibleResourceDataColumnCount(width-markWidth-idWidth, remaining)
-	for i, colWidth := range distributeResourceDataColumnWidths(width-markWidth-idWidth, visible) {
+	remaining := len(s.Cols) - offset
+	visible := visibleDataColumnCount(width-markWidth-idWidth, remaining)
+	for i, colWidth := range distributeDataColumnWidths(width-markWidth-idWidth, visible) {
 		colIdx := offset + i
-		columns = append(columns, table.Column{Title: s.cols[colIdx], Width: colWidth})
+		columns = append(columns, table.Column{Title: s.Cols[colIdx], Width: colWidth})
 		indexes = append(indexes, rowOffset+1+colIdx)
 	}
-	return resourceColumnWindow{columns: columns, indexes: indexes}
+	return columnWindowSpec{columns: columns, indexes: indexes}
 }
 
-func (s *resourceListScreen) tableWidth() int {
+func (s *ListScreen) tableWidth() int {
 	if s.width > 0 {
 		return s.width
 	}
 	return 80
 }
 
-func (s *resourceListScreen) maxColumnOffset() int {
-	if len(s.cols) <= 1 {
+func (s *ListScreen) maxColumnOffset() int {
+	if len(s.Cols) <= 1 {
 		return 0
 	}
-	return len(s.cols) - 1
+	return len(s.Cols) - 1
 }
 
-func (s *resourceListScreen) clampedColumnOffset() int {
+func (s *ListScreen) clampedColumnOffset() int {
 	maxOffset := s.maxColumnOffset()
-	if s.columnOffset < 0 {
+	if s.ColumnOffset < 0 {
 		return 0
 	}
-	if s.columnOffset > maxOffset {
+	if s.ColumnOffset > maxOffset {
 		return maxOffset
 	}
-	return s.columnOffset
+	return s.ColumnOffset
 }
 
-func (s *resourceListScreen) clampColumnOffset() {
-	s.columnOffset = s.clampedColumnOffset()
+func (s *ListScreen) clampColumnOffset() {
+	s.ColumnOffset = s.clampedColumnOffset()
 }
 
-func (s *resourceListScreen) panColumns(m *model, delta int) {
-	old := s.columnOffset
-	s.columnOffset += delta
+func (s *ListScreen) panColumns(h Host, delta int) {
+	old := s.ColumnOffset
+	s.ColumnOffset += delta
 	s.clampColumnOffset()
-	if s.columnOffset == old {
+	if s.ColumnOffset == old {
 		return
 	}
-	s.setTable(m, s.columns(), s.rows)
+	s.setTable(h, s.VisibleColumns(), s.Rows)
 }
 
-func (s *resourceListScreen) filterActive() bool {
-	return strings.TrimSpace(s.filterQuery) != ""
+func (s *ListScreen) FilterActive() bool {
+	return strings.TrimSpace(s.FilterQuery) != ""
 }
 
-func (s *resourceListScreen) matchCount() int {
-	if !s.filterActive() {
-		return len(s.rows)
+func (s *ListScreen) MatchCount() int {
+	if !s.FilterActive() {
+		return len(s.Rows)
 	}
-	return len(s.filteredRowIndexes(s.columnWindow(), s.rows))
+	return len(s.filteredRowIndexes(s.columnWindow(), s.Rows))
 }
 
-func (s *resourceListScreen) applyFilter(m *model, query string) {
-	if s.filterQuery == query {
+func (s *ListScreen) ApplyFilter(h Host, query string) {
+	if s.FilterQuery == query {
 		return
 	}
-	s.filterQuery = query
-	s.setTable(m, s.columns(), s.rows)
-	s.tbl.SetCursor(0)
+	s.FilterQuery = query
+	s.setTable(h, s.VisibleColumns(), s.Rows)
+	s.Tbl.SetCursor(0)
 }
 
-func visibleResourceDataColumnCount(width, remaining int) int {
+func visibleDataColumnCount(width, remaining int) int {
 	if remaining <= 0 {
 		return 0
 	}
-	if width < minResourceDataColumnWidth {
+	if width < minDataColumnWidth {
 		return 1
 	}
-	count := width / minResourceDataColumnWidth
+	count := width / minDataColumnWidth
 	if count < 1 {
 		count = 1
 	}
@@ -131,7 +131,7 @@ func visibleResourceDataColumnCount(width, remaining int) int {
 	return count
 }
 
-func distributeResourceDataColumnWidths(width, count int) []int {
+func distributeDataColumnWidths(width, count int) []int {
 	if count <= 0 {
 		return nil
 	}
@@ -150,9 +150,9 @@ func distributeResourceDataColumnWidths(width, count int) []int {
 	return out
 }
 
-func (s *resourceListScreen) filteredRowIndexes(window resourceColumnWindow, rows []table.Row) []int {
+func (s *ListScreen) filteredRowIndexes(window columnWindowSpec, rows []table.Row) []int {
 	out := make([]int, 0, len(rows))
-	query := strings.ToLower(strings.TrimSpace(s.filterQuery))
+	query := strings.ToLower(strings.TrimSpace(s.FilterQuery))
 	if query == "" {
 		for i := range rows {
 			out = append(out, i)
@@ -160,14 +160,14 @@ func (s *resourceListScreen) filteredRowIndexes(window resourceColumnWindow, row
 		return out
 	}
 	for i, row := range rows {
-		if rowMatchesResourceFilter(row, window, query) {
+		if rowMatchesFilter(row, window, query) {
 			out = append(out, i)
 		}
 	}
 	return out
 }
 
-func rowMatchesResourceFilter(row table.Row, window resourceColumnWindow, query string) bool {
+func rowMatchesFilter(row table.Row, window columnWindowSpec, query string) bool {
 	for i, idx := range window.indexes {
 		if i < len(window.columns) && window.columns[i].Title == "M" {
 			continue
@@ -182,7 +182,7 @@ func rowMatchesResourceFilter(row table.Row, window resourceColumnWindow, query 
 	return false
 }
 
-func (s *resourceListScreen) visibleRowsForIndexes(rows []table.Row, window resourceColumnWindow, indexes []int) []table.Row {
+func (s *ListScreen) visibleRowsForIndexes(rows []table.Row, window columnWindowSpec, indexes []int) []table.Row {
 	out := make([]table.Row, 0, len(indexes))
 	for _, rowIdx := range indexes {
 		if rowIdx < 0 || rowIdx >= len(rows) {
@@ -202,16 +202,16 @@ func (s *resourceListScreen) visibleRowsForIndexes(rows []table.Row, window reso
 	return out
 }
 
-func (s *resourceListScreen) visibleRows(rows []table.Row) []table.Row {
+func (s *ListScreen) visibleRows(rows []table.Row) []table.Row {
 	window := s.columnWindow()
 	return s.visibleRowsForIndexes(rows, window, s.filteredRowIndexes(window, rows))
 }
 
-func (s *resourceListScreen) setVisibleTable() {
-	s.setTable(nil, s.columns(), s.rows)
+func (s *ListScreen) setVisibleTable() {
+	s.setTable(nil, s.VisibleColumns(), s.Rows)
 }
 
-func identifierColumnWidth(tableWidth, propertyColumnCount int, ids []string) int {
+func IdentifierColumnWidth(tableWidth, propertyColumnCount int, ids []string) int {
 	content := len("Identifier")
 	for _, id := range ids {
 		if len(id) > content {

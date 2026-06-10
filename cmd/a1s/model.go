@@ -85,20 +85,17 @@ type model struct {
 	browse              browse.Component             // the browse cluster (internal/app/browse): session caches + deps
 	typeStore           *typecache.Cache             // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache            // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
-	fetchCfg            fetch.Config
 	fetch               *fetch.Fetcher
 	gen                 int       // current browse generation, for stale-result rejection
 	providers           providers // test seam for AWS loader construction; zero value = production wiring
 	styles              Styles
 
 	help          help.Model
-	keys          keyMap
 	status        string
 	spinner       spinner.Model
 	spinnerActive bool
 
 	resourceType     resourceTypeScreen
-	resourceList     resourceListScreen
 	columnPicker     columnPickerScreen
 	groupedErrs      groupedErrorsScreen
 	deleteError      deleteErrorScreen
@@ -219,10 +216,8 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		createSchemaCache: make(map[string]createSchemaEntry),
 		typeStore:         rt.TypeStore,
 		scopeStore:        rt.ScopeStore,
-		fetchCfg:          rt.FetchConfig,
 		fetch:             rt.Fetcher,
 		help:              help.New(),
-		keys:              appkeys.Default().WithOverrides(cfg.Keybindings),
 		spinner:           sp,
 		styles:            theme.FromPalette(active),
 	}
@@ -231,14 +226,14 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	m.help.Styles.ShortDesc = hotkeyDescStyle
 	m.help.Styles.FullDesc = hotkeyDescStyle
 	if m.fetch == nil {
-		m.fetch = fetch.New(m.fetchCfg)
+		m.fetch = fetch.New(rt.FetchConfig)
 		m.fetch.SetOnPanic(logFetchPanic)
 	}
 	m.browse = browse.New(browse.Options{
 		Fetch:    m.fetch,
-		FetchCfg: m.fetchCfg,
+		FetchCfg: rt.FetchConfig,
 		Prefetch: rt.PrefetchState,
-		Keys:     m.keys,
+		Keys:     appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles:   m.styles,
 	})
 	m.contextIndex, m.contextIssues = cfg.ScopeIndex(builtinCommandAliases())
@@ -246,7 +241,6 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		m.contextRuntime = newContextRuntime(m.contextIndex, newContextCredentialResolver(m.contextIndex, m.creds))
 	}
 	m.resourceType = newResourceTypeScreen()
-	m.resourceList = newResourceListScreen()
 	m.columnPicker = newColumnPickerScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
 	m.deleteError = newDeleteErrorScreen()

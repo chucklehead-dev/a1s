@@ -25,7 +25,7 @@ func confirmTestParsed() props.CreateSchema {
 
 func TestDeleteOverlayOpensSeeded(t *testing.T) {
 	m := browsingWithRows(t)
-	id := m.resourceList.selectedID()
+	id := m.browse.List.SelectedID()
 	if id == "" {
 		t.Fatal("setup: no selected row")
 	}
@@ -43,7 +43,7 @@ func TestDeleteOverlayOpensSeeded(t *testing.T) {
 
 func TestDeleteOverlayNoOpWhenEmpty(t *testing.T) {
 	m := browsing(t)
-	m.resourceList.reset()
+	m.browse.List.Reset()
 	m = step(m, resourcesPageMsg{Stamp: m.currentStamp()})
 	cmd := m.openDeleteOverlay()
 	if m.overlay != overlayNone {
@@ -56,7 +56,7 @@ func TestDeleteOverlayNoOpWhenEmpty(t *testing.T) {
 
 func TestDeleteConfirmIssuesDelete(t *testing.T) {
 	m := browsingWithRows(t)
-	id := m.resourceList.selectedID()
+	id := m.browse.List.SelectedID()
 	m.openDeleteOverlay()
 	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.overlay != overlayNone {
@@ -78,7 +78,7 @@ func TestMarkedDeleteOverlayBuildsBatchTargetsInRowOrder(t *testing.T) {
 	m.cfg.Delete.ParallelChunkSize = 2
 	m.cfg.Delete.IgnoreFurtherErrorsDefault = true
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(2)
+	m.browse.List.Tbl.SetCursor(2)
 	m = drive(m, spaceKey())
 
 	cmd := m.openDeleteOverlay()
@@ -115,9 +115,9 @@ func TestDeleteConfirmStartsConfiguredParallelChunk(t *testing.T) {
 	m := browsingWithRows(t)
 	m.cfg.Delete.ParallelChunkSize = 2
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(1)
+	m.browse.List.Tbl.SetCursor(1)
 	m = drive(m, spaceKey())
-	m.resourceList.tbl.SetCursor(2)
+	m.browse.List.Tbl.SetCursor(2)
 	m = drive(m, spaceKey())
 	m.openDeleteOverlay()
 
@@ -798,13 +798,13 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 // can't ride TestRebindReachesDispatchAllActions's overlay assertion.)
 func TestCreateRebindReachesDispatch(t *testing.T) {
 	m := browsingWithRows(t)
-	m.keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
+	m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
 	if _, handled := m.handleGlobalKeys(hotkey('X')); !handled || !m.createSess.active {
 		t.Errorf("rebound create key 'X' did not start the flow (handled=%v active=%v)", handled, m.createSess.active)
 	}
 
 	m2 := browsingWithRows(t)
-	m2.keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
+	m2.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"create": {"X"}})
 	if _, handled := m2.handleGlobalKeys(hotkey('+')); handled {
 		t.Error("default '+' still triggered create after rebind (dispatch uses a literal, not key.Matches)")
 	}

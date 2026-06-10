@@ -55,12 +55,12 @@ func TestDefaultResourceTypeAliasesDoNotShadowBuiltins(t *testing.T) {
 }
 
 // TestRefreshOverrideReachesDispatch is the regression test for refresh being
-// matched by a literal key instead of m.keys.Refresh: an override must change
+// matched by a literal key instead of m.browse.Session.Keys.Refresh: an override must change
 // actual behaviour, not just the help hint. With refresh rebound to "x", the new
 // key must trigger a refresh (gen bump) and the old default must not.
 func TestRefreshOverrideReachesDispatch(t *testing.T) {
 	m := browsing(t)
-	m.keys = appkeys.Default().WithOverrides(map[string][]string{"refresh": {"x"}})
+	m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"refresh": {"x"}})
 
 	before := m.gen
 	m = drive(m, keyMsgForBinding("ctrl+r"))
@@ -103,7 +103,7 @@ func TestRebindReachesDispatchAllActions(t *testing.T) {
 
 			// The rebound key triggers the action.
 			m := browsingWithRows(t)
-			m.keys = appkeys.Default().WithOverrides(map[string][]string{tc.action: {string(rebound)}})
+			m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{tc.action: {string(rebound)}})
 			if m = drive(m, hotkey(rebound)); m.overlay != tc.want {
 				t.Errorf("%s rebound to %q did not open %v (overlay=%v)", tc.action, string(rebound), tc.want, m.overlay)
 			}
@@ -111,7 +111,7 @@ func TestRebindReachesDispatchAllActions(t *testing.T) {
 			// The default key no longer triggers it — the rebind retired it, so
 			// dispatch genuinely follows the keymap rather than a hard-coded literal.
 			m2 := browsingWithRows(t)
-			m2.keys = appkeys.Default().WithOverrides(map[string][]string{tc.action: {string(rebound)}})
+			m2.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{tc.action: {string(rebound)}})
 			if m2 = drive(m2, keyMsgForBinding(defKey)); m2.overlay != overlayNone {
 				t.Errorf("%s default key %q still opened an overlay after rebind (overlay=%v)", tc.action, defKey, m2.overlay)
 			}
@@ -127,7 +127,7 @@ func TestGroupedErrorsOverrideReachesDispatch(t *testing.T) {
 		RegionScopeID: "east",
 		Err:           errStub("denied"),
 	}}
-	m.keys = appkeys.Default().WithOverrides(map[string][]string{"errors": {"x"}})
+	m.browse.Session.Keys = appkeys.Default().WithOverrides(map[string][]string{"errors": {"x"}})
 
 	if got := drive(m, hotkey('E')); got.overlay != overlayNone {
 		t.Fatalf("default 'E' still opened grouped errors after rebind: overlay=%v", got.overlay)

@@ -357,14 +357,14 @@ func TestInitResumeWithCachedContextDrainsIntoResourceList(t *testing.T) {
 	if lister.gotType != "AWS::S3::Bucket" {
 		t.Fatalf("resource lister type = %q, want AWS::S3::Bucket", lister.gotType)
 	}
-	if m.resourceList.loading {
+	if m.browse.List.Loading {
 		t.Fatal("resource list is still marked loading")
 	}
-	if got, want := m.resourceList.ids, []string{"bucket-a"}; !reflect.DeepEqual(got, want) {
+	if got, want := m.browse.List.IDs, []string{"bucket-a"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ids = %v, want %v", got, want)
 	}
 	wantRow := []string{"bucket-a", "arn:aws:s3:::bucket-a", "prod"}
-	if got := []string(m.resourceList.rows[0]); !reflect.DeepEqual(got, wantRow) {
+	if got := []string(m.browse.List.Rows[0]); !reflect.DeepEqual(got, wantRow) {
 		t.Fatalf("row = %v, want %v", got, wantRow)
 	}
 }

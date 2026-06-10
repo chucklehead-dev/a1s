@@ -55,39 +55,38 @@ func TestDetailRateKeyUsesCredentialAndRegion(t *testing.T) {
 func TestResourceListPatchesDuplicateIdentifiersByOrigin(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.ids = []string{"shared-id", "shared-id"}
-	m.resourceList.scopes = []browseScope{east, west}
-	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
-	m.resourceList.refIndex = map[resourceRef]int{
+	m.browse.List.IDs = []string{"shared-id", "shared-id"}
+	m.browse.List.Scopes = []browseScope{east, west}
+	m.browse.List.ListProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
+	m.browse.List.RefIndex = map[resourceRef]int{
 		{Scope: east, Identifier: "shared-id"}: 0,
 		{Scope: west, Identifier: "shared-id"}: 1,
 	}
-	m.resourceList.rows = m.resourceList.buildRows(&m)
-	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
+	m.browse.List.RebuildAllRows(&m)
 
 	m.fetch.Store(west.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
-	if !m.resourceList.patchDetailRef(&m, resourceRef{Scope: west, Identifier: "shared-id"}) {
+	if !m.browse.List.PatchDetailRef(&m, resourceRef{Scope: west, Identifier: "shared-id"}) {
 		t.Fatal("expected west row to patch")
 	}
-	if got := m.resourceList.rows[0][1]; got != "" {
+	if got := m.browse.List.Rows[0][1]; got != "" {
 		t.Fatalf("east row Arn = %q, want unchanged empty cell", got)
 	}
-	if got := m.resourceList.rows[1][1]; got != "arn:west" {
+	if got := m.browse.List.Rows[1][1]; got != "arn:west" {
 		t.Fatalf("west row Arn = %q, want arn:west", got)
 	}
 
 	m.fetch.Store(east.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:east"}`)
-	if !m.resourceList.patchDetailRef(&m, resourceRef{Scope: east, Identifier: "shared-id"}) {
+	if !m.browse.List.PatchDetailRef(&m, resourceRef{Scope: east, Identifier: "shared-id"}) {
 		t.Fatal("expected east row to patch")
 	}
-	if got := m.resourceList.rows[0][1]; got != "arn:east" {
+	if got := m.browse.List.Rows[0][1]; got != "arn:east" {
 		t.Fatalf("east row Arn = %q, want arn:east", got)
 	}
-	if got := m.resourceList.rows[1][1]; got != "arn:west" {
+	if got := m.browse.List.Rows[1][1]; got != "arn:west" {
 		t.Fatalf("west row Arn = %q, want still arn:west", got)
 	}
 }
@@ -102,18 +101,17 @@ func TestGroupedPrefetchAllQueuesScopedDetails(t *testing.T) {
 	m.gen = 1
 	m.activeGroupScopeID = config.GroupScopeID("both")
 	m.fetch.Reset(m.gen, nil, m.browseScopeKey(), m.aws.typeName)
-	m.resourceList.cols = []string{"Arn"}
+	m.browse.List.Cols = []string{"Arn"}
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.ids = []string{"shared-id", "shared-id"}
-	m.resourceList.scopes = []browseScope{east, west}
-	m.resourceList.listProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
-	m.resourceList.refIndex = map[resourceRef]int{
+	m.browse.List.IDs = []string{"shared-id", "shared-id"}
+	m.browse.List.Scopes = []browseScope{east, west}
+	m.browse.List.ListProps = []string{`{"Name":"east"}`, `{"Name":"west"}`}
+	m.browse.List.RefIndex = map[resourceRef]int{
 		{Scope: east, Identifier: "shared-id"}: 0,
 		{Scope: west, Identifier: "shared-id"}: 1,
 	}
-	m.resourceList.rows = m.resourceList.buildRows(&m)
-	m.resourceList.setTable(&m, m.resourceList.columns(), m.resourceList.rows)
+	m.browse.List.RebuildAllRows(&m)
 
 	cmd := m.startPrefetchAll()
 	if cmd != nil {
@@ -143,7 +141,7 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 	m.state = screenResourceList
 	m.gen = 1
 	m.browseRegionScopeID = config.RegionScopeID("east")
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
 	m = step(m, resourcesPageMsg{
@@ -152,8 +150,8 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 		IDs:      []string{"wrong-context"},
 		Props:    []string{`{"Arn":"arn:west"}`},
 	})
-	if len(m.resourceList.ids) != 0 {
-		t.Fatalf("stale west page appended ids %v", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 0 {
+		t.Fatalf("stale west page appended ids %v", m.browse.List.IDs)
 	}
 
 	east := m.browseScope()
@@ -163,8 +161,8 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 		IDs:      []string{"right-context"},
 		Props:    []string{`{"Arn":"arn:east"}`},
 	})
-	if len(m.resourceList.ids) != 1 || m.resourceList.ids[0] != "right-context" {
-		t.Fatalf("east page ids = %v, want [right-context]", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 1 || m.browse.List.IDs[0] != "right-context" {
+		t.Fatalf("east page ids = %v, want [right-context]", m.browse.List.IDs)
 	}
 }
 
@@ -192,12 +190,12 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 		},
 	}
 	m.groupBrowse.pageLoads = 2
-	m.resourceList.cols = browse.WithMetadataColumns([]string{"Name"})
-	m.resourceList.showGroupOrigins = true
+	m.browse.List.Cols = browse.WithMetadataColumns([]string{"Name"})
+	m.browse.List.ShowGroupOrigins = true
 	group := m.browseScope()
 	east := resourceContextBrowseScope(config.RegionScopeID("east"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
 	m = step(m, resourcesPageMsg{
 		Stamp:    browseStamp{Gen: m.gen, TypeName: m.aws.typeName, Scope: group},
@@ -205,13 +203,13 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 		IDs:      []string{"shared-id"},
 		Props:    []string{`{"Name":"west"}`},
 	})
-	if len(m.resourceList.ids) != 1 || m.resourceList.ids[0] != "shared-id" {
-		t.Fatalf("ids after west page = %v, want [shared-id]", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 1 || m.browse.List.IDs[0] != "shared-id" {
+		t.Fatalf("ids after west page = %v, want [shared-id]", m.browse.List.IDs)
 	}
-	if got := m.resourceList.scopes[0]; got.RegionID != "west" {
+	if got := m.browse.List.Scopes[0]; got.RegionID != "west" {
 		t.Fatalf("row scope = %#v, want west RegionScope", got)
 	}
-	row := m.resourceList.rows[0]
+	row := m.browse.List.Rows[0]
 	if got := row[0]; got != "shared-id" {
 		t.Fatalf("row identifier = %q, want shared-id", got)
 	}
@@ -224,7 +222,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	if got := row[3]; got != "west" {
 		t.Fatalf("row Name cell = %q, want west", got)
 	}
-	if _, ok := m.resourceList.refIndex[resourceRef{Scope: west, Identifier: "shared-id"}]; !ok {
+	if _, ok := m.browse.List.RefIndex[resourceRef{Scope: west, Identifier: "shared-id"}]; !ok {
 		t.Fatal("west row was not indexed by origin+identifier")
 	}
 	if m.groupBrowse.pageLoads != 1 || !m.spinnerActive {
@@ -236,8 +234,8 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 		RowScope: east,
 		Err:      errStub("denied"),
 	})
-	if len(m.resourceList.ids) != 1 {
-		t.Fatalf("group error removed successful rows: %v", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 1 {
+		t.Fatalf("group error removed successful rows: %v", m.browse.List.IDs)
 	}
 	if m.groupBrowse.pageLoads != 0 || m.spinnerActive {
 		t.Fatalf("after group error: loads=%d spinner=%v, want loads=0 spinner=false", m.groupBrowse.pageLoads, m.spinnerActive)
@@ -254,7 +252,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	if m.groupBrowse.listingErrors[0].OccurredAt.IsZero() {
 		t.Fatal("group listing error did not record an occurrence timestamp")
 	}
-	if got := m.resourceList.statusLine(&m); !strings.Contains(got, "1 errors") {
+	if got := m.browse.List.StatusLine(&m); !strings.Contains(got, "1 errors") {
 		t.Fatalf("statusLine = %q, want error count", got)
 	}
 }
@@ -269,11 +267,11 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 		creds:   staticProvider("west-key"),
 	}}
 	m.groupBrowse.pageLoads = 1
-	m.resourceList.cols = []string{"Name"}
-	m.resourceList.showGroupOrigins = true
+	m.browse.List.Cols = []string{"Name"}
+	m.browse.List.ShowGroupOrigins = true
 	group := m.browseScope()
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
 	next := "page-2"
 	m = step(m, resourcesPageMsg{
@@ -286,8 +284,8 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 	if got := m.groupBrowse.pageLoads; got != 1 {
 		t.Fatalf("groupPageLoads after queued next page = %d, want 1", got)
 	}
-	if !m.spinnerActive || !m.resourceList.loading {
-		t.Fatalf("loading flags after queued next page: spinner=%v list=%v, want both true", m.spinnerActive, m.resourceList.loading)
+	if !m.spinnerActive || !m.browse.List.Loading {
+		t.Fatalf("loading flags after queued next page: spinner=%v list=%v, want both true", m.spinnerActive, m.browse.List.Loading)
 	}
 
 	m = step(m, resourcesPageMsg{
@@ -296,14 +294,14 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 		IDs:      []string{"west-2"},
 		Props:    []string{`{"Name":"second"}`},
 	})
-	if got := m.resourceList.ids; !reflect.DeepEqual(got, []string{"west-1", "west-2"}) {
+	if got := m.browse.List.IDs; !reflect.DeepEqual(got, []string{"west-1", "west-2"}) {
 		t.Fatalf("group ids = %v, want both pages", got)
 	}
 	if got := m.groupBrowse.pageLoads; got != 0 {
 		t.Fatalf("groupPageLoads after final page = %d, want 0", got)
 	}
-	if m.spinnerActive || m.resourceList.loading {
-		t.Fatalf("loading flags after final page: spinner=%v list=%v, want both false", m.spinnerActive, m.resourceList.loading)
+	if m.spinnerActive || m.browse.List.Loading {
+		t.Fatalf("loading flags after final page: spinner=%v list=%v, want both false", m.spinnerActive, m.browse.List.Loading)
 	}
 }
 
@@ -358,7 +356,7 @@ func TestGroupedResourcePageStaleGuardUsesGroupScopeID(t *testing.T) {
 	m.state = screenResourceList
 	m.gen = 1
 	m.activeGroupScopeID = config.GroupScopeID("both")
-	m.resourceList.reset()
+	m.browse.List.Reset()
 
 	otherGroup := groupContextBrowseScope(config.GroupScopeID("other"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
@@ -368,8 +366,8 @@ func TestGroupedResourcePageStaleGuardUsesGroupScopeID(t *testing.T) {
 		IDs:      []string{"wrong-group"},
 		Props:    []string{`{"Name":"west"}`},
 	})
-	if len(m.resourceList.ids) != 0 {
-		t.Fatalf("stale group page appended ids %v", m.resourceList.ids)
+	if len(m.browse.List.IDs) != 0 {
+		t.Fatalf("stale group page appended ids %v", m.browse.List.IDs)
 	}
 }
 
