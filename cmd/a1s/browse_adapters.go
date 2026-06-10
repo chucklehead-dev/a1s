@@ -38,3 +38,18 @@ func (a listScreenAdapter) helpBindings(m *model) []key.Binding {
 	return m.browse.List.HelpBindings(m)
 }
 func (a listScreenAdapter) helpLayout(m *model) helpLayout { return m.browse.List.HelpLayout(m) }
+
+type columnPickerAdapter struct{ m *model }
+
+var _ screenController = columnPickerAdapter{}
+var _ helpLayoutController = columnPickerAdapter{}
+
+func (a columnPickerAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	return m.browse.Columns.Update(m, msg)
+}
+func (a columnPickerAdapter) view(m *model) string { return m.browse.Columns.View(m) }
+func (a columnPickerAdapter) setSize(w, h int)     { a.m.browse.Columns.SetSize(w, h) }
+func (a columnPickerAdapter) helpBindings(m *model) []key.Binding {
+	return m.browse.Columns.HelpBindings(m)
+}
+func (a columnPickerAdapter) helpLayout(m *model) helpLayout { return m.browse.Columns.HelpLayout(m) }

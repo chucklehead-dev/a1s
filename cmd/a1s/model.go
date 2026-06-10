@@ -96,7 +96,6 @@ type model struct {
 	spinnerActive bool
 
 	resourceType     resourceTypeScreen
-	columnPicker     columnPickerScreen
 	groupedErrs      groupedErrorsScreen
 	deleteError      deleteErrorScreen
 	createTarget     createTargetScreen
@@ -241,7 +240,6 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		m.contextRuntime = newContextRuntime(m.contextIndex, newContextCredentialResolver(m.contextIndex, m.creds))
 	}
 	m.resourceType = newResourceTypeScreen()
-	m.columnPicker = newColumnPickerScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
 	m.deleteError = newDeleteErrorScreen()
 	m.createTarget = newCreateTargetScreen()

@@ -15,6 +15,7 @@ type Component struct {
 	List    ListScreen
 	Detail  DetailScreen
 	Filter  FilterScreen
+	Columns ColumnPicker
 }
 
 // Options are Component construction inputs; all construction-stable.
@@ -28,9 +29,10 @@ type Options struct {
 
 func New(o Options) Component {
 	return Component{
-		List:   NewListScreen(),
-		Detail: NewDetailScreen(),
-		Filter: NewFilterScreen(),
+		List:    NewListScreen(),
+		Detail:  NewDetailScreen(),
+		Filter:  NewFilterScreen(),
+		Columns: NewColumnPicker(),
 		Session: Session{
 			Fetch:      o.Fetch,
 			FetchCfg:   o.FetchCfg,

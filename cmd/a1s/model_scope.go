@@ -36,7 +36,7 @@ func (m *model) openColumnPicker() tea.Cmd {
 		avail = m.observedColumns()
 	}
 	avail = browse.WithMetadataColumns(avail)
-	cmd := m.columnPicker.open(avail, current)
+	cmd := m.browse.Columns.Open(avail, current)
 	m.propagateSize()
 	if cached {
 		return cmd

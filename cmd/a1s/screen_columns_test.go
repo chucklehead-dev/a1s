@@ -18,7 +18,7 @@ func openPicker(t *testing.T, available, current []string) model {
 	m = withSession(m)
 	m.state = screenResourceList
 	m.overlay = overlayColumns
-	m.columnPicker.open(available, current)
+	m.browse.Columns.Open(available, current)
 	m.propagateSize()
 	return m
 }
@@ -32,7 +32,7 @@ func TestColumnPicker_SpaceMarks(t *testing.T) {
 
 	m = step(m, keyPress(tea.KeySpace, " "))
 
-	if got := m.columnPicker.selectedNames(); !reflect.DeepEqual(got, []string{"Arn", "State"}) {
+	if got := m.browse.Columns.SelectedNames(); !reflect.DeepEqual(got, []string{"Arn", "State"}) {
 		t.Errorf("after space-mark, selected = %v, want [Arn State]", got)
 	}
 	if got := availNames(m); !reflect.DeepEqual(got, []string{"InstanceType"}) {
@@ -42,10 +42,10 @@ func TestColumnPicker_SpaceMarks(t *testing.T) {
 
 func TestColumnPicker_ImplicitIdentifierNotSaved(t *testing.T) {
 	m := openPicker(t, []string{"Arn"}, []string{"Arn"})
-	if got := choiceNames(m); len(got) == 0 || got[0] != implicitIdentifierColumn {
+	if got := choiceNames(m); len(got) == 0 || got[0] != browse.ImplicitIdentifierColumn {
 		t.Fatalf("first choice = %v, want implicit Identifier first", got)
 	}
-	if got := m.columnPicker.selectedNames(); !reflect.DeepEqual(got, []string{"Arn"}) {
+	if got := m.browse.Columns.SelectedNames(); !reflect.DeepEqual(got, []string{"Arn"}) {
 		t.Fatalf("selectedNames = %v, want [Arn]", got)
 	}
 }
@@ -57,7 +57,7 @@ func TestColumnPicker_DeleteUnmarks(t *testing.T) {
 
 	m = step(m, keyName(tea.KeyDelete))
 
-	if got := m.columnPicker.selectedNames(); !reflect.DeepEqual(got, []string{"State"}) {
+	if got := m.browse.Columns.SelectedNames(); !reflect.DeepEqual(got, []string{"State"}) {
 		t.Errorf("after delete, selected = %v, want [State]", got)
 	}
 }
@@ -69,7 +69,7 @@ func TestColumnPicker_ReorderJK(t *testing.T) {
 
 	m = step(m, keyPress('J', "J")) // move Arn down one
 
-	if got := m.columnPicker.selectedNames(); !reflect.DeepEqual(got, []string{"State", "Arn", "InstanceType"}) {
+	if got := m.browse.Columns.SelectedNames(); !reflect.DeepEqual(got, []string{"State", "Arn", "InstanceType"}) {
 		t.Errorf("after J move, selected = %v, want [State Arn InstanceType]", got)
 	}
 }
@@ -80,7 +80,7 @@ func TestColumnPicker_CtrlSpaceMarksRange(t *testing.T) {
 
 	m = step(m, tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModCtrl})
 
-	if got := m.columnPicker.selectedNames(); !reflect.DeepEqual(got, []string{"Arn", "State", "InstanceType"}) {
+	if got := m.browse.Columns.SelectedNames(); !reflect.DeepEqual(got, []string{"Arn", "State", "InstanceType"}) {
 		t.Errorf("after ctrl+space range mark, selected = %v, want [Arn State InstanceType]", got)
 	}
 }
@@ -90,10 +90,10 @@ func TestColumnPicker_ClearMarksKeepsIdentifierRequired(t *testing.T) {
 
 	m = step(m, tea.KeyPressMsg{Code: '\\', Mod: tea.ModCtrl})
 
-	if got := m.columnPicker.selectedNames(); len(got) != 0 {
+	if got := m.browse.Columns.SelectedNames(); len(got) != 0 {
 		t.Errorf("after clear marks, selectedNames = %v, want empty", got)
 	}
-	if !m.columnPicker.choices[0].required || !m.columnPicker.choices[0].selected {
+	if !m.browse.Columns.Choices[0].Required || !m.browse.Columns.Choices[0].Selected {
 		t.Error("clear marks should keep the implicit Identifier row required and marked")
 	}
 }
@@ -157,7 +157,7 @@ func TestColumnPicker_SaveAfterRemovingColumnDoesNotPanic(t *testing.T) {
 	})
 
 	m.overlay = overlayColumns
-	m.columnPicker.open(current, current)
+	m.browse.Columns.Open(current, current)
 	selectChoice(t, &m, "IsAttachable")
 	m = step(m, keyName(tea.KeyDelete))
 
@@ -214,30 +214,30 @@ func TestColumnPicker_OpensViaHotkey(t *testing.T) {
 
 // availNames returns the unmarked, non-required column names in row order.
 func availNames(m model) []string {
-	names := make([]string, 0, len(m.columnPicker.choices))
-	for _, choice := range m.columnPicker.choices {
-		if choice.required || choice.selected {
+	names := make([]string, 0, len(m.browse.Columns.Choices))
+	for _, choice := range m.browse.Columns.Choices {
+		if choice.Required || choice.Selected {
 			continue
 		}
-		names = append(names, choice.name)
+		names = append(names, choice.Name)
 	}
 	return names
 }
 
 func choiceNames(m model) []string {
-	names := make([]string, 0, len(m.columnPicker.choices))
-	for _, choice := range m.columnPicker.choices {
-		names = append(names, choice.name)
+	names := make([]string, 0, len(m.browse.Columns.Choices))
+	for _, choice := range m.browse.Columns.Choices {
+		names = append(names, choice.Name)
 	}
 	return names
 }
 
 func selectChoice(t *testing.T, m *model, name string) {
 	t.Helper()
-	for i, choice := range m.columnPicker.choices {
-		if choice.name == name {
-			m.columnPicker.tbl.SetCursor(i)
-			m.columnPicker.rebuildRows()
+	for i, choice := range m.browse.Columns.Choices {
+		if choice.Name == name {
+			m.browse.Columns.Tbl.SetCursor(i)
+			m.browse.Columns.RebuildRows()
 			return
 		}
 	}

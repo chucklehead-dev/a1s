@@ -289,7 +289,7 @@ var viewCases = []viewCase{
 		m.state = screenResourceList
 		m.overlay = overlayColumns
 		available := []string{"Arn", "InstanceType", "PrivateIpAddress", "State", "SubnetId"}
-		m.columnPicker.open(available, []string{"State", "Arn"})
+		m.browse.Columns.Open(available, []string{"State", "Arn"})
 		m.propagateSize()
 		return m
 	}},
@@ -299,9 +299,9 @@ var viewCases = []viewCase{
 		m.state = screenResourceList
 		m.overlay = overlayColumns
 		available := []string{"Arn", "InstanceType", "PrivateIpAddress", "State", "SubnetId"}
-		m.columnPicker.open(available, []string{"State", "Arn"})
-		m.columnPicker.tbl.SetCursor(2)
-		m.columnPicker.rebuildRows()
+		m.browse.Columns.Open(available, []string{"State", "Arn"})
+		m.browse.Columns.Tbl.SetCursor(2)
+		m.browse.Columns.RebuildRows()
 		m.propagateSize()
 		return m
 	}},
@@ -311,7 +311,7 @@ var viewCases = []viewCase{
 		m.state = screenResourceList
 		m.overlay = overlayColumns
 		available := []string{"Arn", "InstanceType", "PrivateIpAddress", "State", "SubnetId"}
-		m.columnPicker.open(available, nil)
+		m.browse.Columns.Open(available, nil)
 		m.propagateSize()
 		return m
 	}},
@@ -321,7 +321,7 @@ var viewCases = []viewCase{
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.overlay = overlayColumns
-		m.columnPicker.open([]string{"Arn", "State"}, []string{"Arn"})
+		m.browse.Columns.Open([]string{"Arn", "State"}, []string{"Arn"})
 		m.status = "schema unavailable; columns from observed data"
 		m.propagateSize()
 		return m

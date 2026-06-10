@@ -270,7 +270,7 @@ func TestBodyClearsTerminalLineSuffixes(t *testing.T) {
 				t.Helper()
 				m := withSession(newTestModel(t))
 				m.state = screenResourceList
-				_ = m.columnPicker.open([]string{"Arn", "State"}, []string{"Arn"})
+				_ = m.browse.Columns.Open([]string{"Arn", "State"}, []string{"Arn"})
 				m.overlay = overlayColumns
 				m.propagateSize()
 				return m

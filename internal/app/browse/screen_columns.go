@@ -1,8 +1,6 @@
-package main
+package browse
 
 import (
-	"github.com/chucklehead-dev/a1s/internal/app/browse"
-	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strconv"
 
 	"charm.land/bubbles/v2/key"
@@ -11,12 +9,15 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
-const implicitIdentifierColumn = "Identifier"
+// ImplicitIdentifierColumn is the pinned, required first column.
+const ImplicitIdentifierColumn = "Identifier"
 
-// columnPickerScreen is the single-table column picker overlay. Each row is a
+// ColumnPicker is the single-table column picker overlay. Each row is a
 // candidate column; marked rows are visible columns and row order is display
 // order. The implicit Identifier row is rendered as required but is not saved in
 // resourceList.cols because the resource table already owns Identifier as its
@@ -26,65 +27,66 @@ const implicitIdentifierColumn = "Identifier"
 // esc discards. Keys: space toggles the current row, ctrl+space marks a range,
 // ctrl+\ clears marks, delete/backspace unmarks, shift+↑/↓ or K/J reorders rows,
 // enter saves, esc discards.
-type columnPickerScreen struct {
-	tbl     table.Model
-	choices []columnChoice
+type ColumnPicker struct {
+	Tbl     table.Model
+	Choices []Choice
 	w, h    int
 }
 
-type columnChoice struct {
-	name     string
-	selected bool
-	required bool
-	implicit bool
+// Choice is one candidate column in the picker's working copy.
+type Choice struct {
+	Name     string
+	Selected bool
+	Required bool
+	Implicit bool
 }
 
-func newColumnPickerScreen() columnPickerScreen {
+func NewColumnPicker() ColumnPicker {
 	styles := theme.TableStyles()
 	styles.Header = styles.Header.Padding(0)
 	styles.Cell = styles.Cell.Padding(0)
-	return columnPickerScreen{
-		tbl: table.New(table.WithFocused(true), table.WithStyles(styles)),
+	return ColumnPicker{
+		Tbl: table.New(table.WithFocused(true), table.WithStyles(styles)),
 	}
 }
 
 // open builds the single working-copy table. Current selected columns keep their
 // saved order; all other available candidates follow in schema/observed order.
-func (s *columnPickerScreen) open(available, current []string) tea.Cmd {
-	s.choices = buildColumnChoices(available, current)
-	s.tbl.SetCursor(0)
-	s.rebuildRows()
+func (s *ColumnPicker) Open(available, current []string) tea.Cmd {
+	s.Choices = buildColumnChoices(available, current)
+	s.Tbl.SetCursor(0)
+	s.RebuildRows()
 	return nil
 }
 
 // setAvailable refreshes candidate rows when a schema arrives after open. The
 // current marked rows are preserved; unmarked candidates are replaced by the new
 // schema/observed order.
-func (s *columnPickerScreen) setAvailable(available []string) tea.Cmd {
-	current := s.selectedNames()
-	cursor := s.tbl.Cursor()
-	s.choices = buildColumnChoices(available, current)
-	if cursor >= len(s.choices) {
-		cursor = len(s.choices) - 1
+func (s *ColumnPicker) SetAvailable(available []string) tea.Cmd {
+	current := s.SelectedNames()
+	cursor := s.Tbl.Cursor()
+	s.Choices = buildColumnChoices(available, current)
+	if cursor >= len(s.Choices) {
+		cursor = len(s.Choices) - 1
 	}
 	if cursor < 0 {
 		cursor = 0
 	}
-	s.tbl.SetCursor(cursor)
-	s.rebuildRows()
+	s.Tbl.SetCursor(cursor)
+	s.RebuildRows()
 	return nil
 }
 
-func buildColumnChoices(available, current []string) []columnChoice {
+func buildColumnChoices(available, current []string) []Choice {
 	selected := make(map[string]bool, len(current))
 	seen := make(map[string]bool, len(available)+len(current)+1)
-	choices := []columnChoice{{
-		name:     implicitIdentifierColumn,
-		selected: true,
-		required: true,
-		implicit: true,
+	choices := []Choice{{
+		Name:     ImplicitIdentifierColumn,
+		Selected: true,
+		Required: true,
+		Implicit: true,
 	}}
-	seen[implicitIdentifierColumn] = true
+	seen[ImplicitIdentifierColumn] = true
 
 	for _, name := range current {
 		if name == "" || seen[name] {
@@ -92,75 +94,78 @@ func buildColumnChoices(available, current []string) []columnChoice {
 		}
 		selected[name] = true
 		seen[name] = true
-		choices = append(choices, columnChoice{name: name, selected: true})
+		choices = append(choices, Choice{Name: name, Selected: true})
 	}
 	for _, name := range available {
 		if name == "" || seen[name] {
 			continue
 		}
 		seen[name] = true
-		choices = append(choices, columnChoice{name: name, selected: selected[name]})
+		choices = append(choices, Choice{Name: name, Selected: selected[name]})
 	}
 	return choices
 }
 
-func (s *columnPickerScreen) setSize(w, h int) {
+func (s *ColumnPicker) SetSize(w, h int) {
 	s.w, s.h = w, h
 	tableH := h - 2
 	if tableH < 1 {
 		tableH = 1
 	}
-	s.tbl.SetWidth(w)
-	s.tbl.SetHeight(tableH)
-	s.rebuildRows()
+	s.Tbl.SetWidth(w)
+	s.Tbl.SetHeight(tableH)
+	s.RebuildRows()
 }
 
-func (s *columnPickerScreen) update(m *model, msg tea.Msg) tea.Cmd {
-	if sm, ok := msg.(schemaLoadedMsg); ok {
+func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
+	if sm, ok := msg.(SchemaColumnsMsg); ok {
 		// Drop a schema that arrived for a different (scope, type) than the picker
 		// is now open on — e.g. the user opened the picker for type A, backed out,
 		// switched to type B, and reopened before A's describe returned. The schema
 		// fetch bypasses the fetcher's generation guard, so it needs the same
 		// scopeKey/typeName guard every other loader uses; without it a stale schema
 		// repaints the table with the wrong type's columns.
-		if sm.ScopeKey != m.browseScopeKey() || sm.TypeName != m.aws.typeName {
+		snap := h.Snapshot()
+		if sm.ScopeKey != snap.Scope.CacheKey() || sm.TypeName != snap.TypeName {
 			return nil
 		}
-		m.spinnerActive = false
+		h.SetBusy(false)
+		sess := h.Session()
 		avail := sm.Columns
 		if len(avail) == 0 {
 			// Schema unavailable: fall back to property names observed across
 			// already-fetched resource details for this type.
-			avail = m.observedColumns()
+			if sess.Fetch != nil {
+				avail = sess.Fetch.ObservedColumns(snap.Scope.CacheKey(), snap.TypeName)
+			}
 			if len(avail) > 0 {
-				m.status = "schema unavailable; columns from observed data"
+				h.SetStatus("schema unavailable; columns from observed data")
 			}
 		}
-		m.browse.Session.SchemaCols[m.schemaKey(sm.TypeName)] = avail
-		return s.setAvailable(browse.WithMetadataColumns(avail))
+		sess.SchemaCols[SchemaKeyFor(snap.Scope, sm.TypeName)] = avail
+		return s.SetAvailable(WithMetadataColumns(avail))
 	}
 
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
-		if browse.MarkRangeKey(keyMsg) {
+		if MarkRangeKey(keyMsg) {
 			s.markRangeToCursor()
 			return nil
 		}
-		if browse.ClearMarksKey(keyMsg) {
+		if ClearMarksKey(keyMsg) {
 			s.clearMarks()
 			return nil
 		}
-		if browse.ToggleMarkKey(keyMsg) {
+		if ToggleMarkKey(keyMsg) {
 			s.toggleCurrentMark()
 			return nil
 		}
 		switch keyMsg.String() {
 		case "enter":
 			// Save the working copy.
-			return m.applyColumns(s.selectedNames())
+			return h.ApplyColumns(s.SelectedNames())
 		case "esc":
 			// Discard: working copy is thrown away by closing the overlay.
-			m.closeOverlay()
-			return nil
+			return h.GoBack()
 		case "delete", "backspace":
 			s.unmarkCurrent()
 			return nil
@@ -174,17 +179,17 @@ func (s *columnPickerScreen) update(m *model, msg tea.Msg) tea.Cmd {
 	}
 
 	var cmd tea.Cmd
-	s.tbl, cmd = s.tbl.Update(msg)
-	s.rebuildRows()
+	s.Tbl, cmd = s.Tbl.Update(msg)
+	s.RebuildRows()
 	return cmd
 }
 
-func (s *columnPickerScreen) columns() []table.Column {
+func (s *ColumnPicker) columns() []table.Column {
 	w := s.w
 	if w <= 0 {
 		w = 100
 	}
-	return contextColumns(w, []columnSpec{
+	return tableview.FlexColumns(w, []tableview.ColumnSpec{
 		{Title: "", Width: 2},
 		{Title: "", Width: 2},
 		{Title: "COLUMN", Width: 28},
@@ -193,12 +198,12 @@ func (s *columnPickerScreen) columns() []table.Column {
 	})
 }
 
-func (s *columnPickerScreen) rebuildRows() {
-	rows := make([]table.Row, 0, len(s.choices))
-	cursor := s.tbl.Cursor()
+func (s *ColumnPicker) RebuildRows() {
+	rows := make([]table.Row, 0, len(s.Choices))
+	cursor := s.Tbl.Cursor()
 	order := 0
-	for i, choice := range s.choices {
-		marked := choice.required || choice.selected
+	for i, choice := range s.Choices {
+		marked := choice.Required || choice.Selected
 		mark := ""
 		if marked {
 			mark = "*"
@@ -212,53 +217,53 @@ func (s *columnPickerScreen) rebuildRows() {
 			order++
 			orderLabel = strconv.Itoa(order)
 		}
-		rows = append(rows, table.Row{cursorMark, mark, choice.name, orderLabel, columnChoiceNote(choice)})
+		rows = append(rows, table.Row{cursorMark, mark, choice.Name, orderLabel, columnChoiceNote(choice)})
 	}
-	tableview.ReplaceData(&s.tbl, s.columns(), rows)
+	tableview.ReplaceData(&s.Tbl, s.columns(), rows)
 }
 
-func columnChoiceNote(choice columnChoice) string {
+func columnChoiceNote(choice Choice) string {
 	switch {
-	case choice.required:
+	case choice.Required:
 		return "required resource identifier"
-	case browse.IsMetadataColumn(choice.name) && choice.selected:
+	case IsMetadataColumn(choice.Name) && choice.Selected:
 		return "group default; optional when browsing a single RegionScope"
-	case browse.IsMetadataColumn(choice.name):
+	case IsMetadataColumn(choice.Name):
 		return "origin metadata column"
-	case choice.selected:
+	case choice.Selected:
 		return "selected display column"
 	default:
 		return "available"
 	}
 }
 
-func (s *columnPickerScreen) toggleCurrentMark() {
-	idx := s.tbl.Cursor()
-	if idx < 0 || idx >= len(s.choices) {
+func (s *ColumnPicker) toggleCurrentMark() {
+	idx := s.Tbl.Cursor()
+	if idx < 0 || idx >= len(s.Choices) {
 		return
 	}
-	if s.choices[idx].required {
+	if s.Choices[idx].Required {
 		return
 	}
-	s.choices[idx].selected = !s.choices[idx].selected
-	s.rebuildRows()
+	s.Choices[idx].Selected = !s.Choices[idx].Selected
+	s.RebuildRows()
 }
 
-func (s *columnPickerScreen) unmarkCurrent() {
-	idx := s.tbl.Cursor()
-	if idx < 0 || idx >= len(s.choices) {
+func (s *ColumnPicker) unmarkCurrent() {
+	idx := s.Tbl.Cursor()
+	if idx < 0 || idx >= len(s.Choices) {
 		return
 	}
-	if s.choices[idx].required || !s.choices[idx].selected {
+	if s.Choices[idx].Required || !s.Choices[idx].Selected {
 		return
 	}
-	s.choices[idx].selected = false
-	s.rebuildRows()
+	s.Choices[idx].Selected = false
+	s.RebuildRows()
 }
 
-func (s *columnPickerScreen) markRangeToCursor() {
-	cursor := s.tbl.Cursor()
-	if cursor < 0 || cursor >= len(s.choices) {
+func (s *ColumnPicker) markRangeToCursor() {
+	cursor := s.Tbl.Cursor()
+	if cursor < 0 || cursor >= len(s.Choices) {
 		return
 	}
 	anchor := s.nearestMarked(cursor)
@@ -271,19 +276,19 @@ func (s *columnPickerScreen) markRangeToCursor() {
 		start, end = end, start
 	}
 	for i := start; i <= end; i++ {
-		if s.choices[i].required {
+		if s.Choices[i].Required {
 			continue
 		}
-		s.choices[i].selected = true
+		s.Choices[i].Selected = true
 	}
-	s.rebuildRows()
+	s.RebuildRows()
 }
 
-func (s *columnPickerScreen) nearestMarked(cursor int) int {
+func (s *ColumnPicker) nearestMarked(cursor int) int {
 	best := -1
-	bestDist := len(s.choices) + 1
-	for i, choice := range s.choices {
-		if !choice.required && !choice.selected {
+	bestDist := len(s.Choices) + 1
+	for i, choice := range s.Choices {
+		if !choice.Required && !choice.Selected {
 			continue
 		}
 		dist := i - cursor
@@ -298,43 +303,43 @@ func (s *columnPickerScreen) nearestMarked(cursor int) int {
 	return best
 }
 
-func (s *columnPickerScreen) clearMarks() {
-	for i := range s.choices {
-		if s.choices[i].required {
+func (s *ColumnPicker) clearMarks() {
+	for i := range s.Choices {
+		if s.Choices[i].Required {
 			continue
 		}
-		s.choices[i].selected = false
+		s.Choices[i].Selected = false
 	}
-	s.rebuildRows()
+	s.RebuildRows()
 }
 
 // move swaps the highlighted row with its neighbour delta away, keeping the
 // cursor on the moved item. The implicit Identifier row remains pinned at top.
-func (s *columnPickerScreen) move(delta int) {
-	i := s.tbl.Cursor()
+func (s *ColumnPicker) move(delta int) {
+	i := s.Tbl.Cursor()
 	j := i + delta
-	if i <= 0 || j <= 0 || i >= len(s.choices) || j >= len(s.choices) {
+	if i <= 0 || j <= 0 || i >= len(s.Choices) || j >= len(s.Choices) {
 		return
 	}
-	s.choices[i], s.choices[j] = s.choices[j], s.choices[i]
-	s.tbl.SetCursor(j)
-	s.rebuildRows()
+	s.Choices[i], s.Choices[j] = s.Choices[j], s.Choices[i]
+	s.Tbl.SetCursor(j)
+	s.RebuildRows()
 }
 
-func (s *columnPickerScreen) selectedNames() []string {
-	names := make([]string, 0, len(s.choices))
-	for _, choice := range s.choices {
-		if choice.implicit || choice.required || !choice.selected {
+func (s *ColumnPicker) SelectedNames() []string {
+	names := make([]string, 0, len(s.Choices))
+	for _, choice := range s.Choices {
+		if choice.Implicit || choice.Required || !choice.Selected {
 			continue
 		}
-		names = append(names, choice.name)
+		names = append(names, choice.Name)
 	}
 	return names
 }
 
-func (s *columnPickerScreen) selectedSet() map[string]bool {
+func (s *ColumnPicker) SelectedSet() map[string]bool {
 	set := make(map[string]bool)
-	for _, n := range s.selectedNames() {
+	for _, n := range s.SelectedNames() {
 		set[n] = true
 	}
 	return set
@@ -382,31 +387,31 @@ var (
 // overlay. It returns its own set (never falling back to the global keyMap, whose
 // a/g/s/c hotkeys are not live under this overlay). help is unioned in by
 // helpKeyMap (rendered in shellFooter).
-func (s *columnPickerScreen) helpBindings(m *model) []key.Binding {
+func (s *ColumnPicker) HelpBindings(h Host) []key.Binding {
 	return []key.Binding{
-		m.browse.Session.Keys.Up, m.browse.Session.Keys.Down,
+		h.Session().Keys.Up, h.Session().Keys.Down,
 		colMarkHelpBinding, colMarkRangeHelpBinding, colClearMarksHelpBinding,
 		colRemoveHelpBinding, colMoveUpHelpBinding, colMoveDownHelpBinding,
 		colSaveHelpBinding, colCancelHelpBinding,
 	}
 }
 
-func (s *columnPickerScreen) helpLayout(m *model) helpLayout {
-	return helpLayout{
+func (s *ColumnPicker) HelpLayout(h Host) keys.HelpLayout {
+	return keys.HelpLayout{
 		Header: []key.Binding{colRemoveHelpBinding, colSaveHelpBinding, colCancelHelpBinding},
 		Footer: []key.Binding{
-			m.browse.Session.Keys.Up, m.browse.Session.Keys.Down,
+			h.Session().Keys.Up, h.Session().Keys.Down,
 			colMarkHelpBinding, colMarkRangeHelpBinding, colClearMarksHelpBinding,
 			colMoveUpHelpBinding, colMoveDownHelpBinding,
 		},
 	}
 }
 
-func (s *columnPickerScreen) view(m *model) string {
+func (s *ColumnPicker) View(h Host) string {
 	hintText := "Marked rows are visible columns. Reordering marked rows changes the rendered resource table order."
 	if s.w > 0 {
 		hintText = ansi.Truncate(hintText, s.w, "…")
 	}
-	hint := dimStyle.Render(hintText)
-	return lipgloss.JoinVertical(lipgloss.Left, s.tbl.View(), "", hint)
+	hint := h.Session().Styles.Dim.Render(hintText)
+	return lipgloss.JoinVertical(lipgloss.Left, s.Tbl.View(), "", hint)
 }

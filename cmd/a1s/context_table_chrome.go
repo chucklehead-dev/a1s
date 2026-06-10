@@ -5,6 +5,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
 func (s *contextTableScreen) emptyMessage() string {
@@ -209,11 +210,9 @@ func (s *contextTableScreen) columns() []table.Column {
 	}
 }
 
-type columnSpec struct {
-	Title   string
-	Width   int
-	FlexMin int
-}
+// columnSpec/contextColumns alias the generic flex layout in
+// internal/tui/tableview.
+type columnSpec = tableview.ColumnSpec
 
 func (s *contextTableScreen) resCredentialColumns() []table.Column {
 	w := s.w
@@ -241,31 +240,7 @@ func (s *contextTableScreen) resRegionColumns() []table.Column {
 }
 
 func contextColumns(width int, specs []columnSpec) []table.Column {
-	fixed := 0
-	flex := -1
-	for i, spec := range specs {
-		if spec.FlexMin > 0 {
-			flex = i
-			fixed += spec.FlexMin
-			continue
-		}
-		fixed += spec.Width
-	}
-	if flex >= 0 {
-		extra := width - fixed
-		if extra > 0 {
-			specs[flex].FlexMin += extra
-		}
-	}
-	out := make([]table.Column, len(specs))
-	for i, spec := range specs {
-		w := spec.Width
-		if spec.FlexMin > 0 {
-			w = spec.FlexMin
-		}
-		out[i] = table.Column{Title: spec.Title, Width: w}
-	}
-	return out
+	return tableview.FlexColumns(width, specs)
 }
 
 func fitColumnWidth(title string, rows []table.Row, index, minWidth, maxWidth int) int {

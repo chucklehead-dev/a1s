@@ -270,3 +270,42 @@ func (m *Model[K]) Marks() map[K]struct{} {
 func (m *Model[K]) SetMarks(marks map[K]struct{}) {
 	m.sel.SetMarks(marks)
 }
+
+// ColumnSpec declares one column for FlexColumns: a fixed Width, or FlexMin
+// for the single flexible column that absorbs leftover width.
+type ColumnSpec struct {
+	Title   string
+	Width   int
+	FlexMin int
+}
+
+// FlexColumns lays out columns in width: fixed columns keep their Width, and
+// the (single) FlexMin column absorbs the remaining space, never dropping
+// below its minimum.
+func FlexColumns(width int, specs []ColumnSpec) []table.Column {
+	fixed := 0
+	flex := -1
+	for i, spec := range specs {
+		if spec.FlexMin > 0 {
+			flex = i
+			fixed += spec.FlexMin
+			continue
+		}
+		fixed += spec.Width
+	}
+	if flex >= 0 {
+		extra := width - fixed
+		if extra > 0 {
+			specs[flex].FlexMin += extra
+		}
+	}
+	out := make([]table.Column, len(specs))
+	for i, spec := range specs {
+		w := spec.Width
+		if spec.FlexMin > 0 {
+			w = spec.FlexMin
+		}
+		out[i] = table.Column{Title: spec.Title, Width: w}
+	}
+	return out
+}

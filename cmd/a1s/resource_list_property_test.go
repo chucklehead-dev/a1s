@@ -237,18 +237,18 @@ func (rm *resourceListMachine) InvariantColumnPickerDisjoint(tc hegel.TestCase) 
 	if rm.m.overlay != overlayColumns {
 		return
 	}
-	selected := rm.m.columnPicker.selectedSet()
-	seen := make(map[string]bool, len(rm.m.columnPicker.choices))
-	for _, choice := range rm.m.columnPicker.choices {
-		if seen[choice.name] {
-			tc.Errorf("column picker contains duplicate row %q", choice.name)
+	selected := rm.m.browse.Columns.SelectedSet()
+	seen := make(map[string]bool, len(rm.m.browse.Columns.Choices))
+	for _, choice := range rm.m.browse.Columns.Choices {
+		if seen[choice.Name] {
+			tc.Errorf("column picker contains duplicate row %q", choice.Name)
 			tc.FailNow()
 		}
-		seen[choice.name] = true
-		if choice.required || choice.selected {
+		seen[choice.Name] = true
+		if choice.Required || choice.Selected {
 			continue
 		}
-		name := choice.name
+		name := choice.Name
 		if selected[name] {
 			tc.Errorf("column %q is both marked and available", name)
 			tc.FailNow()

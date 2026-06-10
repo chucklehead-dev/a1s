@@ -33,7 +33,6 @@ type helpLayoutController interface {
 // surfacing as a missing controller at registry lookup.
 var (
 	_ screenController = (*resourceTypeScreen)(nil)
-	_ screenController = (*columnPickerScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
 	_ screenController = (*deleteErrorScreen)(nil)
 	_ screenController = (*createTargetScreen)(nil)
@@ -168,7 +167,7 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		promptBorder: func() string { return filterFrameColor },
 	},
 	overlayColumns: {
-		get:   func(m *model) screenController { return &m.columnPicker },
+		get:   func(m *model) screenController { return columnPickerAdapter{m} },
 		label: "columns",
 		// filterActive nil: the column picker's Available filter does not suppress
 		// global keys (matches the former textEntryFocused switch, which omitted
