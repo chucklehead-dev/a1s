@@ -68,6 +68,18 @@ function swarmProfile(): string {
   return process.env.A1S_BOMBADIL_SWARM_PROFILE ?? "list-basic";
 }
 
+// Bombadil's experimental terminal emulation reflows imperfectly on resize:
+// repainted frames can keep stale line tails and multibyte-rune damage
+// (U+FFFD) that the app itself never emitted (every app frame line ends with
+// ESC[K — see cmd/a1s TestFrameClearsTerminalLineSuffixesAfterRootJoin).
+// Those artifacts leak into extraction and fire properties falsely, on any
+// binary. A1S_BOMBADIL_NO_RESIZE=1 removes resize actions so swarm runs can
+// gate refactors deterministically until the emulator hardens.
+function resizeDisabled(): boolean {
+  if (typeof process === "undefined") return false;
+  return process.env.A1S_BOMBADIL_NO_RESIZE === "1";
+}
+
 export const idle = actions((): Action[] => [typeText("")]);
 
 export const resizeTerminal = actions((): Action[] => [
@@ -317,12 +329,18 @@ export const liveReadOnlyTerminalActions = weighted([
 
 const sdkMockProfile = swarmProfile();
 
-export const sdkMockTerminalActions = weighted([
+const sdkMockWeights: Array<[number, typeof idle]> = [
   [50, idle],
-  [sdkMockProfile === "resize-overlay" ? 18 : 8, resizeTerminal],
   [22, genericNavigation],
   [sdkMockProfile === "detail-heavy" || sdkMockProfile === "export-prefetch" ? 42 : 28, browserReadOnlyActions],
   [sdkMockProfile === "columns-schema" || sdkMockProfile === "resize-overlay" ? 42 : 24, overlayActions],
   [sdkMockProfile === "prompt-aliases" ? 26 : 8, pickerInput],
   [sdkMockProfile === "mutation-cancel" ? 8 : 2, writeCancelEntrypoints],
-]);
+];
+// Excluded from the table entirely when disabled — a zero weight is not a
+// reliable "never" for the sampler.
+if (!resizeDisabled()) {
+  sdkMockWeights.push([sdkMockProfile === "resize-overlay" ? 18 : 8, resizeTerminal]);
+}
+
+export const sdkMockTerminalActions = weighted(sdkMockWeights);

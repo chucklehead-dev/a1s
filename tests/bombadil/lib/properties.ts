@@ -73,8 +73,11 @@ export const loadingEventuallySettles = always(
 
 export const footerHelpMatchesSurface = always(() => {
   if (!isNonBrowserSurface()) return true;
+  // ": command" is deliberately present on context-table footers: per
+  // docs/ARCHITECTURE.md, table surfaces (including credentials/scopes/alias
+  // tables) keep the command-palette binding in the footer — it is the way
+  // back into browsing. Only browser-only verbs belong in this blacklist.
   return !footerHasAny([
-    ": command",
     "r refresh",
     "c columns",
     "E errors",
@@ -88,6 +91,14 @@ export const footerHelpMatchesSurface = always(() => {
 
 export const detailFooterOmitsListOnlyActions = always(() => {
   if (surface.current.screen !== "resource-detail") return true;
+  // The ":" prompt can open over the detail body; the footer then shows the
+  // prompt's own bindings (including "enter select" = submit), legitimately.
+  // "tab complete" only ever appears in prompt help, so its presence proves
+  // the footer is the prompt's even when the prompt glyph itself is lost to
+  // a partial repaint (Bombadil's terminal emulation composites frames the
+  // app never drew around prompt-open and resize).
+  if (surface.current.commandPromptOpen) return true;
+  if (footerHasAny(["tab complete"])) return true;
   return !footerHasAny([
     "enter select",
     "c columns",
@@ -162,7 +173,10 @@ export const sdkMockResourceListShowsKnownRows = always(
     eventually(() =>
       surface.current.list.identifiers.length > 0 ||
       surface.current.list.empty ||
-      surface.current.list.error,
+      surface.current.list.error ||
+      // The run's time limit can land inside this window; an Eventually
+      // truncated by end-of-trace is "no verdict", not a violation.
+      surface.current.terminated,
     ).within(15, "seconds"),
   ),
 );

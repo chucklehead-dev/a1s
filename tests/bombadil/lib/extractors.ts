@@ -62,6 +62,9 @@ export type Surface = {
   footer: string;
   overlay: OverlayName;
   screen: ScreenName;
+  // The ":" command prompt is open over the current body surface; footer help
+  // shows the prompt's bindings while it is.
+  commandPromptOpen: boolean;
   crumbs: string[];
   roleAccount: string;
   region: string;
@@ -210,7 +213,19 @@ function nonFooterRows(rows: string[]): string[] {
 }
 
 function hasCommandPrompt(frame: string): boolean {
-  return (rowIncludes(frame, "|>") || rowIncludes(frame, "\u2502>")) && includesTabComplete(frame);
+  // The prompt renders as "\u2502\ud83e\udd69 > " (emoji glyph between the border and the
+  // caret, with a wide-cell spacing artifact in captures), so bare "|>"/"\u2502>"
+  // never matches a real frame. The emoji marker is unambiguous \u2014 it only
+  // ever renders in the command prompt line \u2014 so it needs no corroborating
+  // "tab complete" hint (which truncates away at narrow widths). Keep the
+  // legacy ASCII markers gated on the hint for older captures.
+  if (rowIncludes(frame, "\u{1F969}>") || rowIncludes(frame, "\u{1F969} >")) {
+    return true;
+  }
+  return (
+    (rowIncludes(frame, "|>") || rowIncludes(frame, "\u2502>")) &&
+    includesTabComplete(frame)
+  );
 }
 
 function inferFilteredPicker(rows: string[], frame: string): ScreenName | null {
@@ -311,7 +326,14 @@ function inferScreen(frame: string, rows: string[]): ScreenName {
     frameHasAll(frame, ["Alias", "Account ID", "Role"]) ||
     (frameHasAll(frame, ["Alias", "Kind", "AccountID"]) &&
       (rowIncludes(frame, "Credential") || rowIncludes(frame, "Members"))) ||
-    (!rowIncludes(frame, "Identifier") && frameHasAll(frame, ["Region"]))
+    // SSO registration sub-table, matched by its body column headers. The old
+    // `!Identifier && Region` catch-all keyed on the shell header's "Region:"
+    // field — present on EVERY frame — so any browser frame whose Identifier
+    // header was occluded (post-resize repaint damage, horizontal pan)
+    // classified as context-table and fired footerHelpMatchesSurface falsely.
+    // Screen inference must be body-marker based; header facts never prove
+    // the body changed.
+    frameHasAll(frame, ["Alias", "Region", "Credentials", "Start URL"])
   ) {
     return "context-table";
   }
@@ -721,6 +743,7 @@ export const surface = extract<Surface>((state) => {
     footer,
     overlay,
     screen,
+    commandPromptOpen: hasCommandPrompt(frame),
     crumbs,
     roleAccount,
     region,
