@@ -301,25 +301,6 @@ func (s *contextTableScreen) markRangeToCursor() {
 	}
 }
 
-func (s *contextTableScreen) nearestMarkedRow(cursor int) int {
-	best := -1
-	bestDist := len(s.target) + 1
-	for i := range s.target {
-		if !s.rowMarked(i) {
-			continue
-		}
-		dist := i - cursor
-		if dist < 0 {
-			dist = -dist
-		}
-		if dist < bestDist || (dist == bestDist && (best < 0 || i < best)) {
-			best = i
-			bestDist = dist
-		}
-	}
-	return best
-}
-
 func (s *contextTableScreen) clearMarks() {
 	if s.marks.Clear() {
 		s.rebuildRows()

@@ -260,6 +260,23 @@ func TestMarkedOrSelectedFallsBackToCursorWithoutMarks(t *testing.T) {
 	}
 }
 
+// TestMarkedOrSelectedReturnsNilWhenCursorUnselectable pins the no-marks
+// branch: when the cursor row itself fails the selectable predicate, the
+// fallback must yield nil rather than the unselectable cursor key.
+func TestMarkedOrSelectedReturnsNilWhenCursorUnselectable(t *testing.T) {
+	tv := New[int](table.New(table.WithFocused(true)))
+	tv.SetData(
+		[]table.Column{{Title: "A", Width: 10}},
+		[]table.Row{{"0"}, {"1"}, {"2"}},
+		[]int{0, 1, 2},
+	)
+	tv.SetCursor(2)
+
+	if got := tv.MarkedOrSelected(func(i int, _ int) bool { return i != 2 }); got != nil {
+		t.Fatalf("selection = %v, want nil for unselectable cursor", got)
+	}
+}
+
 func TestMarkedOrSelectedFiltersTargets(t *testing.T) {
 	tv := New[int](table.New(table.WithFocused(true)))
 	tv.SetData(

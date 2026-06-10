@@ -11,37 +11,31 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// TestBuildResourceColumns_ExactWidths pins the responsive width arithmetic for
-// representative cases — the math the golden frames only exercise indirectly.
-func TestBuildResourceColumns_ExactWidths(t *testing.T) {
+// TestIdentifierColumnWidth pins the live identifier-width arithmetic that
+// columnWindow feeds from: the content-aware width (+2 padding), the
+// len("Identifier") header floor, the historical 40% soft cap (floored at 20),
+// and the property-starvation guard (8 cells per property column).
+func TestIdentifierColumnWidth(t *testing.T) {
+	longID := "a-very-long-resource-identifier-that-exceeds-the-soft-cap"
 	tests := []struct {
-		name    string
-		width   int
-		cols    []string
-		want    []int // expected widths, Identifier first
-		wantTtl []string
+		name  string
+		width int
+		props int
+		ids   []string
+		want  int
 	}{
-		{"no cols takes full width", 100, nil, []int{100}, []string{"Identifier"}},
-		{"no cols, non-positive width defaults to 80", 0, nil, []int{80}, []string{"Identifier"}},
-		{"no cols, negative width defaults to 80", -5, nil, []int{80}, []string{"Identifier"}},
-		{"one col, identifier fits header", 100, []string{"Arn"}, []int{12, 88}, []string{"Identifier", "Arn"}},
-		{"two cols, identifier fits header", 100, []string{"Arn", "State"}, []int{12, 44, 44}, []string{"Identifier", "Arn", "State"}},
-		{"identifier fits header at narrow width", 40, []string{"Arn"}, []int{12, 28}, []string{"Identifier", "Arn"}},
-		{"per-col floor of 8 binds with many cols", 50, []string{"a", "b", "c", "d", "e"}, []int{10, 8, 8, 8, 8, 8}, []string{"Identifier", "a", "b", "c", "d", "e"}},
+		{"no ids takes header width plus padding", 100, 1, nil, 12},
+		{"short ids keep header floor", 100, 2, []string{"id-1", "id-2"}, 12},
+		{"content-aware width tracks longest id", 100, 1, []string{"short", "a-longer-identifier"}, 21},
+		{"long ids cap at 40 percent", 100, 1, []string{longID}, 40},
+		{"soft cap floors at 20 on narrow tables", 40, 1, []string{longID}, 20},
+		{"starvation guard yields to property floors", 50, 5, []string{longID}, 50 - 5*8},
+		{"starved tables fall back to header width", 20, 2, []string{longID}, len("Identifier")},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := buildResourceColumns(tc.width, tc.cols)
-			if len(got) != len(tc.want) {
-				t.Fatalf("got %d columns, want %d", len(got), len(tc.want))
-			}
-			for i := range got {
-				if got[i].Width != tc.want[i] {
-					t.Errorf("col %d width = %d, want %d", i, got[i].Width, tc.want[i])
-				}
-				if got[i].Title != tc.wantTtl[i] {
-					t.Errorf("col %d title = %q, want %q", i, got[i].Title, tc.wantTtl[i])
-				}
+			if got := identifierColumnWidth(tc.width, tc.props, tc.ids); got != tc.want {
+				t.Fatalf("identifierColumnWidth(%d, %d, %v) = %d, want %d", tc.width, tc.props, tc.ids, got, tc.want)
 			}
 		})
 	}
@@ -170,50 +164,33 @@ func columnTitles(cols []table.Column) []string {
 	return out
 }
 
-func TestBuildResourceTable_RowsFromListProperties(t *testing.T) {
-	cols, rows := buildResourceTable(100,
-		[]string{"bucket-a", "bucket-b"},
-		[]string{`{"Arn":"arn:a","State":"ready"}`, `{"Arn":"arn:b"}`},
-		[]string{"Arn", "State"},
-		nil,
-	)
+// TestBuildResourceRowWithOriginDetailOverridesListProperties pins the
+// detail-wins-over-list-properties rule on the live row builder.
+func TestBuildResourceRowWithOriginDetailOverridesListProperties(t *testing.T) {
+	lookup := func(id string) (string, bool) {
+		if id == "bucket-a" {
+			return `{"Arn":"detail-a","State":"fresh"}`, true
+		}
+		return "", false
+	}
 
-	wantCols := []table.Column{
-		{Title: "Identifier", Width: 12},
-		{Title: "Arn", Width: 44},
-		{Title: "State", Width: 44},
+	hit := buildResourceRowWithOrigin("bucket-a", `{"Arn":"list-a","State":"old"}`, []string{"Arn", "State"}, lookup, groupOrigin{})
+	if want := (table.Row{"bucket-a", "detail-a", "fresh"}); !reflect.DeepEqual(hit, want) {
+		t.Fatalf("detail-hit row = %#v, want %#v", hit, want)
 	}
-	wantRows := []table.Row{
-		{"bucket-a", "arn:a", "ready"},
-		{"bucket-b", "arn:b", ""},
-	}
-	if !reflect.DeepEqual(cols, wantCols) {
-		t.Fatalf("columns = %#v, want %#v", cols, wantCols)
-	}
-	if !reflect.DeepEqual(rows, wantRows) {
-		t.Fatalf("rows = %#v, want %#v", rows, wantRows)
+
+	miss := buildResourceRowWithOrigin("bucket-b", `{"Arn":"list-b","State":"list-only"}`, []string{"Arn", "State"}, lookup, groupOrigin{})
+	if want := (table.Row{"bucket-b", "list-b", "list-only"}); !reflect.DeepEqual(miss, want) {
+		t.Fatalf("detail-miss row = %#v, want %#v", miss, want)
 	}
 }
 
-func TestBuildResourceTable_CachedDetailOverridesListProperties(t *testing.T) {
-	_, rows := buildResourceTable(100,
-		[]string{"bucket-a", "bucket-b"},
-		[]string{`{"Arn":"list-a","State":"old"}`, `{"Arn":"list-b","State":"list-only"}`},
-		[]string{"Arn", "State"},
-		func(id string) (string, bool) {
-			if id == "bucket-a" {
-				return `{"Arn":"detail-a","State":"fresh"}`, true
-			}
-			return "", false
-		},
-	)
-
-	want := []table.Row{
-		{"bucket-a", "detail-a", "fresh"},
-		{"bucket-b", "list-b", "list-only"},
-	}
-	if !reflect.DeepEqual(rows, want) {
-		t.Fatalf("rows = %#v, want %#v", rows, want)
+// TestBuildResourceRowWithOriginMissingPropertiesKeepRowShape pins that absent
+// list properties still yield one cell per selected column.
+func TestBuildResourceRowWithOriginMissingPropertiesKeepRowShape(t *testing.T) {
+	row := buildResourceRowWithOrigin("bucket-a", "", []string{"Arn", "State"}, nil, groupOrigin{})
+	if want := (table.Row{"bucket-a", "", ""}); !reflect.DeepEqual(row, want) {
+		t.Fatalf("row = %#v, want %#v", row, want)
 	}
 }
 
@@ -249,79 +226,20 @@ func TestBuildResourceRowWithOriginMetadataColumns(t *testing.T) {
 	}
 }
 
-func TestBuildResourceTable_EmptyRowsStillBuildsColumns(t *testing.T) {
-	cols, rows := buildResourceTable(40, nil, nil, []string{"Arn"}, nil)
-
-	wantCols := []table.Column{
-		{Title: "Identifier", Width: 12},
-		{Title: "Arn", Width: 28},
-	}
-	if !reflect.DeepEqual(cols, wantCols) {
-		t.Fatalf("columns = %#v, want %#v", cols, wantCols)
-	}
-	if len(rows) != 0 {
-		t.Fatalf("rows = %#v, want empty", rows)
-	}
-}
-
-func TestBuildResourceTable_MissingListPropertyKeepsRowShape(t *testing.T) {
-	_, rows := buildResourceTable(100,
-		[]string{"bucket-a"},
-		nil,
-		[]string{"Arn", "State"},
-		nil,
-	)
-
-	want := []table.Row{{"bucket-a", "", ""}}
-	if !reflect.DeepEqual(rows, want) {
-		t.Fatalf("rows = %#v, want %#v", rows, want)
-	}
-}
-
-func TestBuildResourceColumns_ContentAwareIdentifierWidth(t *testing.T) {
-	cols := buildResourceColumns(100, []string{"Arn"}, "short", "a-very-long-resource-identifier-that-exceeds-the-soft-cap")
-	want := []table.Column{
-		{Title: "Identifier", Width: 40},
-		{Title: "Arn", Width: 60},
-	}
-	if !reflect.DeepEqual(cols, want) {
-		t.Fatalf("columns = %#v, want %#v", cols, want)
-	}
-}
-
-// TestBuildResourceColumns_Invariants sweeps a grid of widths/column counts and
-// asserts the header and property-column floors hold. When the available width
-// can satisfy both floors, the arithmetic must not overshoot.
-func TestBuildResourceColumns_Invariants(t *testing.T) {
+// TestIdentifierColumnWidthInvariants sweeps a grid of widths/column counts and
+// asserts the live identifier-width floors hold: never below the Identifier
+// header, and never starving property columns of their 8-cell floor when the
+// table can satisfy both.
+func TestIdentifierColumnWidthInvariants(t *testing.T) {
+	longID := strings.Repeat("x", 64)
 	for _, w := range []int{1, 8, 20, 40, 80, 100, 200, 500} {
-		for n := 0; n <= 6; n++ {
-			cols := make([]string, n)
-			for i := range cols {
-				cols[i] = "c"
-			}
-			got := buildResourceColumns(w, cols)
-			if len(got) != n+1 {
-				t.Fatalf("w=%d n=%d: got %d columns, want %d", w, n, len(got), n+1)
-			}
-			if got[0].Title != "Identifier" {
-				t.Errorf("w=%d n=%d: first column is %q, want Identifier", w, n, got[0].Title)
-			}
-			if n == 0 {
-				continue
-			}
-			idW := got[0].Width
+		for n := 1; n <= 6; n++ {
+			idW := identifierColumnWidth(w, n, []string{longID})
 			if idW < len("Identifier") {
 				t.Errorf("w=%d n=%d: idW=%d violates the Identifier header floor", w, n, idW)
 			}
-			total := idW
-			for _, c := range got[1:] {
-				if c.Width < 8 {
-					t.Errorf("w=%d n=%d: per-col width %d violates the 8 floor", w, n, c.Width)
-				}
-				total += c.Width
-			}
-			if w >= idW+n*8 && total > w {
-				t.Errorf("w=%d n=%d: total width %d exceeds %d even though floors fit", w, n, total, w)
+			if w-n*8 >= len("Identifier") && idW > w-n*8 {
+				t.Errorf("w=%d n=%d: idW=%d starves property columns of their 8-cell floor", w, n, idW)
 			}
 		}
 	}

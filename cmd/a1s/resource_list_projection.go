@@ -6,33 +6,6 @@ import (
 	"charm.land/bubbles/v2/table"
 )
 
-// buildResourceColumns computes the resource-list table columns: "Identifier"
-// leads, the selected property columns split the remainder. With no selected
-// columns Identifier takes the full width; a non-positive width defaults to 80.
-// Identifier is content-aware when row IDs are available so short IDs do not
-// reserve a large empty strip. Long IDs still cap near the historical 40%
-// allocation so property columns keep usable width.
-func buildResourceColumns(width int, cols []string, ids ...string) []table.Column {
-	w := width
-	if w <= 0 {
-		w = 80
-	}
-	if len(cols) == 0 {
-		return []table.Column{{Title: "Identifier", Width: w}}
-	}
-	idW := identifierColumnWidth(w, len(cols), ids)
-	rest := w - idW
-	per := rest / len(cols)
-	if per < 8 {
-		per = 8
-	}
-	out := []table.Column{{Title: "Identifier", Width: idW}}
-	for _, k := range cols {
-		out = append(out, table.Column{Title: k, Width: per})
-	}
-	return out
-}
-
 type resourceColumnWindow struct {
 	columns []table.Column
 	indexes []int

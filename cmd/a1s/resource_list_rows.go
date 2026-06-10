@@ -101,6 +101,10 @@ func (s *resourceListScreen) buildDataRow(m *model, idx int, id, raw string) tab
 	return buildResourceRowWithOrigin(id, raw, s.cols, s.detailLookupForScope(m, scope), origin)
 }
 
+// resourceDetailLookup resolves a row's cached detail JSON; detail values win
+// over ListResources properties when present.
+type resourceDetailLookup func(identifier string) (raw string, ok bool)
+
 func buildResourceRowWithOrigin(id, listRaw string, cols []string, lookup resourceDetailLookup, origin groupOrigin) table.Row {
 	raw := listRaw
 	if lookup != nil {
@@ -157,26 +161,6 @@ func (s *resourceListScreen) markRangeToCursor(m *model) {
 	if s.tbl.MarkRange(selectableResourceRef) {
 		s.rebuildAllRows(m)
 	}
-}
-
-func (s *resourceListScreen) nearestMarkedRow(m *model, cursor int) int {
-	keys := s.rowKeys(m)
-	best := -1
-	bestDist := len(keys) + 1
-	for i, key := range keys {
-		if !s.tbl.Marked(key) {
-			continue
-		}
-		dist := i - cursor
-		if dist < 0 {
-			dist = -dist
-		}
-		if dist < bestDist || (dist == bestDist && (best < 0 || i < best)) {
-			best = i
-			bestDist = dist
-		}
-	}
-	return best
 }
 
 func (s *resourceListScreen) clearMarks(m *model) {
@@ -243,14 +227,6 @@ func (s *resourceListScreen) rowKeyAt(m *model, idx int) resourceRef {
 		return resourceRef{}
 	}
 	return resourceRef{scope: s.scopeAt(m, idx), identifier: s.ids[idx]}
-}
-
-func (s *resourceListScreen) rowKeys(m *model) []resourceRef {
-	keys := make([]resourceRef, 0, len(s.ids))
-	for i := range s.ids {
-		keys = append(keys, s.rowKeyAt(m, i))
-	}
-	return keys
 }
 
 func (s *resourceListScreen) rowKeysForIndexes(m *model, indexes []int) []resourceRef {
