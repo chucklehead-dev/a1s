@@ -50,9 +50,9 @@ returned keys, persistence, AWS calls, status messages, and screen transitions.
   merges and resorting preserve marks on the intended role.
 - `cmd/a1s/context_resource_workflow.go` uses
   `tableview.Model[config.CredentialID]` for the resource credential selector
-  and `tableview.Model[string]` for the enabled-region picker. The screen still
-  owns row construction, region discovery, credential/region pairing, config
-  mutation, and status messages.
+  and `tableview.Model[string]` for the enabled-region picker. The
+  app-specific `contextRegionScopeFlow` owns row construction, region discovery,
+  credential/region pairing, config mutation, and status messages.
 - `cmd/a1s/screen_columns.go` uses `ReplaceData` while it keeps ordering,
   required-row, and implicit-column semantics local to the column picker.
 

@@ -113,8 +113,9 @@ surface after the initial component extraction.
 - `context_sso_roles.go`: SSO registration selection, account/role discovery,
   cached/fresh row merging, pending alias rename, marking, and SSO role
   credential creation.
-- `context_resource_workflow.go`: credential selection, enabled-region loading,
-  region marking, and region/group scope creation after region selection.
+- `context_resource_workflow.go`: `contextRegionScopeFlow`, which owns
+  credential selection, enabled-region loading, region marking, and region/group
+  scope creation after region selection.
 - `context_delete_workflow.go`: delete preview, confirmation, submission side
   effects, cache invalidation, and active-target cleanup.
 - `context_delete_plan.go`: delete cascade planning, dependent config/creds
@@ -128,13 +129,14 @@ surface after the initial component extraction.
   helper shared by table workflows.
 
 The SSO account/role picker uses `internal/tui/tableview.Model` keyed by
-registration/account/role identity. Region-scope creation uses keyed
-`tableview.Model` instances for both stages: credential rows are keyed by
-credential ID and enabled-region rows are keyed by region name. These table
-models own cursor, viewport, and mark state. The context-table screen still owns
-row construction, loader progress, AWS discovery commands, status text, config
-mutation, and the convention that marked rows define action scope when present,
-otherwise the cursor row is used.
+registration/account/role identity. Region-scope creation is grouped under
+`contextRegionScopeFlow`, which uses keyed `tableview.Model` instances for both
+stages: credential rows are keyed by credential ID and enabled-region rows are
+keyed by region name. These table models own cursor, viewport, and mark state.
+The flow owns row construction, loader progress, AWS discovery commands, status
+text, config mutation, and the convention that marked rows define action scope
+when present, otherwise the cursor row is used. `contextTableScreen` keeps the
+workflow mode, sizing, and top-level table ownership.
 
 ## Boundaries
 
