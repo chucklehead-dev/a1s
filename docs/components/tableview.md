@@ -12,6 +12,8 @@ consistent across screens.
 - Store row keys parallel to rendered rows.
 - Expose the selected key at the current cursor.
 - Provide current-row toggle, range mark, clear, count, and ordered-mark helpers.
+- Return marked keys in row order, or the selected key when no current row is
+  marked, for workflows where marks define action scope.
 - Replace columns, rows, and keys safely with `SetData`.
 - Replace columns and rows safely on raw `bubbles/table` instances with
   `ReplaceData`.
@@ -35,8 +37,9 @@ but still need the safe replacement ordering.
 
 ## Caller Responsibilities
 
-Callers build columns, rows, and keys. They also own semantic actions against
-marked rows, persistence, AWS calls, status messages, and screen transitions.
+Callers build columns, rows, and keys. They supply selectable predicates for
+rows that can become action targets, and they own semantic actions against the
+returned keys, persistence, AWS calls, status messages, and screen transitions.
 
 ## Current Consumers
 
