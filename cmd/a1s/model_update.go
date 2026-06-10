@@ -196,26 +196,26 @@ func (m *model) handleResourceDetailReady(msg browse.DetailReadyMsg) tea.Cmd {
 func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
 	// The type description is a pure function of (scope, type); guard on both
 	// (no gen). Cache it, then launch create if this load was awaited by create.
-	if m.aws == nil || msg.typeName != m.aws.typeName {
+	if m.aws == nil || msg.TypeName != m.aws.typeName {
 		return nil
 	}
 	if m.createSess.active {
-		if msg.scopeKey != m.createSess.scopeKey {
+		if msg.ScopeKey != m.createSess.scopeKey {
 			return nil
 		}
-	} else if msg.scopeKey != m.browseScopeKey() {
+	} else if msg.ScopeKey != m.browseScopeKey() {
 		return nil
 	}
-	parsed, _ := props.ParseSchemaForCreate(msg.schema)
-	if msg.schema != "" || msg.provisioning != "" {
-		scope := browseScopeFromCacheKey(msg.scopeKey).WithFallback(m.browseScope())
-		m.createSchemaCache[schemaKeyForScope(scope, msg.typeName)] = createSchemaEntry{raw: msg.schema, parsed: parsed, provisioning: msg.provisioning}
+	parsed, _ := props.ParseSchemaForCreate(msg.Schema)
+	if msg.Schema != "" || msg.Provisioning != "" {
+		scope := browseScopeFromCacheKey(msg.ScopeKey).WithFallback(m.browseScope())
+		m.createSchemaCache[schemaKeyForScope(scope, msg.TypeName)] = createSchemaEntry{raw: msg.Schema, parsed: parsed, provisioning: msg.Provisioning}
 	}
-	if m.createSess.active && m.createSess.pending && m.createSess.typeName == msg.typeName {
-		if m.blockNonProvisionable(msg.provisioning, msg.typeName) {
+	if m.createSess.active && m.createSess.pending && m.createSess.typeName == msg.TypeName {
+		if m.blockNonProvisionable(msg.Provisioning, msg.TypeName) {
 			return nil
 		}
-		m.createSess.schema = msg.schema
+		m.createSess.schema = msg.Schema
 		m.createSess.parsed = parsed
 		return m.startCreateEditor()
 	}
@@ -225,7 +225,7 @@ func (m *model) handleCreateSchemaLoaded(msg createSchemaLoadedMsg) tea.Cmd {
 func (m *model) handleEditorClosedMsg(msg editorClosedMsg) tea.Cmd {
 	// Route the close to the flow that owns the temp path; unmatched paths are
 	// stale and ignored by the create handler.
-	if m.editSess.active && msg.path == m.editSess.path {
+	if m.editSess.active && msg.Path == m.editSess.path {
 		return m.handleEditEditorClosed(msg)
 	}
 	return m.handleEditorClosed(msg)

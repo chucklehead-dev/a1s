@@ -1,13 +1,15 @@
-package main
+package mutate
 
 import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 )
 
 func TestWriteCreateTempFile(t *testing.T) {
-	path, err := writeCreateTempFile("hello: world\n")
+	path, err := editbuf.WriteTempFile("create", "hello: world\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +27,7 @@ func TestWriteCreateTempFile(t *testing.T) {
 }
 
 func TestWriteEditTempFile(t *testing.T) {
-	path, err := writeEditTempFile("a: 1\n")
+	path, err := editbuf.WriteTempFile("edit", "a: 1\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,17 +37,17 @@ func TestWriteEditTempFile(t *testing.T) {
 	}
 }
 
-// removeIfTemp must clean up BOTH flows' temp files but refuse to delete anything
-// that isn't one of ours (a stale/foreign path).
+// RemoveIfTemp must clean up BOTH flows' temp files but refuse to delete
+// anything that isn't one of ours (a stale/foreign path).
 func TestRemoveIfTempRecognisesBothFlows(t *testing.T) {
-	for _, write := range []func(string) (string, error){writeCreateTempFile, writeEditTempFile} {
-		path, err := write("x: 1\n")
+	for _, kind := range []string{"create", "edit"} {
+		path, err := editbuf.WriteTempFile(kind, "x: 1\n")
 		if err != nil {
 			t.Fatal(err)
 		}
-		removeIfTemp(path)
+		RemoveIfTemp(path)
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Errorf("removeIfTemp did not delete %q", path)
+			t.Errorf("RemoveIfTemp did not delete %q", path)
 		}
 	}
 	// A foreign path is never touched.
@@ -54,8 +56,8 @@ func TestRemoveIfTempRecognisesBothFlows(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign.Close()
-	removeIfTemp(foreign.Name())
+	RemoveIfTemp(foreign.Name())
 	if _, err := os.Stat(foreign.Name()); err != nil {
-		t.Errorf("removeIfTemp deleted a foreign file %q", foreign.Name())
+		t.Errorf("RemoveIfTemp deleted a foreign file %q", foreign.Name())
 	}
 }

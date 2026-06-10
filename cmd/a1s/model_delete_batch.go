@@ -1,9 +1,9 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -21,13 +21,8 @@ const (
 	deleteBatchAborted
 )
 
-type deleteTarget struct {
-	Ref          resourceRef
-	TypeName     string
-	ContextAlias string
-	Identity     string
-	Region       string
-}
+// deleteTarget aliases the mutate cluster's batch-target type.
+type deleteTarget = mutate.DeleteTarget
 
 type deleteFailure struct {
 	Target deleteTarget
@@ -50,22 +45,9 @@ type deleteBatchState struct {
 	AbortedWithInflightDeletes bool
 }
 
-type deleteBatchStartedMsg struct {
-	batchID int
-	gen     int
-	index   int
-	target  deleteTarget
-	token   string
-	err     error
-}
+type deleteBatchStartedMsg = mutate.DeleteBatchStartedMsg
 
-type deleteBatchDoneMsg struct {
-	batchID int
-	gen     int
-	index   int
-	target  deleteTarget
-	err     error
-}
+type deleteBatchDoneMsg = mutate.DeleteBatchDoneMsg
 
 func (m *model) markedDeleteTargets() []deleteTarget {
 	refs := m.browse.List.MarkedRefs(m)
@@ -191,7 +173,7 @@ func (m *model) launchDeleteTarget(index int) tea.Cmd {
 	mut, err := m.deleteTargetMutator(target)
 	if err != nil {
 		return func() tea.Msg {
-			return deleteBatchStartedMsg{batchID: m.deleteBatch.ID, gen: m.gen, index: index, target: target, err: err}
+			return deleteBatchStartedMsg{BatchID: m.deleteBatch.ID, Gen: m.gen, Index: index, Target: target, Err: err}
 		}
 	}
 	return deleteBatchStartCmd(mut, m.deleteBatch.ID, m.gen, index, target)
@@ -205,50 +187,32 @@ func (m *model) deleteTargetWaiter(target deleteTarget) (mutationWaiter, error) 
 	return m.mutationWaiterForScope(target.Ref.Scope)
 }
 
-func deleteBatchStartCmd(mut resourceMutator, batchID, gen, index int, target deleteTarget) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
-		defer cancel()
-		token, err := mut.DeleteResource(ctx, target.TypeName, target.Ref.Identifier)
-		return deleteBatchStartedMsg{batchID: batchID, gen: gen, index: index, target: target, token: token, err: err}
-	}
-}
-
-func awaitDeleteBatchMutationCmd(w mutationWaiter, batchID, gen, index int, target deleteTarget, token string) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), mutationWaitTimeout)
-		defer cancel()
-		err := w.Wait(ctx, token, mutationWaitTimeout)
-		return deleteBatchDoneMsg{batchID: batchID, gen: gen, index: index, target: target, err: err}
-	}
-}
-
 func (m *model) handleDeleteBatchStarted(msg deleteBatchStartedMsg) tea.Cmd {
-	if !m.deleteBatchAccepts(msg.batchID, msg.gen, msg.index) {
+	if !m.deleteBatchAccepts(msg.BatchID, msg.Gen, msg.Index) {
 		return nil
 	}
-	if msg.err != nil {
-		return m.deleteBatchTargetFailed(msg.index, msg.target, msg.err)
+	if msg.Err != nil {
+		return m.deleteBatchTargetFailed(msg.Index, msg.Target, msg.Err)
 	}
-	if msg.token == "" {
-		m.deleteBatchTargetSucceeded(msg.index)
+	if msg.Token == "" {
+		m.deleteBatchTargetSucceeded(msg.Index)
 		return m.launchNextDeleteChunk()
 	}
-	waiter, err := m.deleteTargetWaiter(msg.target)
+	waiter, err := m.deleteTargetWaiter(msg.Target)
 	if err != nil {
-		return m.deleteBatchTargetFailed(msg.index, msg.target, err)
+		return m.deleteBatchTargetFailed(msg.Index, msg.Target, err)
 	}
-	return awaitDeleteBatchMutationCmd(waiter, msg.batchID, msg.gen, msg.index, msg.target, msg.token)
+	return awaitDeleteBatchMutationCmd(waiter, msg.BatchID, msg.Gen, msg.Index, msg.Target, msg.Token)
 }
 
 func (m *model) handleDeleteBatchDone(msg deleteBatchDoneMsg) tea.Cmd {
-	if !m.deleteBatchAccepts(msg.batchID, msg.gen, msg.index) {
+	if !m.deleteBatchAccepts(msg.BatchID, msg.Gen, msg.Index) {
 		return nil
 	}
-	if msg.err != nil {
-		return m.deleteBatchTargetFailed(msg.index, msg.target, msg.err)
+	if msg.Err != nil {
+		return m.deleteBatchTargetFailed(msg.Index, msg.Target, msg.Err)
 	}
-	m.deleteBatchTargetSucceeded(msg.index)
+	m.deleteBatchTargetSucceeded(msg.Index)
 	return m.launchNextDeleteChunk()
 }
 

@@ -4,28 +4,28 @@ import tea "charm.land/bubbletea/v2"
 import "github.com/chucklehead-dev/a1s/internal/app/awserror"
 
 func (m *model) handleMutationStarted(msg mutationStartedMsg) tea.Cmd {
-	if !m.acceptMutationResult(msg.op, msg.gen, msg.scopeKey, msg.typeName, msg.sourcePath) {
+	if !m.acceptMutationResult(msg.Op, msg.Gen, msg.ScopeKey, msg.TypeName, msg.SourcePath) {
 		// Navigated away before the call returned: the create/edit temp file (if
 		// any) is orphaned, so remove it.
-		removeIfTemp(msg.sourcePath)
+		removeIfTemp(msg.SourcePath)
 		return nil
 	}
-	if msg.token == "" {
+	if msg.Token == "" {
 		// No request token to monitor: report submitted and refresh. For an update,
 		// route through afterUpdate so detail refresh semantics match the monitored
 		// success path.
-		id := msg.identifier
+		id := msg.Identifier
 		if id == "" {
-			id = msg.typeName
+			id = msg.TypeName
 		}
-		m.status = msg.op.verb() + " submitted: " + id
+		m.status = msg.Op.Verb() + " submitted: " + id
 		m.spinnerActive = false
-		if msg.op == mutationUpdate {
-			ref := resourceRef{Scope: browseScopeFromCacheKey(msg.scopeKey), Identifier: msg.identifier}
-			if m.editSess.path == msg.sourcePath {
+		if msg.Op == mutationUpdate {
+			ref := resourceRef{Scope: browseScopeFromCacheKey(msg.ScopeKey), Identifier: msg.Identifier}
+			if m.editSess.path == msg.SourcePath {
 				m.clearEditSession()
 			} else {
-				removeIfTemp(msg.sourcePath)
+				removeIfTemp(msg.SourcePath)
 			}
 			return m.afterUpdate(ref)
 		}
@@ -34,88 +34,88 @@ func (m *model) handleMutationStarted(msg mutationStartedMsg) tea.Cmd {
 	// Keep the create/edit session alive through the waiter so an async failure
 	// can reopen the same document.
 	waiter := m.mutationWaiter()
-	if msg.op == mutationCreate || msg.op == mutationUpdate {
+	if msg.Op == mutationCreate || msg.Op == mutationUpdate {
 		var err error
-		waiter, err = m.mutationWaiterForScope(browseScopeFromCacheKey(msg.scopeKey))
+		waiter, err = m.mutationWaiterForScope(browseScopeFromCacheKey(msg.ScopeKey))
 		if err != nil {
 			return func() tea.Msg {
 				return mutationDoneMsg{
-					op:         msg.op,
-					gen:        msg.gen,
-					scopeKey:   msg.scopeKey,
-					typeName:   msg.typeName,
-					identifier: msg.identifier,
-					err:        err,
-					sourcePath: msg.sourcePath,
+					Op:         msg.Op,
+					Gen:        msg.Gen,
+					ScopeKey:   msg.ScopeKey,
+					TypeName:   msg.TypeName,
+					Identifier: msg.Identifier,
+					Err:        err,
+					SourcePath: msg.SourcePath,
 				}
 			}
 		}
 	}
 	m.spinnerActive = true
 	return tea.Batch(m.spinner.Tick,
-		awaitMutationCmd(waiter, msg.op, msg.gen, msg.typeName, msg.scopeKey, msg.identifier, msg.token, msg.sourcePath))
+		awaitMutationCmd(waiter, msg.Op, msg.Gen, msg.TypeName, msg.ScopeKey, msg.Identifier, msg.Token, msg.SourcePath))
 }
 
 func (m *model) handleMutationStartErr(msg mutationStartErrMsg) tea.Cmd {
-	if !m.acceptMutationResult(msg.op, msg.gen, msg.scopeKey, msg.typeName, msg.sourcePath) {
-		removeIfTemp(msg.sourcePath)
+	if !m.acceptMutationResult(msg.Op, msg.Gen, msg.ScopeKey, msg.TypeName, msg.SourcePath) {
+		removeIfTemp(msg.SourcePath)
 		return nil
 	}
 	// A synchronous create/update rejection can be fixed by reopening the
 	// document. (Deletes never reach here: they run through the delete-batch
 	// machinery and fail via deleteBatchDoneMsg.)
-	if msg.op == mutationCreate && m.createSess.active && m.createSess.path == msg.sourcePath && msg.sourcePath != "" {
-		return m.reopenCreateWithError("submit rejected: " + awserror.Format(msg.err))
+	if msg.Op == mutationCreate && m.createSess.active && m.createSess.path == msg.SourcePath && msg.SourcePath != "" {
+		return m.reopenCreateWithError("submit rejected: " + awserror.Format(msg.Err))
 	}
-	if msg.op == mutationUpdate && m.editSess.active && m.editSess.path == msg.sourcePath && msg.sourcePath != "" {
-		return m.reopenEditWithError("submit rejected: " + awserror.Format(msg.err))
+	if msg.Op == mutationUpdate && m.editSess.active && m.editSess.path == msg.SourcePath && msg.SourcePath != "" {
+		return m.reopenEditWithError("submit rejected: " + awserror.Format(msg.Err))
 	}
-	removeIfTemp(msg.sourcePath)
-	m.showErrorModal(mutationErrorTitle(msg.op, ""), msg.err, m.resourceErrorFields(mutationErrorOperation(msg.op), msg.typeName, browseScopeFromCacheKey(msg.scopeKey))...)
+	removeIfTemp(msg.SourcePath)
+	m.showErrorModal(mutationErrorTitle(msg.Op, ""), msg.Err, m.resourceErrorFields(mutationErrorOperation(msg.Op), msg.TypeName, browseScopeFromCacheKey(msg.ScopeKey))...)
 	return nil
 }
 
 func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
-	if !m.acceptMutationResult(msg.op, msg.gen, msg.scopeKey, msg.typeName, msg.sourcePath) {
-		removeIfTemp(msg.sourcePath)
+	if !m.acceptMutationResult(msg.Op, msg.Gen, msg.ScopeKey, msg.TypeName, msg.SourcePath) {
+		removeIfTemp(msg.SourcePath)
 		return nil
 	}
 	m.spinnerActive = false
-	if msg.err != nil {
+	if msg.Err != nil {
 		// Async failure. For a create/update whose session is still current, reopen
 		// the editor with the error annotated so the user can fix and resubmit.
-		if msg.op == mutationCreate && m.createSess.active && m.createSess.path == msg.sourcePath && msg.sourcePath != "" {
-			return m.reopenCreateWithError(awserror.Format(msg.err))
+		if msg.Op == mutationCreate && m.createSess.active && m.createSess.path == msg.SourcePath && msg.SourcePath != "" {
+			return m.reopenCreateWithError(awserror.Format(msg.Err))
 		}
-		if msg.op == mutationUpdate && m.editSess.active && m.editSess.path == msg.sourcePath && msg.sourcePath != "" {
-			return m.reopenEditWithError(awserror.Format(msg.err))
+		if msg.Op == mutationUpdate && m.editSess.active && m.editSess.path == msg.SourcePath && msg.SourcePath != "" {
+			return m.reopenEditWithError(awserror.Format(msg.Err))
 		}
-		removeIfTemp(msg.sourcePath)
-		m.showErrorModal(mutationErrorTitle(msg.op, msg.identifier), msg.err, m.resourceErrorFields(mutationErrorOperation(msg.op), msg.typeName, browseScopeFromCacheKey(msg.scopeKey), errorModalField{Label: "identifier", Value: msg.identifier})...)
+		removeIfTemp(msg.SourcePath)
+		m.showErrorModal(mutationErrorTitle(msg.Op, msg.Identifier), msg.Err, m.resourceErrorFields(mutationErrorOperation(msg.Op), msg.TypeName, browseScopeFromCacheKey(msg.ScopeKey), errorModalField{Label: "identifier", Value: msg.Identifier})...)
 		return nil
 	}
 	// Success: the create/edit temp file + session are done with.
-	switch msg.op {
+	switch msg.Op {
 	case mutationCreate:
-		if m.createSess.path == msg.sourcePath {
+		if m.createSess.path == msg.SourcePath {
 			m.clearCreateSession()
 		} else {
-			removeIfTemp(msg.sourcePath)
+			removeIfTemp(msg.SourcePath)
 		}
 	case mutationUpdate:
-		if m.editSess.path == msg.sourcePath {
+		if m.editSess.path == msg.SourcePath {
 			m.clearEditSession()
 		} else {
-			removeIfTemp(msg.sourcePath)
+			removeIfTemp(msg.SourcePath)
 		}
 	}
-	id := msg.identifier
+	id := msg.Identifier
 	if id == "" {
 		id = "resource"
 	}
-	m.status = msg.op.verb() + "d " + id // create->created, delete->deleted, update->updated
-	if msg.op == mutationUpdate {
-		return m.afterUpdate(resourceRef{Scope: browseScopeFromCacheKey(msg.scopeKey), Identifier: msg.identifier})
+	m.status = msg.Op.Verb() + "d " + id // create->created, delete->deleted, update->updated
+	if msg.Op == mutationUpdate {
+		return m.afterUpdate(resourceRef{Scope: browseScopeFromCacheKey(msg.ScopeKey), Identifier: msg.Identifier})
 	}
 	return m.reloadResourceList()
 }

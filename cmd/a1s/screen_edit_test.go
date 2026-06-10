@@ -38,7 +38,7 @@ func editTestParsed() props.CreateSchema {
 // the edit-test schema + current state) on m, returning the temp path. Mirrors
 // newCreateSess.
 func newEditSess(m *model, body string) string {
-	path, _ := writeEditTempFile(body)
+	path, _ := editbuf.WriteTempFile("edit", body)
 	ref := resourceRef{Scope: m.browseScope(), Identifier: "my-id"}
 	m.editSess = editSession{
 		active:     true,
@@ -171,8 +171,8 @@ func TestEditReadyLaunchesEditor(t *testing.T) {
 	m := browsingWithRows(t)
 	m.editSess = editSession{active: true, pending: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey(), identifier: "my-id"}
 	cmd := m.handleEditReady(editReadyMsg{
-		scopeKey: m.browseScopeKey(), typeName: m.aws.typeName, identifier: "my-id",
-		current: editTestCurrent, schema: editTestSchema, provisioning: "IMMUTABLE",
+		ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Identifier: "my-id",
+		Current: editTestCurrent, Schema: editTestSchema, Provisioning: "IMMUTABLE",
 	})
 	if m.editSess.path == "" {
 		t.Fatal("editor temp file not written after edit-ready")
@@ -202,8 +202,8 @@ func TestEditReadyErrorCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	m.editSess = editSession{active: true, pending: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey(), identifier: "my-id"}
 	cmd := m.handleEditReady(editReadyMsg{
-		scopeKey: m.browseScopeKey(), typeName: m.aws.typeName, identifier: "my-id",
-		err: errors.New("AccessDenied"),
+		ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Identifier: "my-id",
+		Err: errors.New("AccessDenied"),
 	})
 	if m.editSess.active {
 		t.Error("a load error should cancel the edit session")
@@ -225,8 +225,8 @@ func TestEditReadyStaleDropped(t *testing.T) {
 	m.editSess = editSession{active: true, pending: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey(), identifier: "my-id"}
 	// A result for a different identifier than the live session is dropped.
 	cmd := m.handleEditReady(editReadyMsg{
-		scopeKey: m.browseScopeKey(), typeName: m.aws.typeName, identifier: "other-id",
-		current: editTestCurrent, schema: editTestSchema,
+		ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Identifier: "other-id",
+		Current: editTestCurrent, Schema: editTestSchema,
 	})
 	if cmd != nil || m.editSess.path != "" || m.editSess.identifier != "my-id" {
 		t.Error("a stale edit-ready (wrong identifier) should be dropped")
@@ -240,7 +240,7 @@ func TestEditEditorClosedValidOpensConfirm(t *testing.T) {
 	path := newEditSess(&m, "BucketName: b\nVersioningStatus: Enabled\nArn: arn:x\n")
 	defer os.Remove(path)
 	m.editSess.lastHash = "baseline-differs" // simulate an edit was made
-	cmd := m.handleEditEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
 	if m.overlay != overlayConfirm || m.confirm.kind != confirmUpdate {
 		t.Fatalf("overlay = %v kind = %v, want confirm/update", m.overlay, m.confirm.kind)
 	}
@@ -257,7 +257,7 @@ func TestEditEditorClosedReadOnlyChangeReopens(t *testing.T) {
 	path := newEditSess(&m, "BucketName: b\nVersioningStatus: Suspended\nArn: arn:TAMPERED\n")
 	defer os.Remove(path)
 	m.editSess.lastHash = "baseline-differs"
-	cmd := m.handleEditEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
 	if cmd == nil {
 		t.Error("changing a read-only property should reopen the editor")
 	}
@@ -275,7 +275,7 @@ func TestEditEditorClosedNoChangeCancels(t *testing.T) {
 	body := "BucketName: b\nVersioningStatus: Suspended\nArn: arn:x\n"
 	path := newEditSess(&m, body)
 	m.editSess.lastHash = editbuf.BodyHash(body) // closed unchanged since presented
-	cmd := m.handleEditEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("an unchanged edit should cancel, not reopen")
 	}
@@ -296,7 +296,7 @@ func TestEditEditorClosedNoOpEditCancels(t *testing.T) {
 	// but semantically identical to current → ValidateUpdate returns ErrNoChanges.
 	path := newEditSess(&m, "VersioningStatus: Suspended\nBucketName: b\nArn: arn:x\n")
 	m.editSess.lastHash = "different-bytes"
-	cmd := m.handleEditEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("a semantically no-op edit should cancel, not submit")
 	}
@@ -312,7 +312,7 @@ func TestEditEditorClosedStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newEditSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
-	cmd := m.handleEditEditorClosed(editorClosedMsg{path: "/some/other/path"})
+	cmd := m.handleEditEditorClosed(editorClosedMsg{Path: "/some/other/path"})
 	if cmd != nil {
 		t.Error("a stale editor close (wrong path) should be a no-op")
 	}
@@ -374,7 +374,7 @@ func TestSubmitUpdateAttributesMutationToEditOrigin(t *testing.T) {
 	if !ok {
 		t.Fatalf("update command returned %T, want mutationStartedMsg", updateMsg)
 	}
-	if got := started.scopeKey; got != west.CacheKey() {
+	if got := started.ScopeKey; got != west.CacheKey() {
 		t.Fatalf("mutation scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if mut.gotID != "shared-id" || mut.gotPatch != m.editSess.patch {
@@ -476,8 +476,8 @@ func TestUpdateMutationDoneSuccessRefreshesList(t *testing.T) {
 	gen := m.gen
 	path := newEditSess(&m, "BucketName: b\n")
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationUpdate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "my-id", sourcePath: path,
+		Op: mutationUpdate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "my-id", SourcePath: path,
 	})
 	m = next.(model)
 	if m.editSess.active {
@@ -503,8 +503,8 @@ func TestUpdateMutationDoneSuccessRefreshesDetailInPlace(t *testing.T) {
 	m.editSess.identifier = "i-0abc123"
 	m.editSess.ref = resourceRef{Scope: m.browseScope(), Identifier: "i-0abc123"}
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationUpdate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "i-0abc123", sourcePath: path,
+		Op: mutationUpdate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "i-0abc123", SourcePath: path,
 	})
 	m = next.(model)
 	if m.state != screenResourceDetail {
@@ -528,8 +528,8 @@ func TestUpdateMutationDoneInvalidatesEditedOriginOnly(t *testing.T) {
 	m.fetch.Store(west.CacheKey(), m.aws.typeName, "shared-id", `{"Arn":"arn:west"}`)
 
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationUpdate, gen: m.gen, scopeKey: west.CacheKey(), typeName: m.aws.typeName,
-		identifier: "shared-id", sourcePath: path,
+		Op: mutationUpdate, Gen: m.gen, ScopeKey: west.CacheKey(), TypeName: m.aws.typeName,
+		Identifier: "shared-id", SourcePath: path,
 	})
 	m = next.(model)
 	if cmd == nil {
@@ -548,8 +548,8 @@ func TestUpdateMutationDoneAsyncFailureReopens(t *testing.T) {
 	path := newEditSess(&m, "VersioningStatus: Enabled\nBucketName: b\nArn: arn:x\n")
 	defer os.Remove(path)
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationUpdate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "my-id", err: errors.New("update transitioned to Failure"), sourcePath: path,
+		Op: mutationUpdate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "my-id", Err: errors.New("update transitioned to Failure"), SourcePath: path,
 	})
 	m = next.(model)
 	if cmd == nil {
@@ -569,8 +569,8 @@ func TestUpdateMutationStartErrReopens(t *testing.T) {
 	path := newEditSess(&m, "VersioningStatus: Enabled\nBucketName: b\nArn: arn:x\n")
 	defer os.Remove(path)
 	next, cmd := m.Update(mutationStartErrMsg{
-		op: mutationUpdate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		err: errors.New("ValidationException"), sourcePath: path,
+		Op: mutationUpdate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Err: errors.New("ValidationException"), SourcePath: path,
 	})
 	m = next.(model)
 	if cmd == nil {
@@ -592,8 +592,8 @@ func TestCreateCompletionPreservesActiveEdit(t *testing.T) {
 	m.editSess.desired = `{"X":"y"}`
 	m.editSess.patch = `[{"op":"replace","path":"/X","value":"y"}]`
 	next, _ := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "new-res",
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "new-res",
 	})
 	m = next.(model)
 	if !m.editSess.active || m.editSess.patch == "" {
@@ -614,8 +614,8 @@ func TestUpdateMutationStartedNoTokenFromDetailRefreshesInPlace(t *testing.T) {
 	path := newEditSess(&m, "x: 1\n")
 	m.editSess.identifier = "i-0abc123"
 	next, cmd := m.Update(mutationStartedMsg{
-		op: mutationUpdate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "i-0abc123", token: "", sourcePath: path,
+		Op: mutationUpdate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "i-0abc123", Token: "", SourcePath: path,
 	})
 	m = next.(model)
 	if m.state != screenResourceDetail || m.gen != gen {
@@ -673,7 +673,7 @@ func TestCreateBlockedNonProvisionableOnSchemaLoad(t *testing.T) {
 	m := browsingWithRows(t)
 	m.createSess = createSession{active: true, pending: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey()}
 	next, cmd := m.Update(createSchemaLoadedMsg{
-		scopeKey: m.browseScopeKey(), typeName: m.aws.typeName, schema: editTestSchema, provisioning: "NON_PROVISIONABLE",
+		ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Schema: editTestSchema, Provisioning: "NON_PROVISIONABLE",
 	})
 	m = next.(model)
 	if cmd != nil {

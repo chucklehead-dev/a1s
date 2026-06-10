@@ -290,7 +290,7 @@ func TestCreateFromGroupOpensTargetSelection(t *testing.T) {
 func TestCreateSchemaLoadedStartsEditor(t *testing.T) {
 	m := browsingWithRows(t)
 	m.createSess = createSession{active: true, pending: true, typeName: m.aws.typeName, scopeKey: m.browseScopeKey()}
-	next, cmd := m.Update(createSchemaLoadedMsg{scopeKey: m.browseScopeKey(), typeName: m.aws.typeName, schema: confirmTestSchema})
+	next, cmd := m.Update(createSchemaLoadedMsg{ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema})
 	m = next.(model)
 	if m.createSess.path == "" {
 		t.Fatal("editor temp file not written after schema load")
@@ -317,7 +317,7 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 		scopeKey:    west.CacheKey(),
 	}
 	if cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
-		scopeKey: east.CacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
+		ScopeKey: east.CacheKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema,
 	}); cmd != nil {
 		t.Fatal("stale schema load from another origin should not launch the editor")
 	}
@@ -326,7 +326,7 @@ func TestCreateSchemaLoadedUsesSelectedGroupOrigin(t *testing.T) {
 	}
 
 	cmd := m.handleCreateSchemaLoaded(createSchemaLoadedMsg{
-		scopeKey: west.CacheKey(), typeName: m.aws.typeName, schema: confirmTestSchema,
+		ScopeKey: west.CacheKey(), TypeName: m.aws.typeName, Schema: confirmTestSchema,
 	})
 	if cmd == nil {
 		t.Fatal("expected editor command for selected origin schema")
@@ -367,7 +367,7 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 	if !ok {
 		t.Fatalf("create command returned %T, want mutationStartedMsg", createMsg)
 	}
-	if got := started.scopeKey; got != west.CacheKey() {
+	if got := started.ScopeKey; got != west.CacheKey() {
 		t.Fatalf("mutation scopeKey = %q, want %q", got, west.CacheKey())
 	}
 	if mut.gotDesired != m.createSess.desired {
@@ -380,7 +380,7 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 // newCreateSess writes body to a temp file and seeds an active create session
 // (with the confirm-test schema) on m, returning the temp path.
 func newCreateSess(m *model, body string) string {
-	path, _ := writeCreateTempFile(body)
+	path, _ := editbuf.WriteTempFile("create", body)
 	scope := m.browseScope()
 	m.createSess = createSession{
 		active:      true,
@@ -398,7 +398,7 @@ func TestEditorClosedValidOpensConfirm(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: my-bucket\n")
 	defer os.Remove(path)
-	cmd := m.handleEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
 	if m.overlay != overlayConfirm || m.confirm.kind != confirmCreate {
 		t.Fatalf("overlay = %v kind = %v, want confirm/create", m.overlay, m.confirm.kind)
 	}
@@ -414,7 +414,7 @@ func TestEditorClosedInvalidReopens(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "Tags: []\n") // missing required BucketName
 	defer os.Remove(path)
-	cmd := m.handleEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
 	if cmd == nil {
 		t.Error("invalid close should reopen the editor")
 	}
@@ -453,7 +453,7 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 		t.Fatal("no temp file written")
 	}
 	// Close without editing the skeleton.
-	cmd := m.handleEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("an unedited skeleton must cancel on the FIRST close, not reopen")
 	}
@@ -471,7 +471,7 @@ func TestEditorClosedUneditedSkeletonCancels(t *testing.T) {
 func TestEditorClosedEmptyCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "\n   \n")
-	cmd := m.handleEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("empty document should cancel, not reopen")
 	}
@@ -491,7 +491,7 @@ func TestEditorClosedNoChangeCancels(t *testing.T) {
 	body := "BucketName: x\n"
 	path := newCreateSess(&m, body)
 	m.createSess.lastHash = editbuf.BodyHash(body) // simulate a prior errored reopen, unchanged
-	cmd := m.handleEditorClosed(editorClosedMsg{path: path})
+	cmd := m.handleEditorClosed(editorClosedMsg{Path: path})
 	if cmd != nil {
 		t.Error("unchanged document after an error should cancel, not loop")
 	}
@@ -507,7 +507,7 @@ func TestEditorClosedStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: x\n")
 	defer os.Remove(path)
-	cmd := m.handleEditorClosed(editorClosedMsg{path: "/some/other/path"})
+	cmd := m.handleEditorClosed(editorClosedMsg{Path: "/some/other/path"})
 	if cmd != nil {
 		t.Error("a stale editor close (wrong path) should be a no-op")
 	}
@@ -579,8 +579,8 @@ func TestCreateConfirmCancelRemovesTempFile(t *testing.T) {
 func TestMutationStartedArmsWaiter(t *testing.T) {
 	m := browsingWithRows(t)
 	next, cmd := m.Update(mutationStartedMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "id", token: "tok",
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "id", Token: "tok",
 	})
 	m = next.(model)
 	if !m.spinnerActive {
@@ -595,8 +595,8 @@ func TestMutationStartedNoTokenRefreshes(t *testing.T) {
 	m := browsingWithRows(t)
 	gen := m.gen
 	next, cmd := m.Update(mutationStartedMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "id", token: "",
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "id", Token: "",
 	})
 	m = next.(model)
 	if !strings.Contains(m.status, "submitted") {
@@ -615,8 +615,8 @@ func TestMutationStartedKeepsSessionForRecovery(t *testing.T) {
 	path := newCreateSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
 	next, cmd := m.Update(mutationStartedMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "id", token: "tok", sourcePath: path,
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "id", Token: "tok", SourcePath: path,
 	})
 	m = next.(model)
 	// The session + temp file must survive the async wait so a failure can reopen.
@@ -635,8 +635,8 @@ func TestMutationDoneSuccessClearsCreateSession(t *testing.T) {
 	m := browsingWithRows(t)
 	path := newCreateSess(&m, "BucketName: b\n")
 	next, _ := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "id", sourcePath: path,
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "id", SourcePath: path,
 	})
 	m = next.(model)
 	if m.createSess.active {
@@ -654,8 +654,8 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 	m.createSess.scopeKey = west.CacheKey()
 
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: east.CacheKey(), typeName: m.aws.typeName,
-		identifier: "wrong", sourcePath: path,
+		Op: mutationCreate, Gen: m.gen, ScopeKey: east.CacheKey(), TypeName: m.aws.typeName,
+		Identifier: "wrong", SourcePath: path,
 	})
 	m = next.(model)
 	if cmd != nil || !m.createSess.active {
@@ -663,8 +663,8 @@ func TestMutationDoneCreateAcceptsSelectedGroupOrigin(t *testing.T) {
 	}
 
 	next, cmd = m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: west.CacheKey(), typeName: m.aws.typeName,
-		identifier: "created", sourcePath: path,
+		Op: mutationCreate, Gen: m.gen, ScopeKey: west.CacheKey(), TypeName: m.aws.typeName,
+		Identifier: "created", SourcePath: path,
 	})
 	m = next.(model)
 	if m.createSess.active {
@@ -690,8 +690,8 @@ func TestMutationDoneAsyncCreateFailureReopens(t *testing.T) {
 	path := newCreateSess(&m, "BucketName: dup\n")
 	defer os.Remove(path)
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "dup", err: errors.New("waiter state transitioned to Failure"), sourcePath: path,
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "dup", Err: errors.New("waiter state transitioned to Failure"), SourcePath: path,
 	})
 	m = next.(model)
 	if cmd == nil {
@@ -710,8 +710,8 @@ func TestMutationDoneSuccessRefreshes(t *testing.T) {
 	m := browsingWithRows(t)
 	gen := m.gen
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "my-id",
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "my-id",
 	})
 	m = next.(model)
 	if !strings.Contains(m.status, "created my-id") {
@@ -725,8 +725,8 @@ func TestMutationDoneSuccessRefreshes(t *testing.T) {
 func TestMutationDoneFailureSurfaces(t *testing.T) {
 	m := browsingWithRows(t)
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "id", err: errors.New("provisioning failed"),
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "id", Err: errors.New("provisioning failed"),
 	})
 	m = next.(model)
 	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "provisioning failed") {
@@ -745,8 +745,8 @@ func TestMutationDoneStaleDropped(t *testing.T) {
 	m := browsingWithRows(t)
 	m.status = "unchanged"
 	next, cmd := m.Update(mutationDoneMsg{
-		op: mutationCreate, gen: m.gen - 1, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		identifier: "id",
+		Op: mutationCreate, Gen: m.gen - 1, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Identifier: "id",
 	})
 	m = next.(model)
 	if m.status != "unchanged" {
@@ -763,8 +763,8 @@ func TestMutationDoneStaleDropped(t *testing.T) {
 func TestMutationStartErrWithoutSessionSurfaces(t *testing.T) {
 	m := browsingWithRows(t)
 	next, _ := m.Update(mutationStartErrMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		err: errors.New("access denied"),
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Err: errors.New("access denied"),
 	})
 	m = next.(model)
 	if m.overlay != overlayError || !strings.Contains(m.errorModal.reason, "access denied") {
@@ -780,8 +780,8 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 	path := newCreateSess(&m, "BucketName: b\n")
 	defer os.Remove(path)
 	next, cmd := m.Update(mutationStartErrMsg{
-		op: mutationCreate, gen: m.gen, scopeKey: m.browseScopeKey(), typeName: m.aws.typeName,
-		err: errors.New("server rejected"), sourcePath: path,
+		Op: mutationCreate, Gen: m.gen, ScopeKey: m.browseScopeKey(), TypeName: m.aws.typeName,
+		Err: errors.New("server rejected"), SourcePath: path,
 	})
 	m = next.(model)
 	if cmd == nil {

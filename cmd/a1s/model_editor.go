@@ -4,7 +4,6 @@ import (
 	"errors"
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"os"
-	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -35,14 +34,14 @@ func (m *model) startEditorDocument(kind, body string, cancel func(string), setS
 }
 
 func (m *model) handleEditorWorkflowClosed(msg editorClosedMsg, w editorCloseWorkflow) tea.Cmd {
-	if !w.active || w.path == "" || msg.path != w.path {
+	if !w.active || w.path == "" || msg.Path != w.path {
 		return nil
 	}
-	if msg.err != nil {
-		w.cancel("⚠ editor failed: " + msg.err.Error())
+	if msg.Err != nil {
+		w.cancel("⚠ editor failed: " + msg.Err.Error())
 		return nil
 	}
-	raw, err := os.ReadFile(msg.path)
+	raw, err := os.ReadFile(msg.Path)
 	if err != nil {
 		w.cancel("⚠ could not read edited file: " + err.Error())
 		return nil
@@ -212,21 +211,6 @@ func (m *model) clearCreateSession() {
 	m.createSess = createSession{}
 }
 
-// removeIfTemp best-effort deletes a create/edit temp file by path, guarding
-// against an empty path and anything that isn't one of our a1s-create-*.yaml /
-// a1s-edit-*.yaml temp files (so a stale/foreign path can never delete an
-// unrelated file).
-func removeIfTemp(path string) {
-	if path == "" {
-		return
-	}
-	base := filepath.Base(path)
-	if !strings.HasPrefix(base, "a1s-create-") && !strings.HasPrefix(base, "a1s-edit-") {
-		return
-	}
-	os.Remove(path)
-}
-
 // CFN ProvisioningType values that gate the write flows: a NON_PROVISIONABLE type
 // can't be created via CloudControl (block create); an IMMUTABLE type is replaced
 // (delete + recreate) on any change (warn on edit). Compared as plain strings;
@@ -292,34 +276,34 @@ func (m *model) openEdit() tea.Cmd {
 // current state cancels the edit.
 func (m *model) handleEditReady(msg editReadyMsg) tea.Cmd {
 	if !m.editSess.active || !m.editSess.pending || m.aws == nil ||
-		msg.scopeKey != m.editSess.scopeKey || msg.typeName != m.editSess.typeName ||
-		msg.identifier != m.editSess.identifier {
+		msg.ScopeKey != m.editSess.scopeKey || msg.TypeName != m.editSess.typeName ||
+		msg.Identifier != m.editSess.identifier {
 		return nil
 	}
-	if msg.err != nil {
+	if msg.Err != nil {
 		ref := m.editSess.resourceRef(m.browseScope())
 		m.cancelEdit("")
-		m.showErrorModal("Could not load resource for editing", msg.err,
-			m.resourceErrorFields("GetResource", msg.typeName, ref.Scope, errorModalField{Label: "identifier", Value: msg.identifier})...)
+		m.showErrorModal("Could not load resource for editing", msg.Err,
+			m.resourceErrorFields("GetResource", msg.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: msg.Identifier})...)
 		return nil
 	}
-	if strings.TrimSpace(msg.current) == "" {
+	if strings.TrimSpace(msg.Current) == "" {
 		ref := m.editSess.resourceRef(m.browseScope())
 		m.cancelEdit("")
 		m.showErrorModal("Could not load resource for editing", errors.New("resource has no current state to edit"),
-			m.resourceErrorFields("GetResource", msg.typeName, ref.Scope, errorModalField{Label: "identifier", Value: msg.identifier})...)
+			m.resourceErrorFields("GetResource", msg.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: msg.Identifier})...)
 		return nil
 	}
-	parsed, _ := props.ParseSchemaForCreate(msg.schema)
-	m.editSess.schema = msg.schema
+	parsed, _ := props.ParseSchemaForCreate(msg.Schema)
+	m.editSess.schema = msg.Schema
 	m.editSess.parsed = parsed
-	m.editSess.provisioning = msg.provisioning
-	m.editSess.current = msg.current
+	m.editSess.provisioning = msg.Provisioning
+	m.editSess.current = msg.Current
 	// Cache the description for reuse by create/columns/edit (mirrors the
 	// createSchemaLoadedMsg handler; only on a real result, no negative caching).
-	if msg.schema != "" || msg.provisioning != "" {
+	if msg.Schema != "" || msg.Provisioning != "" {
 		ref := m.editSess.resourceRef(m.browseScope())
-		m.createSchemaCache[schemaKeyForScope(ref.Scope, msg.typeName)] = createSchemaEntry{raw: msg.schema, parsed: parsed, provisioning: msg.provisioning}
+		m.createSchemaCache[schemaKeyForScope(ref.Scope, msg.TypeName)] = createSchemaEntry{raw: msg.Schema, parsed: parsed, provisioning: msg.Provisioning}
 	}
 	return m.startEditEditor()
 }
