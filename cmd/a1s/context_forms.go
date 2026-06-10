@@ -110,29 +110,6 @@ func (s *contextTableScreen) ssoPromptSpec() contextFormPrompt {
 	}
 }
 
-func (s *contextTableScreen) assumeRolePromptSpec() contextFormPrompt {
-	return contextFormPrompt{
-		form:         &s.forms.assumeRole,
-		title:        "Create AssumeRole Credential",
-		footer:       "enter create | tab switch | esc cancel",
-		cancelStatus: "assume-role credential creation cancelled",
-		fields: []contextFormPromptField{
-			{name: contextAssumeRoleAliasField, label: "Alias"},
-			{name: contextAssumeRoleSourceField, label: "Source Credential"},
-			{name: contextAssumeRoleRoleARNField, label: "Role ARN"},
-			{name: contextAssumeRoleSessionNameField, label: "Session Name"},
-			{name: contextAssumeRoleDurationSecondsField, label: "Duration Seconds"},
-			{name: contextAssumeRoleExternalIDField, label: "External ID"},
-			{name: contextAssumeRoleMFASerialField, label: "MFA Serial"},
-			{name: contextAssumeRoleSourceIdentityField, label: "Source Identity"},
-			{name: contextAssumeRoleTagsField, label: "Tags"},
-			{name: contextAssumeRoleTransitiveTagKeysField, label: "Transitive Tag Keys"},
-			{name: contextAssumeRolePolicyField, label: "Policy"},
-		},
-		submit: s.submitAssumeRoleCredential,
-	}
-}
-
 func (f *contextTableForms) setWidth(width int) {
 	f.group.SetWidth(width)
 	f.sdk.SetWidth(width)
@@ -194,45 +171,6 @@ func (s *contextTableScreen) updateRegionScopePrompt(m *model, msg tea.Msg) tea.
 
 func (s *contextTableScreen) openRegionScopePrompt(m *model) tea.Cmd {
 	return s.openResourceCredentialSelect(m)
-}
-
-func (s *contextTableScreen) updateAssumeRolePrompt(m *model, msg tea.Msg) tea.Cmd {
-	return s.updateFormPrompt(m, msg, s.assumeRolePromptSpec())
-}
-
-func (s *contextTableScreen) openAssumeRolePrompt(m *model) tea.Cmd {
-	if len(m.contextIssues) > 0 {
-		m.status = "⚠ fix scope config before creating credentials"
-		return nil
-	}
-	source, ok := firstAssumableCredential(m.cfg)
-	if !ok {
-		m.status = "⚠ create an AWS-resolving source credential before creating assume-role credentials"
-		return nil
-	}
-	return s.openFormPrompt(m, contextTableModeAssumeRolePrompt, &s.forms.assumeRole, contextAssumeRoleAliasField,
-		contextPromptValue{name: contextAssumeRoleAliasField, value: ""},
-		contextPromptValue{name: contextAssumeRoleSourceField, value: firstNonEmpty(source.Alias, string(source.ID))},
-		contextPromptValue{name: contextAssumeRoleRoleARNField, value: ""},
-		contextPromptValue{name: contextAssumeRoleSessionNameField, value: ""},
-		contextPromptValue{name: contextAssumeRoleDurationSecondsField, value: ""},
-		contextPromptValue{name: contextAssumeRoleExternalIDField, value: ""},
-		contextPromptValue{name: contextAssumeRoleMFASerialField, value: ""},
-		contextPromptValue{name: contextAssumeRoleSourceIdentityField, value: ""},
-		contextPromptValue{name: contextAssumeRoleTagsField, value: ""},
-		contextPromptValue{name: contextAssumeRoleTransitiveTagKeysField, value: ""},
-		contextPromptValue{name: contextAssumeRolePolicyField, value: ""},
-	)
-}
-
-func firstAssumableCredential(cfg config.Config) (config.Credential, bool) {
-	for _, credential := range cfg.Credentials {
-		if credential.Provider == config.CredentialProviderSSORegistration {
-			continue
-		}
-		return credential, true
-	}
-	return config.Credential{}, false
 }
 
 func (s *contextTableScreen) updateSSOPrompt(m *model, msg tea.Msg) tea.Cmd {
