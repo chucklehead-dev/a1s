@@ -1,0 +1,106 @@
+package main
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+	"github.com/chucklehead-dev/a1s/internal/config"
+)
+
+// *model implements contexts.Host: the contexts cluster's facade onto the
+// root model. Unlike mutate.Host it does not embed browse.Host — contexts
+// precedes browsing. Sixteen methods, one over the ≤15 discipline (accepted:
+// ActivateTarget and FinishScopeDelete each absorb several former model
+// touches; see internal/app/contexts/host.go). Every method is a one-line
+// delegation — growth beyond that is facade leak.
+var _ contexts.Host = (*model)(nil)
+
+func (m *model) Config() *config.Config { return &m.cfg }
+
+func (m *model) ApplyConfigMutation(mutate func(*config.Config)) []string {
+	return m.applyConfigMutation(mutate)
+}
+
+func (m *model) PersistConfig() { m.persistConfig() }
+
+func (m *model) SaveCreds(creds config.Creds) error {
+	if m.store == nil {
+		return nil
+	}
+	return m.store.Creds.Save(creds)
+}
+
+func (m *model) CredentialEncryptionReady() bool { return m.credentialEncryptionReady() }
+
+func (m *model) SetCredentialPassphrase(passphrase string) error {
+	if m.store == nil || m.store.Creds == nil {
+		return nil
+	}
+	return m.store.Creds.SetPassphrase(passphrase)
+}
+
+func (m *model) OpenSurface(o contexts.Overlay) contexts.SurfaceToken {
+	token := contexts.NewSurfaceToken(int(m.state), int(m.overlay))
+	switch o {
+	case contexts.OverlayContextTable:
+		m.state = screenContextTable
+		m.overlay = overlayNone
+	case contexts.OverlayCredentialPrompt:
+		m.overlay = overlayCredentialPrompt
+	case contexts.OverlayCredentialEncryption:
+		m.overlay = overlayCredentialEncryption
+	default:
+		m.overlay = overlayNone
+	}
+	m.propagateSize()
+	return token
+}
+
+func (m *model) RestoreSurface(t contexts.SurfaceToken) {
+	state, overlay := t.Parts()
+	m.state = screen(state)
+	m.overlay = overlayKind(overlay)
+	m.propagateSize()
+}
+
+// ActivateTarget wires the target's credentials into awsSession and starts
+// browsing. An empty typeName routes to type selection. fallbackStatus is set
+// only when activation failed without opening a credential challenge or its
+// own status — the cluster's three call sites carry distinct messages.
+func (m *model) ActivateTarget(ref config.ScopeRef, typeName string, persist bool, fallbackStatus string) tea.Cmd {
+	var cmd tea.Cmd
+	var ok bool
+	if strings.TrimSpace(typeName) == "" {
+		cmd, ok = m.activateTargetForTypeSelection(ref)
+	} else {
+		cmd, ok = m.activateTarget(ref, typeName, persist)
+	}
+	if !ok && m.status == "" && !m.credentialPromptOpen() && fallbackStatus != "" {
+		m.status = fallbackStatus
+	}
+	return cmd
+}
+
+func (m *model) ActiveTypeName() string { return currentResourceType(m) }
+
+func (m *model) RegionRuntime(id config.RegionScopeID) *contexts.RegionRuntime {
+	return m.resourceRuntimeByID(id)
+}
+
+// FinishScopeDelete applies the app-side fallout of a credential/scope
+// delete: tear down the active context when it was removed, or re-browse a
+// surviving group whose membership changed (list cache invalidated first).
+func (m *model) FinishScopeDelete(removedActive, modifiedActiveGroup bool) tea.Cmd {
+	if removedActive {
+		m.clearActiveContextAfterDelete()
+		return m.resourceType.showCommands(m)
+	}
+	if modifiedActiveGroup && m.activeGroupScopeID != "" && m.aws != nil && strings.TrimSpace(m.aws.typeName) != "" {
+		delete(m.browse.Session.ListCache, m.listKey(m.aws.typeName))
+		cmd, _ := m.activateTarget(config.ScopeRef{Kind: config.ScopeKindGroup, ID: string(m.activeGroupScopeID)}, m.aws.typeName, false)
+		return cmd
+	}
+	return nil
+}

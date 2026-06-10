@@ -56,7 +56,7 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 		m.contextTable.ssoRoleFlow.rows[0].accountRoleKey(): {},
 		m.contextTable.ssoRoleFlow.rows[1].accountRoleKey(): {},
 	})
-	if got := m.creds.SSORegistrations["corp-sso"]; got.AccessToken != "new-access" || got.RefreshToken != "new-refresh" {
+	if got := m.contexts.Creds.SSORegistrations["corp-sso"]; got.AccessToken != "new-access" || got.RefreshToken != "new-refresh" {
 		t.Fatalf("refreshed SSO creds were not persisted before credential creation: %#v", got)
 	}
 
@@ -68,7 +68,7 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 	if m.contextTable.mode == contextTableModeA1SSSOAccountRoles {
 		t.Fatal("SSO role picker should close after create")
 	}
-	cc, ok := m.contextIndex.Credentials["production-administrator-access"]
+	cc, ok := m.contexts.Index.Credentials["production-administrator-access"]
 	if !ok {
 		t.Fatalf("production credential context missing from context index; status=%q rows=%#v marks=%#v contexts=%#v", m.status, m.contextTable.ssoRoleFlow.rows, m.contextTable.ssoRoleFlow.tbl.Marks(), m.cfg.Credentials)
 	}
@@ -78,7 +78,7 @@ func TestContextTableSSORoleCreatesMarkedCredentials(t *testing.T) {
 	if cc.SSORole.RegistrationCredentialID != "corp-sso" || cc.SSORole.AccountID != "123456789012" || cc.SSORole.AccountName != "Production" || cc.SSORole.RoleName != "Administrator Access" {
 		t.Fatalf("created SSO role payload = %#v", cc.SSORole)
 	}
-	if _, ok := m.contextIndex.Credentials["shared-services-read-only"]; !ok {
+	if _, ok := m.contexts.Index.Credentials["shared-services-read-only"]; !ok {
 		t.Fatal("second marked credential context missing from context index")
 	}
 	stored, err := m.store.LoadConfig()
@@ -142,7 +142,7 @@ func TestContextTableSSORoleStreamingRowsUpdateActivity(t *testing.T) {
 	if got := m.contextTable.loadingStatusText(); got != "" {
 		t.Fatalf("loading status after done = %q, want empty", got)
 	}
-	if got := m.creds.SSORegistrations["corp-sso"].AccessToken; got != "fresh" {
+	if got := m.contexts.Creds.SSORegistrations["corp-sso"].AccessToken; got != "fresh" {
 		t.Fatalf("persisted SSO access token = %q, want fresh", got)
 	}
 }
@@ -394,7 +394,7 @@ func TestContextTableScopeCreationFromRenamedSSORoleDoesNotPanic(t *testing.T) {
 
 	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if _, ok := m.contextIndex.RegionScopes["prod-admin-renamed-us-east-1"]; !ok {
+	if _, ok := m.contexts.Index.RegionScopes["prod-admin-renamed-us-east-1"]; !ok {
 		t.Fatalf("renamed SSO role scope missing; status=%q scopes=%#v", m.status, m.cfg.RegionScopes)
 	}
 }

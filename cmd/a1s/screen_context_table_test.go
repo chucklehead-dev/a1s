@@ -313,7 +313,7 @@ func TestContextTableCredentialChallengeForTypeSelectionRetriesPicker(t *testing
 	m.providers.types = func(*awsSession) typeLister {
 		return &fakeTypeLister{items: []list.Item{resourceTypeItem{typeName: "AWS::S3::Bucket"}}}
 	}
-	m.contextRuntime = newContextRuntime(m.contextIndex, &fakeCredentialResolver{
+	m.contexts.Runtime = newContextRuntime(m.contexts.Index, &fakeCredentialResolver{
 		err: credentialChallengeError{
 			CredentialID: "sdk",
 			Kind:         credentialChallengeMFA,
@@ -340,7 +340,7 @@ func TestContextTableCredentialChallengeForTypeSelectionRetriesPicker(t *testing
 		t.Fatalf("retry = %#v, want type-selection activation", retry)
 	}
 
-	m.contextRuntime = newContextRuntime(m.contextIndex, &fakeCredentialResolver{providers: map[config.CredentialID]aws.CredentialsProvider{
+	m.contexts.Runtime = newContextRuntime(m.contexts.Index, &fakeCredentialResolver{providers: map[config.CredentialID]aws.CredentialsProvider{
 		"sdk": staticProvider("sdk-key"),
 	}})
 	cmd = m.retryCredentialChallenge(retry)

@@ -29,7 +29,7 @@ func (s *contextTableScreen) updateSSOPrompt(m *model, msg tea.Msg) tea.Cmd {
 }
 
 func (s *contextTableScreen) openSSOPrompt(m *model) tea.Cmd {
-	if len(m.contextIssues) > 0 {
+	if len(m.contexts.Issues) > 0 {
 		m.status = "⚠ fix scope config before creating SSO registration credentials"
 		return nil
 	}

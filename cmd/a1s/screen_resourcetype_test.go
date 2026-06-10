@@ -40,12 +40,12 @@ func TestResourceTypeFilterUsesSortedSegmentMatches(t *testing.T) {
 
 func TestResourceTypeAliasFiltersAndSelectsType(t *testing.T) {
 	m := browsing(t)
-	m.contextIndex.ResourceTypeAliases = map[string]string{"buckets": "AWS::S3::Bucket"}
+	m.contexts.Index.ResourceTypeAliases = map[string]string{"buckets": "AWS::S3::Bucket"}
 	items := []list.Item{
 		resourceTypeItem{typeName: "AWS::EC2::Instance"},
 		resourceTypeItem{typeName: "AWS::S3::Bucket"},
 	}
-	m.resourceType.setItems(resourceTypeItemsWithAliases(items, m.contextIndex.ResourceTypeAliases))
+	m.resourceType.setItems(resourceTypeItemsWithAliases(items, m.contexts.Index.ResourceTypeAliases))
 
 	visible := m.resourceType.visibleItems("buckets")
 	if len(visible) != 1 {
@@ -85,7 +85,7 @@ func TestResourceTypeAliasTargetNotInLoadedListIsAdded(t *testing.T) {
 func TestResourceTypeAliasDecorationUsesScopeIndex(t *testing.T) {
 	m := withSession(newTestModel(t))
 	cfg := config.Config{ResourceTypeAliases: map[string]string{"buckets": "AWS::S3::Bucket"}}
-	m.contextIndex, _ = cfg.ScopeIndex(builtinCommandAliases())
+	m.contexts.Index, _ = cfg.ScopeIndex(builtinCommandAliases())
 	m.typeCache[m.browseScopeKey()] = []list.Item{resourceTypeItem{typeName: "AWS::S3::Bucket"}}
 
 	cmd := m.resourceType.enter(&m)
@@ -124,14 +124,14 @@ func TestCommandPaletteShowsBuiltInCommands(t *testing.T) {
 
 func TestFirstTokenCompletionRanksCommandTitleBeforeAliasesAndTypes(t *testing.T) {
 	m := browsing(t)
-	m.contextIndex.ResourceTypeAliases = map[string]string{
+	m.contexts.Index.ResourceTypeAliases = map[string]string{
 		"q":     "AWS::S3::Bucket",
 		"queue": "AWS::SQS::Queue",
 	}
 	items := resourceTypeItemsWithAliases([]list.Item{
 		resourceTypeItem{typeName: "AWS::S3::Bucket"},
 		resourceTypeItem{typeName: "AWS::SQS::Queue"},
-	}, m.contextIndex.ResourceTypeAliases)
+	}, m.contexts.Index.ResourceTypeAliases)
 	m.resourceType.setItems(items)
 
 	completions := m.resourceType.firstTokenCompletions("q")
@@ -153,11 +153,11 @@ func TestFirstTokenCompletionRanksCommandTitleBeforeAliasesAndTypes(t *testing.T
 
 func TestFirstTokenCompletionRanksResourceTypeAliasesBeforeTypeSegments(t *testing.T) {
 	m := browsing(t)
-	m.contextIndex.ResourceTypeAliases = map[string]string{"bucket": "AWS::SQS::Queue"}
+	m.contexts.Index.ResourceTypeAliases = map[string]string{"bucket": "AWS::SQS::Queue"}
 	items := resourceTypeItemsWithAliases([]list.Item{
 		resourceTypeItem{typeName: "AWS::S3::Bucket"},
 		resourceTypeItem{typeName: "AWS::SQS::Queue"},
-	}, m.contextIndex.ResourceTypeAliases)
+	}, m.contexts.Index.ResourceTypeAliases)
 	m.resourceType.setItems(items)
 
 	completions := completionValues(m.resourceType.firstTokenCompletions("bucket"))
@@ -223,7 +223,7 @@ func TestOperationalCommandsAreNotPaletteBuiltins(t *testing.T) {
 func TestBuiltinCommandAliasWinsOverResourceTypeAlias(t *testing.T) {
 	m := browsing(t)
 	m.overlay = overlayTypePalette
-	m.contextIndex.ResourceTypeAliases = map[string]string{"scope": "AWS::S3::Bucket"}
+	m.contexts.Index.ResourceTypeAliases = map[string]string{"scope": "AWS::S3::Bucket"}
 	items := []list.Item{resourceTypeItem{typeName: "AWS::S3::Bucket", aliases: []string{"scope"}}}
 	m.resourceType.setItems(items)
 	setResourceTypePrompt(&m, "scope")
@@ -269,7 +269,7 @@ func TestResourceCommandCanTargetRegionScopeAlias(t *testing.T) {
 
 func TestResourceCommandCredentialChallengeOpensPromptForTargetRetry(t *testing.T) {
 	m := commandPaletteTargetModel(t)
-	m.contextRuntime = newContextRuntime(m.contextIndex, &fakeCredentialResolver{
+	m.contexts.Runtime = newContextRuntime(m.contexts.Index, &fakeCredentialResolver{
 		err: credentialChallengeError{
 			CredentialID: "sdk",
 			Kind:         credentialChallengeMFA,
@@ -307,7 +307,7 @@ func TestCommandPaletteCreatesResourceTypeAlias(t *testing.T) {
 	if got := m.cfg.ResourceTypeAliases["queues"]; got != "AWS::S3::Bucket" {
 		t.Fatalf("resource type alias = %q, want AWS::S3::Bucket", got)
 	}
-	if got, ok := m.contextIndex.ResourceTypeByAlias("queues"); !ok || got != "AWS::S3::Bucket" {
+	if got, ok := m.contexts.Index.ResourceTypeByAlias("queues"); !ok || got != "AWS::S3::Bucket" {
 		t.Fatalf("context index alias = %q ok=%v, want AWS::S3::Bucket", got, ok)
 	}
 	if !strings.Contains(m.status, "created resource type alias queues") {
@@ -328,7 +328,7 @@ func TestCommandPaletteCreatesResourceTypeAliasForCurrentListType(t *testing.T) 
 	if got := m.cfg.ResourceTypeAliases["instances"]; got != "AWS::EC2::Instance" {
 		t.Fatalf("resource type alias = %q, want current list type", got)
 	}
-	if got, ok := m.contextIndex.ResourceTypeByAlias("instances"); !ok || got != "AWS::EC2::Instance" {
+	if got, ok := m.contexts.Index.ResourceTypeByAlias("instances"); !ok || got != "AWS::EC2::Instance" {
 		t.Fatalf("context index alias = %q ok=%v, want current list type", got, ok)
 	}
 	if !strings.Contains(m.status, "created resource type alias instances -> AWS::EC2::Instance") {
@@ -524,7 +524,7 @@ func TestResourceCommandUnknownTargetAliasStaysInPalette(t *testing.T) {
 
 func TestApplyTypePersistsCurrentActiveScopeType(t *testing.T) {
 	m := commandPaletteTargetModel(t)
-	ref, ok := m.contextIndex.ScopeByAlias("both")
+	ref, ok := m.contexts.Index.ScopeByAlias("both")
 	if !ok {
 		t.Fatal("setup: missing group alias")
 	}
@@ -552,12 +552,12 @@ func commandPaletteTargetModel(t *testing.T) model {
 		t.Fatal(err)
 	}
 	m := newModel(st, cfg, config.Creds{})
-	m.contextIndex = idx
-	m.contextRuntime = newContextRuntime(idx, &fakeCredentialResolver{providers: map[config.CredentialID]aws.CredentialsProvider{
+	m.contexts.Index = idx
+	m.contexts.Runtime = newContextRuntime(idx, &fakeCredentialResolver{providers: map[config.CredentialID]aws.CredentialsProvider{
 		"sdk": staticProvider("sdk-key"),
 	}})
 	items := []list.Item{resourceTypeItem{typeName: "AWS::S3::Bucket"}}
-	m.resourceType.setItems(resourceTypeItemsWithAliases(items, m.contextIndex.ResourceTypeAliases))
+	m.resourceType.setItems(resourceTypeItemsWithAliases(items, m.contexts.Index.ResourceTypeAliases))
 	return m
 }
 

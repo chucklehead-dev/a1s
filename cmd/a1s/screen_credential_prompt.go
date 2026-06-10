@@ -143,11 +143,11 @@ func (m *model) openCredentialChallengePrompt(err error, retry credentialChallen
 }
 
 func (m *model) submitCredentialPromptResponse(response string) tea.Cmd {
-	if m.contextRuntime == nil {
+	if m.contexts.Runtime == nil {
 		m.status = "⚠ credential resolver is not configured"
 		return nil
 	}
-	resolver, ok := m.contextRuntime.Resolver().(*contextCredentialResolver)
+	resolver, ok := m.contexts.Runtime.Resolver().(*contextCredentialResolver)
 	if !ok || resolver == nil {
 		m.status = "⚠ credential resolver cannot accept challenge responses"
 		return nil
@@ -163,7 +163,7 @@ func (m *model) submitCredentialPromptResponse(response string) tea.Cmd {
 func (m *model) startCredentialSsoAuthorization() tea.Cmd {
 	challenge := m.credentialPrompt.challenge
 	id := challenge.SSORegistrationCredentialID
-	credential, ok := m.contextIndex.Credentials[id]
+	credential, ok := m.contexts.Index.Credentials[id]
 	if !ok || credential.Provider != config.CredentialProviderSSORegistration || credential.SSORegistration == nil {
 		m.status = "⚠ unknown SSO registration credential: " + string(id)
 		return nil

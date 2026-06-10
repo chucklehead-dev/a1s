@@ -13,14 +13,14 @@ import (
 )
 
 func (s *contextTableScreen) openSSORegistrationModal(m *model, id config.CredentialID) tea.Cmd {
-	credential, ok := m.contextIndex.Credentials[id]
+	credential, ok := m.contexts.Index.Credentials[id]
 	if !ok || credential.Provider != config.CredentialProviderSSORegistration || credential.SSORegistration == nil {
 		m.status = "⚠ unknown SSO registration credential: " + string(id)
 		return nil
 	}
 	s.mode = contextTableModeSSORegistrationModal
 	s.ssoRegistrationID = id
-	s.ssoRegistration = newSSORegistrationClient(*credential.SSORegistration, m.creds.SSORegistrations[id])
+	s.ssoRegistration = newSSORegistrationClient(*credential.SSORegistration, m.contexts.Creds.SSORegistrations[id])
 	s.ssoAuthURI = ""
 	s.ssoAuthParams = deviceAuthParams{}
 	s.ssoAuthWaiting = false
@@ -191,12 +191,12 @@ func (s *contextTableScreen) ensureSSORegistrationClient(m *model) *ssoClient {
 	if s.ssoRegistration != nil {
 		return s.ssoRegistration
 	}
-	credential, ok := m.contextIndex.Credentials[s.ssoRegistrationID]
+	credential, ok := m.contexts.Index.Credentials[s.ssoRegistrationID]
 	if !ok || credential.Provider != config.CredentialProviderSSORegistration || credential.SSORegistration == nil {
 		m.status = "⚠ unknown SSO registration credential: " + string(s.ssoRegistrationID)
 		return nil
 	}
-	s.ssoRegistration = newSSORegistrationClient(*credential.SSORegistration, m.creds.SSORegistrations[s.ssoRegistrationID])
+	s.ssoRegistration = newSSORegistrationClient(*credential.SSORegistration, m.contexts.Creds.SSORegistrations[s.ssoRegistrationID])
 	return s.ssoRegistration
 }
 
@@ -232,11 +232,11 @@ func (m *model) persistSSORegistrationToken(id config.CredentialID, msg authComp
 
 func (s *contextTableScreen) ssoRegistrationModalView(m *model) string {
 	id := s.ssoRegistrationID
-	credential, ok := m.contextIndex.Credentials[id]
+	credential, ok := m.contexts.Index.Credentials[id]
 	if !ok || credential.SSORegistration == nil {
 		return errStyle.Render("⚠ unknown SSO registration credential")
 	}
-	creds := m.creds.SSORegistrations[id]
+	creds := m.contexts.Creds.SSORegistrations[id]
 	clientID := firstNonEmpty(creds.ClientID, "unregistered")
 	lines := []string{
 		accentStyle.Render("SSO Registration"),
@@ -293,13 +293,7 @@ func credentialExpiryStatus(valid bool, expires time.Time) string {
 // owns SSO credential persistence (relocated from the deleted full-screen
 // device-auth surface; the SSO role flow also persists through them).
 func (m *model) syncContextResolverCreds() {
-	if m.contextRuntime == nil {
-		return
-	}
-	m.contextRuntime.ResetResolved()
-	if resolver, ok := m.contextRuntime.Resolver().(*contextCredentialResolver); ok {
-		resolver.SyncCreds(m.creds)
-	}
+	m.contexts.SyncResolverCreds()
 }
 
 func (m *model) persistSsoCreds(id config.CredentialID, creds config.SSOCreds) {

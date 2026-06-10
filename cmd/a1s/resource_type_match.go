@@ -32,8 +32,8 @@ func (s *resourceTypeScreen) promptCompletions(m *model, text string) []tuipromp
 	if len(fields) == 2 {
 		targetPrefix = fields[1]
 	}
-	aliases := make([]string, 0, len(m.contextIndex.ScopeAliases))
-	for alias := range m.contextIndex.ScopeAliases {
+	aliases := make([]string, 0, len(m.contexts.Index.ScopeAliases))
+	for alias := range m.contexts.Index.ScopeAliases {
 		if completionMatches(alias, targetPrefix) {
 			aliases = append(aliases, alias)
 		}

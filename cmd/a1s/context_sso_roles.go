@@ -82,7 +82,7 @@ func (s *contextTableScreen) a1sAliasWidth() int {
 }
 
 func (s *contextTableScreen) openA1SSSOAccountRolesForSelection(m *model) tea.Cmd {
-	if len(m.contextIssues) > 0 {
+	if len(m.contexts.Issues) > 0 {
 		m.status = "⚠ fix scope config before creating credentials"
 		return nil
 	}
@@ -139,11 +139,11 @@ func (f *contextSSORoleFlow) open(s *contextTableScreen, m *model, ids []config.
 	f.tbl.SetCursor(0)
 	cmds := []tea.Cmd{m.spinner.Tick}
 	for _, id := range ids {
-		credential, ok := m.contextIndex.Credentials[id]
+		credential, ok := m.contexts.Index.Credentials[id]
 		if !ok || credential.Provider != config.CredentialProviderSSORegistration || credential.SSORegistration == nil {
 			continue
 		}
-		client := newSSORegistrationClient(*credential.SSORegistration, m.creds.SSORegistrations[id])
+		client := newSSORegistrationClient(*credential.SSORegistration, m.contexts.Creds.SSORegistrations[id])
 		fingerprint := ssoRegistrationFingerprint(id, *credential.SSORegistration)
 		f.fingerprints[id] = fingerprint
 		if cached, ok := m.scopeStore.GetAccountRoles(string(id), fingerprint); ok {

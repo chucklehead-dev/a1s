@@ -317,7 +317,7 @@ func TestGroupedErrorHotkeyOpensTable(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
 	m.activeGroupScopeID = config.GroupScopeID("both")
-	m.contextIndex.GroupScopes = map[config.GroupScopeID]config.GroupScope{
+	m.contexts.Index.GroupScopes = map[config.GroupScopeID]config.GroupScope{
 		"both": {ID: "both", Alias: "both-prod"},
 	}
 	m.groupBrowse.listingErrors = []listingError{{

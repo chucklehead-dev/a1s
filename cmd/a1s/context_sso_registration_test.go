@@ -96,7 +96,7 @@ func TestContextTableSSOModalDeviceAuthStartedPersistsRegistrationAndStatus(t *t
 		RegistrationExpires:     expires,
 	})
 
-	got := m.creds.SSORegistrations["corp-sso"]
+	got := m.contexts.Creds.SSORegistrations["corp-sso"]
 	if got.ClientID != "client-id" || got.ClientSecret != "secret-value" {
 		t.Fatalf("SSO registration creds = %#v", got)
 	}
@@ -125,7 +125,7 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	reg := testSSORegistrationCredential("corp-sso", "corp")
 	m.cfg.Credentials = append(m.cfg.Credentials, reg)
-	m.creds = config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
+	m.contexts.Creds = config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
 		"corp-sso": {
 			ClientID:            "client-id",
 			ClientSecret:        "secret-value",
@@ -151,7 +151,7 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 
 	m = step(m, authCompleteMsg{AccessToken: "access-token", RefreshToken: "refresh-token", TokenExpires: tokenExpires})
 
-	got := m.creds.SSORegistrations["corp-sso"]
+	got := m.contexts.Creds.SSORegistrations["corp-sso"]
 	if got.AccessToken != "access-token" || got.RefreshToken != "refresh-token" {
 		t.Fatalf("SSO registration token creds = %#v", got)
 	}

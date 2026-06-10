@@ -230,8 +230,8 @@ func TestResume_ActiveRegionScopeTarget(t *testing.T) {
 		"sdk": staticProvider("sdk-key"),
 	}}
 	m := newModel(st, cfg, config.Creds{})
-	m.contextIndex = idx
-	m.contextRuntime = newContextRuntime(idx, resolver)
+	m.contexts.Index = idx
+	m.contexts.Runtime = newContextRuntime(idx, resolver)
 
 	m = step(m, resumeSessionMsg{})
 
@@ -272,8 +272,8 @@ func TestResume_ActiveGroupScopeTarget(t *testing.T) {
 		"sdk": staticProvider("sdk-key"),
 	}}
 	m := newModel(st, cfg, config.Creds{})
-	m.contextIndex = idx
-	m.contextRuntime = newContextRuntime(idx, resolver)
+	m.contexts.Index = idx
+	m.contexts.Runtime = newContextRuntime(idx, resolver)
 
 	m = step(m, resumeSessionMsg{})
 
@@ -322,8 +322,8 @@ func TestResume_ActiveGroupScopeSDKProfileUsesSTSAccountForHeader(t *testing.T) 
 		return stsClient
 	})
 	m := newModel(st, cfg, config.Creds{})
-	m.contextIndex = idx
-	m.contextRuntime = newContextRuntime(idx, resolver)
+	m.contexts.Index = idx
+	m.contexts.Runtime = newContextRuntime(idx, resolver)
 
 	m = step(m, resumeSessionMsg{})
 

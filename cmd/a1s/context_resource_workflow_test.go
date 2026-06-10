@@ -26,7 +26,7 @@ func TestContextTableResourceSubmitPersistsSingleRegionScope(t *testing.T) {
 	if m.contextTable.mode.resourceContextFlow() {
 		t.Fatal("resource context picker should close after create")
 	}
-	ref, ok := m.contextIndex.ScopeByAlias("sdk-us-east-2")
+	ref, ok := m.contexts.Index.ScopeByAlias("sdk-us-east-2")
 	if !ok || ref.Kind != config.ScopeKindRegion {
 		t.Fatalf("created target alias did not resolve: ref=%#v ok=%v", ref, ok)
 	}
@@ -66,7 +66,7 @@ func TestContextTableResourceSubmitCreatesGroupForMultipleRegions(t *testing.T) 
 	if !strings.Contains(m.status, "created 2 region scope(s) and group sdk-group") {
 		t.Fatalf("status = %q, want multi-region create status", m.status)
 	}
-	group, ok := m.contextIndex.GroupScopes["sdk-group"]
+	group, ok := m.contexts.Index.GroupScopes["sdk-group"]
 	if !ok {
 		t.Fatal("created group missing from context index")
 	}
@@ -134,7 +134,7 @@ func TestContextTableResourceSubmitCreatesScopesForMultipleCredentialRegionUnion
 	if !strings.Contains(m.status, "created 3 region scope(s) and group selected-group") {
 		t.Fatalf("status = %q, want multi-credential create status", m.status)
 	}
-	group, ok := m.contextIndex.GroupScopes["selected-group"]
+	group, ok := m.contexts.Index.GroupScopes["selected-group"]
 	if !ok {
 		t.Fatal("created multi-credential group missing from context index")
 	}
@@ -151,7 +151,7 @@ func TestContextTableResourceSubmitCreatesScopesForMultipleCredentialRegionUnion
 			t.Fatalf("group members = %v, want %v", group.RegionScopeIDs, wantMembers)
 		}
 	}
-	if _, ok := m.contextIndex.RegionScopes["sdk-eu-west-1"]; ok {
+	if _, ok := m.contexts.Index.RegionScopes["sdk-eu-west-1"]; ok {
 		t.Fatal("created sdk-eu-west-1 even though sdk did not report eu-west-1")
 	}
 }

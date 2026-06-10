@@ -56,7 +56,7 @@ func TestContextTableAssumeRoleSubmitPersistsCredential(t *testing.T) {
 	if !strings.Contains(m.status, "created assume-role credential audit-admin") {
 		t.Fatalf("status = %q, want created assume-role credential", m.status)
 	}
-	cc, ok := m.contextIndex.Credentials["audit-admin"]
+	cc, ok := m.contexts.Index.Credentials["audit-admin"]
 	if !ok {
 		t.Fatal("created credential context missing from context index")
 	}

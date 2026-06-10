@@ -28,7 +28,7 @@ func TestContextTableSDKSubmitPersistsCredential(t *testing.T) {
 	if !strings.Contains(m.status, "created SDK credential dev-sdk") {
 		t.Fatalf("status = %q, want created SDK credential", m.status)
 	}
-	cc, ok := m.contextIndex.Credentials["dev-sdk"]
+	cc, ok := m.contexts.Index.Credentials["dev-sdk"]
 	if !ok {
 		t.Fatalf("created credential context missing from context index")
 	}

@@ -119,7 +119,7 @@ var viewCases = []viewCase{
 	{"context", "sso", func(t *testing.T) model {
 		m := commandPaletteTargetModel(t)
 		m.cfg.Credentials = append(m.cfg.Credentials, testSSORegistrationCredential("corp-sso", "corp"))
-		m.creds = config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
+		m.contexts.Creds = config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
 			"corp-sso": validSSOCreds(),
 		}}
 		if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {

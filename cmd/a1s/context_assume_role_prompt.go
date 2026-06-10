@@ -36,7 +36,7 @@ func (s *contextTableScreen) updateAssumeRolePrompt(m *model, msg tea.Msg) tea.C
 }
 
 func (s *contextTableScreen) openAssumeRolePrompt(m *model) tea.Cmd {
-	if len(m.contextIssues) > 0 {
+	if len(m.contexts.Issues) > 0 {
 		m.status = "⚠ fix scope config before creating credentials"
 		return nil
 	}
@@ -86,7 +86,7 @@ func (s *contextTableScreen) submitAssumeRoleCredential(m *model) tea.Cmd {
 		m.status = "⚠ unknown source credential: " + strings.TrimSpace(sourceValue)
 		return nil
 	}
-	if source, ok := m.contextIndex.Credentials[sourceID]; ok && source.Provider == config.CredentialProviderSSORegistration {
+	if source, ok := m.contexts.Index.Credentials[sourceID]; ok && source.Provider == config.CredentialProviderSSORegistration {
 		m.status = "⚠ SSO registration credentials cannot be assume-role sources"
 		return nil
 	}

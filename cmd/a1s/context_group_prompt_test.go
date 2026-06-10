@@ -65,7 +65,7 @@ func TestContextTableGroupSubmitPersistsScopeAliasReservation(t *testing.T) {
 	if !strings.Contains(m.status, "created group scope east-west") {
 		t.Fatalf("status = %q, want created group scope", m.status)
 	}
-	ref, ok := m.contextIndex.ScopeByAlias("east-west")
+	ref, ok := m.contexts.Index.ScopeByAlias("east-west")
 	if !ok || ref.Kind != config.ScopeKindGroup {
 		t.Fatalf("created group alias did not resolve: ref=%#v ok=%v", ref, ok)
 	}

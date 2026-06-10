@@ -147,7 +147,7 @@ func (m model) headerContextValue() string {
 func (m model) headerCredentialValue() string {
 	if m.activeRegionScope != nil {
 		id := string(m.activeRegionScope.Context.CredentialID)
-		if ctx, ok := m.contextIndex.Credentials[m.activeRegionScope.Context.CredentialID]; ok {
+		if ctx, ok := m.contexts.Index.Credentials[m.activeRegionScope.Context.CredentialID]; ok {
 			return firstNonEmpty(ctx.Alias, id) + " [" + credentialProviderLabel(ctx.Provider) + "]"
 		}
 		if id != "" {

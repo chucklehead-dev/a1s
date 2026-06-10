@@ -285,18 +285,10 @@ func (m *model) persistConfig() {
 	_ = m.store.SaveConfig(m.cfg)
 }
 
-// updateCreds mutates m.creds and persists it in one step.
+// updateCreds mutates the cluster's credentials and persists them in one
+// step (Component.UpdateCreds carries the clone/rollback).
 func (m *model) updateCreds(mutate func(*config.Creds)) error {
-	old := cloneCreds(m.creds)
-	mutate(&m.creds)
-	if m.store == nil {
-		return nil
-	}
-	if err := m.store.Creds.Save(m.creds); err != nil {
-		m.creds = old
-		return err
-	}
-	return nil
+	return m.contexts.UpdateCreds(m, mutate)
 }
 
 const bodyBorderHeight = 2

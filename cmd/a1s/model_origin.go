@@ -18,7 +18,7 @@ func (m *model) originForScope(scope browseScope) groupOrigin {
 				Region:    rt.Region(),
 			}
 		}
-		if rc, ok := m.contextIndex.RegionScopes[scope.RegionID]; ok {
+		if rc, ok := m.contexts.Index.RegionScopes[scope.RegionID]; ok {
 			return groupOrigin{
 				Context: firstNonEmpty(rc.Alias, string(rc.ID)),
 				Region:  rc.Region,
@@ -53,8 +53,8 @@ func (m *model) resourceRuntimeByID(id config.RegionScopeID) *resourceContextRun
 			return member
 		}
 	}
-	if m.contextRuntime != nil {
-		if rt, ok := m.contextRuntime.ResolvedRegionRuntime(id); ok {
+	if m.contexts.Runtime != nil {
+		if rt, ok := m.contexts.Runtime.ResolvedRegionRuntime(id); ok {
 			return rt
 		}
 	}
@@ -144,7 +144,7 @@ func (m *model) detailRateKeyForScope(scope browseScope) fetch.RateKey {
 				Scope:      scope.CacheKey(),
 			}
 		}
-		if rc, ok := m.contextIndex.RegionScopes[id]; ok {
+		if rc, ok := m.contexts.Index.RegionScopes[id]; ok {
 			return fetch.RateKey{
 				Credential: string(rc.CredentialID),
 				Region:     rc.Region,

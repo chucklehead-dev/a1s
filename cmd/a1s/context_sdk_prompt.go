@@ -27,7 +27,7 @@ func (s *contextTableScreen) updateSDKPrompt(m *model, msg tea.Msg) tea.Cmd {
 }
 
 func (s *contextTableScreen) openSDKPrompt(m *model) tea.Cmd {
-	if len(m.contextIssues) > 0 {
+	if len(m.contexts.Issues) > 0 {
 		m.status = "⚠ fix scope config before creating credentials"
 		return nil
 	}

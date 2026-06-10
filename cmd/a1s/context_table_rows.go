@@ -145,7 +145,7 @@ func regionScopeAccountID(m *model, rc config.RegionScope) string {
 }
 
 func credentialAccountID(m *model, id config.CredentialID) string {
-	cc, ok := m.contextIndex.Credentials[id]
+	cc, ok := m.contexts.Index.Credentials[id]
 	if !ok {
 		return ""
 	}
@@ -165,7 +165,7 @@ func credentialAccountID(m *model, id config.CredentialID) string {
 func groupAccountIDSummary(m *model, group config.GroupScope) string {
 	ids := make(map[string]struct{})
 	for _, id := range group.RegionScopeIDs {
-		if rc, ok := m.contextIndex.RegionScopes[id]; ok {
+		if rc, ok := m.contexts.Index.RegionScopes[id]; ok {
 			if accountID := regionScopeAccountID(m, rc); accountID != "" {
 				ids[accountID] = struct{}{}
 			}
@@ -177,7 +177,7 @@ func groupAccountIDSummary(m *model, group config.GroupScope) string {
 func groupRegionSummary(m *model, group config.GroupScope) string {
 	regions := make(map[string]struct{})
 	for _, id := range group.RegionScopeIDs {
-		if rc, ok := m.contextIndex.RegionScopes[id]; ok && strings.TrimSpace(rc.Region) != "" {
+		if rc, ok := m.contexts.Index.RegionScopes[id]; ok && strings.TrimSpace(rc.Region) != "" {
 			regions[rc.Region] = struct{}{}
 		}
 	}
@@ -197,10 +197,10 @@ func countOrOnlyValue(values map[string]struct{}, label string) string {
 }
 
 func ssoCredentialStatus(m *model, id config.CredentialID) string {
-	if m.creds.SSORegistrations == nil {
+	if m.contexts.Creds.SSORegistrations == nil {
 		return "none"
 	}
-	creds, ok := m.creds.SSORegistrations[id]
+	creds, ok := m.contexts.Creds.SSORegistrations[id]
 	if !ok || creds.IsZero() {
 		return "none"
 	}
@@ -214,21 +214,21 @@ func ssoCredentialStatus(m *model, id config.CredentialID) string {
 }
 
 func credentialAlias(m *model, id config.CredentialID) string {
-	if cc, ok := m.contextIndex.Credentials[id]; ok {
+	if cc, ok := m.contexts.Index.Credentials[id]; ok {
 		return firstNonEmpty(cc.Alias, string(cc.ID))
 	}
 	return string(id)
 }
 
 func resourceContextAlias(m *model, id config.RegionScopeID) string {
-	if rc, ok := m.contextIndex.RegionScopes[id]; ok {
+	if rc, ok := m.contexts.Index.RegionScopes[id]; ok {
 		return firstNonEmpty(rc.Alias, string(rc.ID))
 	}
 	return string(id)
 }
 
 func groupContextAlias(m *model, id config.GroupScopeID) string {
-	if group, ok := m.contextIndex.GroupScopes[id]; ok {
+	if group, ok := m.contexts.Index.GroupScopes[id]; ok {
 		return firstNonEmpty(group.Alias, string(group.ID))
 	}
 	return string(id)

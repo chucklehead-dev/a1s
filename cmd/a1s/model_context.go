@@ -13,10 +13,10 @@ import (
 )
 
 func (m *model) resumeActiveScope() (tea.Cmd, bool) {
-	if m.contextRuntime == nil || !m.cfg.ActiveScopeComplete() {
+	if m.contexts.Runtime == nil || !m.cfg.ActiveScopeComplete() {
 		return nil, false
 	}
-	ref, typeName, ok := m.contextIndex.ResolveActiveScope(m.cfg.ActiveScope)
+	ref, typeName, ok := m.contexts.Index.ResolveActiveScope(m.cfg.ActiveScope)
 	if !ok {
 		return nil, false
 	}
@@ -24,7 +24,7 @@ func (m *model) resumeActiveScope() (tea.Cmd, bool) {
 }
 
 func (m *model) activateTarget(ref config.ScopeRef, typeName string, persist bool) (tea.Cmd, bool) {
-	if m.contextRuntime == nil || !ref.Complete() || strings.TrimSpace(typeName) == "" {
+	if m.contexts.Runtime == nil || !ref.Complete() || strings.TrimSpace(typeName) == "" {
 		return nil, false
 	}
 	if !m.prepareTargetRuntime(ref, typeName, persist, credentialRetryActivateTarget) {
@@ -37,7 +37,7 @@ func (m *model) activateTarget(ref config.ScopeRef, typeName string, persist boo
 }
 
 func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bool) {
-	if m.contextRuntime == nil || !ref.Complete() {
+	if m.contexts.Runtime == nil || !ref.Complete() {
 		return nil, false
 	}
 	if !m.prepareTargetRuntime(ref, "", false, credentialRetryActivateTargetForTypeSelection) {
@@ -53,7 +53,7 @@ func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bo
 func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persist bool, retryKind credentialChallengeRetryKind) bool {
 	resourceContextID, ok := ref.RegionScopeID()
 	if ok {
-		resolved, err := m.contextRuntime.ResourceContext(context.Background(), resourceContextID)
+		resolved, err := m.contexts.Runtime.ResourceContext(context.Background(), resourceContextID)
 		if err != nil {
 			if m.openCredentialChallengePrompt(err, credentialChallengeRetry{
 				kind:     retryKind,
@@ -76,7 +76,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 	}
 	groupContextID, ok := ref.GroupScopeID()
 	if ok {
-		members, err := m.contextRuntime.ResourceContextsForTarget(context.Background(), ref)
+		members, err := m.contexts.Runtime.ResourceContextsForTarget(context.Background(), ref)
 		if err != nil {
 			if m.openCredentialChallengePrompt(err, credentialChallengeRetry{
 				kind:     retryKind,
@@ -94,7 +94,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 		m.activeGroupScopeID = groupContextID
 		m.activeGroupMembers = members
 		m.browseRegionScopeID = ""
-		m.aws = awsSessionForGroupScope(m.contextIndex.GroupScopes[groupContextID], members, typeName)
+		m.aws = awsSessionForGroupScope(m.contexts.Index.GroupScopes[groupContextID], members, typeName)
 		return true
 	}
 	return false
@@ -264,7 +264,7 @@ func (m *model) groupAlias() string {
 	if m.activeGroupScopeID == "" {
 		return ""
 	}
-	if group, ok := m.contextIndex.GroupScopes[m.activeGroupScopeID]; ok {
+	if group, ok := m.contexts.Index.GroupScopes[m.activeGroupScopeID]; ok {
 		if strings.TrimSpace(group.Alias) != "" {
 			return group.Alias
 		}

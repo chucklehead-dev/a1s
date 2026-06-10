@@ -147,7 +147,7 @@ func (s *resourceTypeScreen) resolveCommandText(m *model, text string) commandPa
 			status: "⚠ unknown resource type or alias: " + fields[0],
 		}
 	}
-	ref, ok := m.contextIndex.ScopeByAlias(fields[1])
+	ref, ok := m.contexts.Index.ScopeByAlias(fields[1])
 	if !ok {
 		return commandPaletteIntent{
 			kind:   commandPaletteErrorIntent,
@@ -171,7 +171,7 @@ func (s *resourceTypeScreen) resolveCreateAliasCommand(m *model, fields []string
 	if _, ok := builtinCommandByAlias(alias); ok {
 		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ resource type alias conflicts with built-in command: " + alias}
 	}
-	if _, ok := m.contextIndex.ResourceTypeByAlias(alias); ok {
+	if _, ok := m.contexts.Index.ResourceTypeByAlias(alias); ok {
 		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ resource type alias already exists: " + alias}
 	}
 	if _, ok := s.resolveResourceTypeToken(m, alias); ok {
@@ -228,7 +228,7 @@ func commandPaletteItems(resourceTypes []list.Item) []list.Item {
 }
 
 func (s *resourceTypeScreen) resolveResourceTypeToken(m *model, token string) (string, bool) {
-	if typeName, ok := m.contextIndex.ResourceTypeByAlias(token); ok {
+	if typeName, ok := m.contexts.Index.ResourceTypeByAlias(token); ok {
 		return typeName, true
 	}
 	for _, item := range s.items {

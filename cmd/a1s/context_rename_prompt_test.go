@@ -47,7 +47,7 @@ func TestContextTableRenameCredentialAlias(t *testing.T) {
 	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "platform-sdk")
 	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	cc, ok := m.contextIndex.Credentials["sdk"]
+	cc, ok := m.contexts.Index.Credentials["sdk"]
 	if !ok || cc.Alias != "platform-sdk" {
 		t.Fatalf("credential alias = %#v ok=%v, want platform-sdk", cc, ok)
 	}
@@ -74,7 +74,7 @@ func TestContextTableRenameSSORegistrationAlias(t *testing.T) {
 	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "corp-login")
 	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	ctx, ok := m.contextIndex.Credentials["corp-sso"]
+	ctx, ok := m.contexts.Index.Credentials["corp-sso"]
 	if !ok || ctx.Alias != "corp-login" {
 		t.Fatalf("SSO registration alias = %#v ok=%v, want corp-login", ctx, ok)
 	}
@@ -89,7 +89,7 @@ func TestContextTableRenameResourceAndGroupAliases(t *testing.T) {
 	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "primary-east")
 	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	ref, ok := m.contextIndex.ScopeByAlias("primary-east")
+	ref, ok := m.contexts.Index.ScopeByAlias("primary-east")
 	if !ok || ref != (config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) {
 		t.Fatalf("resource target alias resolve = %#v ok=%v", ref, ok)
 	}
@@ -99,7 +99,7 @@ func TestContextTableRenameResourceAndGroupAliases(t *testing.T) {
 	m.contextTable.forms.rename.SetValue(contextRenameAliasField, "primary-both")
 	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	ref, ok = m.contextIndex.ScopeByAlias("primary-both")
+	ref, ok = m.contexts.Index.ScopeByAlias("primary-both")
 	if !ok || ref != (config.ScopeRef{Kind: config.ScopeKindGroup, ID: "both"}) {
 		t.Fatalf("group target alias resolve = %#v ok=%v", ref, ok)
 	}

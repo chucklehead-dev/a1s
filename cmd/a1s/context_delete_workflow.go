@@ -53,16 +53,16 @@ func (s *contextTableScreen) submitContextDelete(m *model) tea.Cmd {
 	if plan.empty() {
 		return nil
 	}
-	// The delete plan touches m.creds too, which applyConfigMutation does not
+	// The delete plan touches m.contexts.Creds too, which applyConfigMutation does not
 	// snapshot — restore those alongside the config on validation failure.
-	oldCreds := cloneCreds(m.creds)
+	oldCreds := cloneCreds(m.contexts.Creds)
 	deletedSSORegistrations := deletedSSORegistrationIDs(m.cfg, plan)
 	var removedActive bool
 	var modifiedActiveGroup bool
 	if issues := m.applyConfigMutation(func(cfg *config.Config) {
-		removedActive, modifiedActiveGroup = applyContextDeletePlan(cfg, &m.creds, plan)
+		removedActive, modifiedActiveGroup = applyContextDeletePlan(cfg, &m.contexts.Creds, plan)
 	}); len(issues) > 0 {
-		m.creds = oldCreds
+		m.contexts.Creds = oldCreds
 		m.status = "⚠ could not delete credentials/scopes: " + strings.Join(issues, "; ")
 		return nil
 	}
@@ -131,7 +131,7 @@ func (m *model) persistCreds() error {
 	if m.store == nil {
 		return nil
 	}
-	return m.store.Creds.Save(m.creds)
+	return m.store.Creds.Save(m.contexts.Creds)
 }
 
 func cloneCreds(in config.Creds) config.Creds {

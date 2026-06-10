@@ -31,7 +31,7 @@ func (s *contextTableScreen) openGroupPrompt(m *model) tea.Cmd {
 		m.status = "⚠ mark or select region scopes to group"
 		return nil
 	}
-	if len(m.contextIssues) > 0 {
+	if len(m.contexts.Issues) > 0 {
 		m.status = "⚠ fix scope config before creating groups"
 		return nil
 	}
@@ -89,7 +89,7 @@ func (s *contextTableScreen) submitGroup(m *model) tea.Cmd {
 		m.status = "⚠ group alias is required"
 		return nil
 	}
-	if _, exists := m.contextIndex.ScopeByAlias(alias); exists {
+	if _, exists := m.contexts.Index.ScopeByAlias(alias); exists {
 		m.status = "⚠ scope alias already exists: " + alias
 		return nil
 	}

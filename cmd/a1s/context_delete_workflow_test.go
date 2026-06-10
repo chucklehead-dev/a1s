@@ -17,10 +17,10 @@ func TestContextTableDeleteResourceUpdatesGroups(t *testing.T) {
 
 	confirmContextDelete(t, &m)
 
-	if _, ok := m.contextIndex.RegionScopes["east"]; ok {
+	if _, ok := m.contexts.Index.RegionScopes["east"]; ok {
 		t.Fatal("deleted resource context still exists")
 	}
-	group, ok := m.contextIndex.GroupScopes["both"]
+	group, ok := m.contexts.Index.GroupScopes["both"]
 	if !ok {
 		t.Fatal("group should remain after deleting one member")
 	}
@@ -63,7 +63,7 @@ func TestContextTableDeleteSSORegistrationCascadesToSSORolesAndCreds(t *testing.
 		CredentialID: "corp-admin",
 		Region:       "us-east-1",
 	})
-	m.creds.SSORegistrations = map[config.CredentialID]config.SSOCreds{
+	m.contexts.Creds.SSORegistrations = map[config.CredentialID]config.SSOCreds{
 		"corp-sso": {AccessToken: "access", TokenExpires: time.Now().Add(time.Hour)},
 	}
 	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
@@ -75,16 +75,16 @@ func TestContextTableDeleteSSORegistrationCascadesToSSORolesAndCreds(t *testing.
 
 	confirmContextDelete(t, &m)
 
-	if _, ok := m.contextIndex.Credentials["corp-sso"]; ok {
+	if _, ok := m.contexts.Index.Credentials["corp-sso"]; ok {
 		t.Fatal("deleted SSO registration credential still exists")
 	}
-	if _, ok := m.contextIndex.Credentials["corp-admin"]; ok {
+	if _, ok := m.contexts.Index.Credentials["corp-admin"]; ok {
 		t.Fatal("SSO role credential still exists after registration delete")
 	}
-	if _, ok := m.contextIndex.RegionScopes["corp-east"]; ok {
+	if _, ok := m.contexts.Index.RegionScopes["corp-east"]; ok {
 		t.Fatal("resource context backed by deleted credential still exists")
 	}
-	if _, ok := m.creds.SSORegistrations["corp-sso"]; ok {
+	if _, ok := m.contexts.Creds.SSORegistrations["corp-sso"]; ok {
 		t.Fatal("sensitive SSO registration creds still exist after registration delete")
 	}
 	storedCreds, err := m.store.Creds.Load()

@@ -92,7 +92,7 @@ func groupAliasForError(m *model, err listingError) string {
 	if err.GroupScopeID == m.activeGroupScopeID {
 		return m.groupAlias()
 	}
-	if group, ok := m.contextIndex.GroupScopes[err.GroupScopeID]; ok {
+	if group, ok := m.contexts.Index.GroupScopes[err.GroupScopeID]; ok {
 		if strings.TrimSpace(group.Alias) != "" {
 			return group.Alias
 		}

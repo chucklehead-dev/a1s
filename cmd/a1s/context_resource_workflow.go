@@ -48,7 +48,7 @@ func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 }
 
 func (f *contextRegionScopeFlow) openCredentialSelect(s *contextTableScreen, m *model) tea.Cmd {
-	if len(m.contextIssues) > 0 || m.contextRuntime == nil {
+	if len(m.contexts.Issues) > 0 || m.contexts.Runtime == nil {
 		m.status = "⚠ fix scope config before creating region scopes"
 		return nil
 	}
@@ -219,7 +219,7 @@ func (f *contextRegionScopeFlow) openRegionPicker(s *contextTableScreen, m *mode
 			f.addRegionItems(s, id, regionItemsFromCache(cached))
 		}
 		f.load.Begin(1)
-		cmds = append(cmds, loadCredentialRegionsCmd(id, fingerprint, m.contextRuntime.Resolver(), m.regionListerForCredential, m.scopeStore))
+		cmds = append(cmds, loadCredentialRegionsCmd(id, fingerprint, m.contexts.Runtime.Resolver(), m.regionListerForCredential, m.scopeStore))
 	}
 	f.regionTbl.SetCursor(0)
 	m.status = ""
@@ -401,7 +401,7 @@ func (f *contextRegionScopeFlow) createRegionScopes(s *contextTableScreen, m *mo
 	for _, plan := range plans {
 		aliases = append(aliases, plan.alias)
 	}
-	if conflict := firstTargetAliasConflict(m.contextIndex, aliases); conflict != "" {
+	if conflict := firstTargetAliasConflict(m.contexts.Index, aliases); conflict != "" {
 		m.status = "⚠ scope alias already exists: " + conflict
 		return nil
 	}
@@ -411,8 +411,8 @@ func (f *contextRegionScopeFlow) createRegionScopes(s *contextTableScreen, m *mo
 		if len(f.selectedCreds) > 1 {
 			groupBase = "selected"
 		}
-		groupAlias = defaultGroupAlias(groupBase, regions, m.contextIndex)
-		if _, exists := m.contextIndex.ScopeByAlias(groupAlias); exists || containsString(aliases, groupAlias) {
+		groupAlias = defaultGroupAlias(groupBase, regions, m.contexts.Index)
+		if _, exists := m.contexts.Index.ScopeByAlias(groupAlias); exists || containsString(aliases, groupAlias) {
 			m.status = "⚠ scope alias already exists: " + groupAlias
 			return nil
 		}
