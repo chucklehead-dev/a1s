@@ -13,6 +13,7 @@ import (
 type Component struct {
 	Session Session
 	Detail  DetailScreen
+	Filter  FilterScreen
 }
 
 // Options are Component construction inputs; all construction-stable.
@@ -27,6 +28,7 @@ type Options struct {
 func New(o Options) Component {
 	return Component{
 		Detail: NewDetailScreen(),
+		Filter: NewFilterScreen(),
 		Session: Session{
 			Fetch:      o.Fetch,
 			FetchCfg:   o.FetchCfg,

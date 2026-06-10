@@ -65,14 +65,14 @@ func TestResourceFilterPromptDebouncesTypedQuery(t *testing.T) {
 	if m.overlay != overlayResourceFilter {
 		t.Fatalf("overlay = %v, want resource filter", m.overlay)
 	}
-	if got := m.resourceFilter.prompt.Value(); got != "b" {
+	if got := m.browse.Filter.Value(); got != "b" {
 		t.Fatalf("prompt value = %q, want b", got)
 	}
 	if got := m.resourceList.filterQuery; got != "" {
 		t.Fatalf("filter applied before debounce: %q", got)
 	}
 
-	m = step(m, resourceFilterDebouncedMsg{Seq: m.resourceFilter.seq, Query: "bucket-beta"})
+	m = step(m, resourceFilterDebouncedMsg{Seq: m.browse.Filter.Seq(), Query: "bucket-beta"})
 
 	if got := m.resourceList.filterQuery; got != "bucket-beta" {
 		t.Fatalf("filter query = %q, want bucket-beta", got)
@@ -84,9 +84,12 @@ func TestResourceFilterPromptDebouncesTypedQuery(t *testing.T) {
 
 func TestResourceFilterIgnoresStaleDebounce(t *testing.T) {
 	m := browsingWithRows(t)
-	m.resourceFilter.seq = 2
+	// Each typed character bumps the debounce seq; type two so seq >= 2.
+	m = drive(m, hotkey('/'), hotkey('x'), hotkey('y'))
+	m = drive(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	cur := m.browse.Filter.Seq()
 
-	m = step(m, resourceFilterDebouncedMsg{Seq: 1, Query: "bucket-beta"})
+	m = step(m, resourceFilterDebouncedMsg{Seq: cur - 1, Query: "bucket-beta"})
 	if got := m.resourceList.filterQuery; got != "" {
 		t.Fatalf("stale debounce applied filter %q", got)
 	}
@@ -94,7 +97,7 @@ func TestResourceFilterIgnoresStaleDebounce(t *testing.T) {
 		t.Fatalf("rows after stale debounce = %d, want %d", got, len(sampleIDs))
 	}
 
-	m = step(m, resourceFilterDebouncedMsg{Seq: 2, Query: "bucket-beta"})
+	m = step(m, resourceFilterDebouncedMsg{Seq: cur, Query: "bucket-beta"})
 	if got := m.resourceList.filterQuery; got != "bucket-beta" {
 		t.Fatalf("latest debounce filter = %q, want bucket-beta", got)
 	}

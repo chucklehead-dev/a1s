@@ -33,7 +33,6 @@ type helpLayoutController interface {
 // surfacing as a missing controller at registry lookup.
 var (
 	_ screenController = (*resourceTypeScreen)(nil)
-	_ screenController = (*resourceFilterScreen)(nil)
 	_ screenController = (*resourceListScreen)(nil)
 	_ screenController = (*columnPickerScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
@@ -162,11 +161,11 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		prompt:       func(m *model) string { return m.resourceType.promptLine() },
 	},
 	overlayResourceFilter: {
-		get:          func(m *model) screenController { return &m.resourceFilter },
+		get:          func(m *model) screenController { return filterScreenAdapter{m} },
 		label:        "filter",
-		filterActive: func(m *model) bool { return m.resourceFilter.prompt.Focused() },
+		filterActive: func(m *model) bool { return m.browse.Filter.Focused() },
 		render:       overlayRenderPrompt,
-		prompt:       func(m *model) string { return m.resourceFilter.promptLine() },
+		prompt:       func(m *model) string { return m.browse.Filter.PromptLine() },
 		promptBorder: func() string { return filterFrameColor },
 	},
 	overlayColumns: {
