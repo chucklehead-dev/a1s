@@ -105,33 +105,6 @@ var rebindableActions = []string{
 	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "save", "help",
 }
 
-func builtinCommandAliases() []string {
-	return []string{
-		"credentials", "creds",
-		"scope", "scopes",
-		"aliases",
-		"alias",
-		"q!",
-	}
-}
-
-func builtinCommandByAlias(alias string) (string, bool) {
-	switch alias {
-	case "credentials", "creds":
-		return "credentials", true
-	case "scope", "scopes":
-		return "scope", true
-	case "aliases":
-		return "aliases", true
-	case "alias":
-		return "alias", true
-	case "q!":
-		return "q!", true
-	default:
-		return "", false
-	}
-}
-
 // bindingFor returns a pointer to the keyMap field an action name rebinds, or
 // (nil,false) for a name outside rebindableActions. It is the single mapping from
 // the config action-name vocabulary to keyMap fields; its cases must stay in step

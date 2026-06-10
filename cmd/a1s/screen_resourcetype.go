@@ -162,21 +162,10 @@ func (s *resourceTypeScreen) confirmCommandText(m *model, text string) (tea.Cmd,
 }
 
 func (s *resourceTypeScreen) runBuiltInCommand(m *model, command string) tea.Cmd {
-	switch command {
-	case "credentials":
-		return m.openContextTable(contextTableCredentials)
-	case "scope":
-		return m.openContextTable(contextTableResources)
-	case "aliases":
-		return m.openContextTable(contextTableAliases)
-	case "alias":
-		m.status = aliasCommandUsage()
-		return nil
-	case "q!":
-		return tea.Quit
-	default:
-		return nil
+	if cmd, ok := builtinCommandByAlias(command); ok && cmd.run != nil {
+		return cmd.run(m)
 	}
+	return nil
 }
 
 func (s *resourceTypeScreen) createResourceTypeAlias(m *model, alias, typeName string) tea.Cmd {

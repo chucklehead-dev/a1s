@@ -5,9 +5,98 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
+
+// builtinCommand declares one first-token built-in command. builtinCommands is
+// the single vocabulary site: the reserved-alias namespace
+// (builtinCommandAliases), alias resolution (builtinCommandByAlias), the
+// palette rows (commandPaletteItems), prompt resolution (resolveCommandText),
+// and palette dispatch (runBuiltInCommand) all derive from it. Adding a command
+// means adding one entry here.
+type builtinCommand struct {
+	name    string   // canonical name; also the palette title
+	aliases []string // accepted alternate spellings (name itself always resolves)
+	// resolve, when set, owns the command's argument grammar: it is consulted
+	// for ANY field count, before the resource-type parse. Commands without it
+	// resolve as a plain built-in intent only when typed alone; extra tokens
+	// fall through to resource parsing (so "creds x" stays an unknown-type
+	// error, exactly as before the table existed).
+	resolve func(s *resourceTypeScreen, m *model, fields []string) commandPaletteIntent
+	// run executes the command when dispatched from the palette list or a
+	// resolved built-in intent.
+	run func(m *model) tea.Cmd
+}
+
+// Populated in init() rather than a var literal because the alias command's
+// resolve closure reaches resolveCreateAliasCommand, which consults
+// builtinCommandByAlias, which reads this slice — the same static
+// initialization cycle screenRegistry documents in registry.go; an assignment
+// statement is exempt from the compiler's cycle analysis.
+var builtinCommands []builtinCommand
+
+func init() {
+	builtinCommands = []builtinCommand{
+		{
+			name:    "credentials",
+			aliases: []string{"creds"},
+			run:     func(m *model) tea.Cmd { return m.openContextTable(contextTableCredentials) },
+		},
+		{
+			name:    "scope",
+			aliases: []string{"scopes"},
+			run:     func(m *model) tea.Cmd { return m.openContextTable(contextTableResources) },
+		},
+		{
+			name: "aliases",
+			run:  func(m *model) tea.Cmd { return m.openContextTable(contextTableAliases) },
+		},
+		{
+			name: "alias",
+			resolve: func(s *resourceTypeScreen, m *model, fields []string) commandPaletteIntent {
+				return s.resolveCreateAliasCommand(m, fields)
+			},
+			// Selecting the bare palette row can't supply arguments; show usage.
+			run: func(m *model) tea.Cmd {
+				m.status = aliasCommandUsage()
+				return nil
+			},
+		},
+		{
+			name: "q!",
+			run:  func(m *model) tea.Cmd { return tea.Quit },
+		},
+	}
+}
+
+// builtinCommandAliases returns every reserved first-token spelling in
+// declaration order; config.ScopeIndex treats these as the reserved namespace
+// resource-type aliases must not shadow.
+func builtinCommandAliases() []string {
+	out := make([]string, 0, len(builtinCommands)*2)
+	for _, c := range builtinCommands {
+		out = append(out, c.name)
+		out = append(out, c.aliases...)
+	}
+	return out
+}
+
+// builtinCommandByAlias resolves a first token to its command declaration.
+func builtinCommandByAlias(alias string) (builtinCommand, bool) {
+	for _, c := range builtinCommands {
+		if alias == c.name {
+			return c, true
+		}
+		for _, a := range c.aliases {
+			if alias == a {
+				return c, true
+			}
+		}
+	}
+	return builtinCommand{}, false
+}
 
 type commandPaletteIntentKind int
 
@@ -33,13 +122,16 @@ func (s *resourceTypeScreen) resolveCommandText(m *model, text string) commandPa
 	if len(fields) == 0 {
 		return commandPaletteIntent{kind: commandPaletteNoIntent}
 	}
-	if fields[0] == "alias" {
-		return s.resolveCreateAliasCommand(m, fields)
+	if cmd, ok := builtinCommandByAlias(fields[0]); ok {
+		if cmd.resolve != nil {
+			return cmd.resolve(s, m, fields)
+		}
+		if len(fields) == 1 {
+			return commandPaletteIntent{kind: commandPaletteBuiltInIntent, command: cmd.name}
+		}
+		// Extra tokens after a no-arg built-in fall through to resource parsing.
 	}
 	if len(fields) == 1 {
-		if command, ok := builtinCommandByAlias(fields[0]); ok {
-			return commandPaletteIntent{kind: commandPaletteBuiltInIntent, command: command}
-		}
 		return commandPaletteIntent{kind: commandPaletteNoIntent}
 	}
 	if len(fields) > 2 {
@@ -128,16 +220,9 @@ func (i commandPaletteItem) FilterValue() string {
 }
 
 func commandPaletteItems(resourceTypes []list.Item) []list.Item {
-	commands := []commandPaletteItem{
-		{command: "credentials", title: "credentials", aliases: []string{"creds"}},
-		{command: "scope", title: "scope", aliases: []string{"scopes"}},
-		{command: "aliases", title: "aliases"},
-		{command: "alias", title: "alias"},
-		{command: "q!", title: "q!"},
-	}
-	out := make([]list.Item, 0, len(commands)+len(resourceTypes))
-	for _, item := range commands {
-		out = append(out, item)
+	out := make([]list.Item, 0, len(builtinCommands)+len(resourceTypes))
+	for _, c := range builtinCommands {
+		out = append(out, commandPaletteItem{command: c.name, title: c.name, aliases: c.aliases})
 	}
 	return append(out, resourceTypes...)
 }
