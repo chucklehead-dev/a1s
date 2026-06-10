@@ -364,7 +364,7 @@ func TestSubmitUpdateAttributesMutationToEditOrigin(t *testing.T) {
 	m.mutate.EditSess.Identifier = "shared-id"
 	m.mutate.EditSess.Patch = `[{"op":"replace","path":"/VersioningStatus","value":"Enabled"}]`
 
-	cmd := m.submitUpdate()
+	cmd := m.mutate.SubmitUpdate(&m)
 	if cmd == nil {
 		t.Fatal("expected submitUpdate to issue a command")
 	}

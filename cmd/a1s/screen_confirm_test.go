@@ -354,7 +354,7 @@ func TestSubmitCreateAttributesMutationToSelectedGroupOrigin(t *testing.T) {
 	m.mutate.CreateSess.ScopeKey = west.CacheKey()
 	m.mutate.CreateSess.Desired = `{"BucketName":"b"}`
 
-	cmd := m.submitCreate()
+	cmd := m.mutate.SubmitCreate(&m)
 	if cmd == nil {
 		t.Fatal("expected submitCreate to issue a command")
 	}

@@ -60,13 +60,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.mutate.HandleEditorClosed(&m, msg)
 
 	case mutationStartedMsg:
-		return m, m.handleMutationStarted(msg)
+		return m, m.mutate.HandleMutationStarted(&m, msg)
 
 	case mutationStartErrMsg:
-		return m, m.handleMutationStartErr(msg)
+		return m, m.mutate.HandleMutationStartErr(&m, msg)
 
 	case mutationDoneMsg:
-		return m, m.handleMutationDone(msg)
+		return m, m.mutate.HandleMutationDone(&m, msg)
 
 	case deleteBatchStartedMsg:
 		return m, m.handleDeleteBatchStarted(msg)

@@ -30,9 +30,9 @@ func (a confirmAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 			// here (submitDeleteBatch no-ops defensively if it is not).
 			return m.submitDeleteBatch()
 		case mutate.ConfirmUpdate:
-			return m.submitUpdate()
+			return m.mutate.SubmitUpdate(m)
 		default:
-			return m.submitCreate()
+			return m.mutate.SubmitCreate(m)
 		}
 	case "e":
 		switch s.Kind {
