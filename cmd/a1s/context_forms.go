@@ -186,39 +186,6 @@ func (s *contextTableScreen) openFormPrompt(m *model, mode contextTableMode, f *
 	return f.Focus(focus)
 }
 
-func (s *contextTableScreen) updateGroupPrompt(m *model, msg tea.Msg) tea.Cmd {
-	if km, ok := msg.(tea.KeyPressMsg); ok {
-		switch km.String() {
-		case "enter":
-			return s.submitGroup(m)
-		case "esc":
-			s.mode = contextTableModeTable
-			s.groupIDs = nil
-			s.forms.group.Blur()
-			m.status = "group creation cancelled"
-			return nil
-		}
-	}
-	return s.forms.group.Update(msg)
-}
-
-func (s *contextTableScreen) openGroupPrompt(m *model) tea.Cmd {
-	ids := s.selectedRegionScopeIDs()
-	if len(ids) == 0 {
-		m.status = "⚠ mark or select region scopes to group"
-		return nil
-	}
-	if len(m.contextIssues) > 0 {
-		m.status = "⚠ fix scope config before creating groups"
-		return nil
-	}
-	s.mode = contextTableModeGroupPrompt
-	s.groupIDs = ids
-	s.forms.group.SetValue(contextGroupAliasField, "")
-	m.status = ""
-	return s.forms.group.Focus(contextGroupAliasField)
-}
-
 func (s *contextTableScreen) promptView(m *model) (string, bool) {
 	modal := func(raw string) (string, bool) {
 		return framedModal(raw, s.w, s.h), true
@@ -274,17 +241,7 @@ func (s *contextTableScreen) promptView(m *model) (string, bool) {
 		return modal(formPromptView(s.sdkPromptSpec()))
 	}
 	if s.mode == contextTableModeGroupPrompt {
-		return modal(strings.Join([]string{
-			accentStyle.Render("Create Group Scope"),
-			"",
-			dimStyle.Render("Members"),
-			strings.Join(resourceContextAliases(m, s.groupIDs), ", "),
-			"",
-			dimStyle.Render("Alias"),
-			s.forms.group.InputView(contextGroupAliasField),
-			"",
-			dimStyle.Render("enter create | esc cancel"),
-		}, "\n"))
+		return modal(s.groupPromptView(m))
 	}
 	return "", false
 }
