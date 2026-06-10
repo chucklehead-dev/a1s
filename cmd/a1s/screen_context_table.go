@@ -36,6 +36,10 @@ const (
 	contextTableModeResourceCredentialSelect
 	contextTableModeResourceRegionPicker
 	contextTableModeDeletePrompt
+
+	// contextTableModeEnd marks the end of the enum for registry-completeness
+	// tests; keep it last when adding modes.
+	contextTableModeEnd
 )
 
 func (mode contextTableMode) resourceContextFlow() bool {
@@ -152,46 +156,24 @@ func (s *contextTableScreen) setSize(w, h int) {
 		h = 1
 	}
 	s.tbl.SetHeight(h)
-	switch s.mode {
-	case contextTableModeA1SSSOAccountRoles:
-		s.ssoRoleFlow.tbl.SetSize(w, h)
-		s.ssoRoleFlow.tbl.SetColumns(s.a1sAccountRoleColumns())
-	case contextTableModeSSORegistrationModal:
-		s.tbl.SetColumns(s.columns())
-	case contextTableModeResourceCredentialSelect:
-		s.regionFlow.credentialTbl.SetSize(w, h)
-		s.regionFlow.credentialTbl.SetColumns(s.resCredentialColumns())
-	case contextTableModeResourceRegionPicker:
-		s.regionFlow.regionTbl.SetSize(w, h)
-		s.regionFlow.regionTbl.SetColumns(s.resRegionColumns())
-	default:
-		s.tbl.SetColumns(s.columns())
+	if e, ok := contextModeRegistry[s.mode]; ok && e.setSize != nil {
+		e.setSize(s, w, h)
+		return
 	}
+	s.tbl.SetColumns(s.columns())
 }
 
 func (s *contextTableScreen) update(m *model, msg tea.Msg) tea.Cmd {
-	switch s.mode {
-	case contextTableModeGroupPrompt:
-		return s.updateGroupPrompt(m, msg)
-	case contextTableModeSDKPrompt:
-		return s.updateSDKPrompt(m, msg)
-	case contextTableModeAssumeRolePrompt:
-		return s.updateAssumeRolePrompt(m, msg)
-	case contextTableModeSSOPrompt:
-		return s.updateSSOPrompt(m, msg)
-	case contextTableModeA1SSSOAccountRoles:
-		return s.updateA1SSSOAccountRoles(m, msg)
-	case contextTableModeA1SSOAliasPrompt:
-		return s.updateA1SSOAliasPrompt(m, msg)
-	case contextTableModeSSORegistrationModal:
-		return s.updateSSORegistrationModal(m, msg)
-	case contextTableModeRenamePrompt:
-		return s.updateRenamePrompt(m, msg)
-	case contextTableModeResourceCredentialSelect, contextTableModeResourceRegionPicker:
-		return s.updateRegionScopePrompt(m, msg)
-	case contextTableModeDeletePrompt:
-		return s.updateDeletePrompt(m, msg)
+	if e, ok := contextModeRegistry[s.mode]; ok {
+		return e.update(s, m, msg)
 	}
+	return s.updateTableMode(m, msg)
+}
+
+// updateTableMode is the base table's own interaction: marks, delete, the
+// per-kind creation hotkeys, and cursor movement. Modal modes interpose via
+// contextModeRegistry before any of this runs.
+func (s *contextTableScreen) updateTableMode(m *model, msg tea.Msg) tea.Cmd {
 	if km, ok := msg.(tea.KeyPressMsg); ok {
 		if s.kind == contextTableCredentials {
 			if resourceMarkRangeKey(km) {

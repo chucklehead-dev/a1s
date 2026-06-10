@@ -186,64 +186,45 @@ func (s *contextTableScreen) openFormPrompt(m *model, mode contextTableMode, f *
 	return f.Focus(focus)
 }
 
+// promptView renders the active mode's modal body (framed); table mode — the
+// only mode without a registry entry — renders the underlying table instead.
 func (s *contextTableScreen) promptView(m *model) (string, bool) {
-	modal := func(raw string) (string, bool) {
-		return framedModal(raw, s.w, s.h), true
+	e, ok := contextModeRegistry[s.mode]
+	if !ok || e.promptView == nil {
+		return "", false
 	}
-	if s.mode == contextTableModeDeletePrompt {
-		return modal(s.deletePromptView())
+	return framedModal(e.promptView(s, m), s.w, s.h), true
+}
+
+func (s *contextTableScreen) ssoAccountRolesPromptView(*model) string {
+	if s.ssoRoleFlow.load.Active() && len(s.ssoRoleFlow.rows) == 0 {
+		return dimStyle.Render("loading account/role combinations…")
 	}
-	if s.mode == contextTableModeAssumeRolePrompt {
-		return modal(formPromptView(s.assumeRolePromptSpec()))
+	if s.ssoRoleFlow.err != "" && len(s.ssoRoleFlow.rows) == 0 {
+		return errStyle.Render("⚠ could not load account/role combinations:\n\n" + s.ssoRoleFlow.err)
 	}
-	if s.mode.resourceContextFlow() {
-		return modal(s.resourceContextFlowView(m))
+	if len(s.ssoRoleFlow.rows) == 0 {
+		return dimStyle.Render("no account/role combinations available")
 	}
-	if s.mode == contextTableModeA1SSSOAccountRoles {
-		if s.ssoRoleFlow.load.Active() && len(s.ssoRoleFlow.rows) == 0 {
-			return modal(dimStyle.Render("loading account/role combinations…"))
-		}
-		if s.ssoRoleFlow.err != "" && len(s.ssoRoleFlow.rows) == 0 {
-			return modal(errStyle.Render("⚠ could not load account/role combinations:\n\n" + s.ssoRoleFlow.err))
-		}
-		if len(s.ssoRoleFlow.rows) == 0 {
-			return modal(dimStyle.Render("no account/role combinations available"))
-		}
-		lines := []string{
-			accentStyle.Render("Create SSO Role Credentials"),
-		}
-		if s.ssoRoleFlow.load.Active() {
-			lines = append(lines, dimStyle.Render("refreshing account/role combinations..."))
-		}
-		lines = append(lines, "", s.ssoRoleFlow.tbl.View())
-		return modal(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	lines := []string{
+		accentStyle.Render("Create SSO Role Credentials"),
 	}
-	if s.mode == contextTableModeA1SSOAliasPrompt {
-		return modal(strings.Join([]string{
-			accentStyle.Render("Rename SSO Role Alias"),
-			"",
-			dimStyle.Render("Alias"),
-			s.forms.rename.InputView(contextRenameAliasField),
-			"",
-			dimStyle.Render("enter save | esc cancel"),
-		}, "\n"))
+	if s.ssoRoleFlow.load.Active() {
+		lines = append(lines, dimStyle.Render("refreshing account/role combinations..."))
 	}
-	if s.mode == contextTableModeSSORegistrationModal {
-		return modal(s.ssoRegistrationModalView(m))
-	}
-	if s.mode == contextTableModeRenamePrompt {
-		return modal(s.renamePromptView())
-	}
-	if s.mode == contextTableModeSSOPrompt {
-		return modal(formPromptView(s.ssoPromptSpec()))
-	}
-	if s.mode == contextTableModeSDKPrompt {
-		return modal(formPromptView(s.sdkPromptSpec()))
-	}
-	if s.mode == contextTableModeGroupPrompt {
-		return modal(s.groupPromptView(m))
-	}
-	return "", false
+	lines = append(lines, "", s.ssoRoleFlow.tbl.View())
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
+func (s *contextTableScreen) ssoAliasPromptView(*model) string {
+	return strings.Join([]string{
+		accentStyle.Render("Rename SSO Role Alias"),
+		"",
+		dimStyle.Render("Alias"),
+		s.forms.rename.InputView(contextRenameAliasField),
+		"",
+		dimStyle.Render("enter save | esc cancel"),
+	}, "\n")
 }
 
 func formPromptView(prompt contextFormPrompt) string {
