@@ -95,20 +95,6 @@ func newContextTableForms() contextTableForms {
 	}
 }
 
-func (s *contextTableScreen) sdkPromptSpec() contextFormPrompt {
-	return contextFormPrompt{
-		form:         &s.forms.sdk,
-		title:        "Create SDK Credential",
-		footer:       "enter create | tab switch | esc cancel",
-		cancelStatus: "SDK credential creation cancelled",
-		fields: []contextFormPromptField{
-			{name: contextSDKAliasField, label: "Alias"},
-			{name: contextSDKProfileField, label: "Profile"},
-		},
-		submit: s.submitSDKCredential,
-	}
-}
-
 func (s *contextTableScreen) ssoPromptSpec() contextFormPrompt {
 	return contextFormPrompt{
 		form:         &s.forms.sso,
@@ -262,21 +248,6 @@ func (s *contextTableScreen) openSSOPrompt(m *model) tea.Cmd {
 		contextPromptValue{name: contextSSOAliasField, value: ""},
 		contextPromptValue{name: contextSSOStartURLField, value: ""},
 		contextPromptValue{name: contextSSORegionField, value: defaultRegions[0]},
-	)
-}
-
-func (s *contextTableScreen) updateSDKPrompt(m *model, msg tea.Msg) tea.Cmd {
-	return s.updateFormPrompt(m, msg, s.sdkPromptSpec())
-}
-
-func (s *contextTableScreen) openSDKPrompt(m *model) tea.Cmd {
-	if len(m.contextIssues) > 0 {
-		m.status = "⚠ fix scope config before creating credentials"
-		return nil
-	}
-	return s.openFormPrompt(m, contextTableModeSDKPrompt, &s.forms.sdk, contextSDKAliasField,
-		contextPromptValue{name: contextSDKAliasField, value: ""},
-		contextPromptValue{name: contextSDKProfileField, value: ""},
 	)
 }
 
