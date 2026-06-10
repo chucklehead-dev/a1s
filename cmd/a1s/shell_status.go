@@ -106,12 +106,12 @@ func (s contextTableScreen) loadingStatusText() string {
 		}
 		return status
 	case contextTableModeResourceRegionPicker:
-		if !s.resLoad.Active() {
+		if !s.regionFlow.load.Active() {
 			return ""
 		}
-		status := s.resLoad.Summary("regions")
-		if len(s.resRegions) > 0 {
-			status += fmt.Sprintf(", %d regions", len(s.resRegions))
+		status := s.regionFlow.load.Summary("regions")
+		if len(s.regionFlow.regions) > 0 {
+			status += fmt.Sprintf(", %d regions", len(s.regionFlow.regions))
 		}
 		return status
 	default:

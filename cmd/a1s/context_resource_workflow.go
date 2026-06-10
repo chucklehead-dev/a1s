@@ -10,7 +10,35 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
+
+type contextRegionScopeFlow struct {
+	credentialIDs   []config.CredentialID
+	credentialRows  []table.Row
+	credentialTbl   tableview.Model[config.CredentialID]
+	selectedCred    config.CredentialID
+	selectedCreds   []config.CredentialID
+	credentialAlias string
+	fingerprint     string
+	fingerprints    map[config.CredentialID]string
+	regionSources   map[string][]config.CredentialID
+	load            loadProgress
+	regions         []regionItem
+	regionTbl       tableview.Model[string]
+	err             string
+}
+
+func newContextRegionScopeFlow() contextRegionScopeFlow {
+	return contextRegionScopeFlow{
+		credentialTbl: newAppTableView[config.CredentialID](),
+		regionTbl:     newAppTableView[string](),
+	}
+}
+
+func (f *contextRegionScopeFlow) reset() {
+	*f = newContextRegionScopeFlow()
+}
 
 func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 	if len(m.contextIssues) > 0 || m.contextRuntime == nil {
@@ -18,13 +46,13 @@ func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 		return nil
 	}
 	s.mode = contextTableModeResourceCredentialSelect
-	s.resCredentialIDs = make([]config.CredentialID, 0, len(m.cfg.Credentials))
+	s.regionFlow.credentialIDs = make([]config.CredentialID, 0, len(m.cfg.Credentials))
 	rows := make([]table.Row, 0, len(m.cfg.Credentials))
 	for _, credential := range m.cfg.Credentials {
 		if credential.Provider == config.CredentialProviderSSORegistration {
 			continue
 		}
-		s.resCredentialIDs = append(s.resCredentialIDs, credential.ID)
+		s.regionFlow.credentialIDs = append(s.regionFlow.credentialIDs, credential.ID)
 		rows = append(rows, table.Row{
 			firstNonEmpty(credential.Alias, string(credential.ID)),
 			credentialContextParent(m, credential),
@@ -32,48 +60,48 @@ func (s *contextTableScreen) openResourceCredentialSelect(m *model) tea.Cmd {
 			credentialContextDetails(m, credential),
 		})
 	}
-	if len(s.resCredentialIDs) == 0 {
+	if len(s.regionFlow.credentialIDs) == 0 {
 		m.status = "⚠ create an AWS-resolving credential before creating region scopes"
 		return nil
 	}
-	s.resCredentialTbl = newAppTableView[config.CredentialID]()
+	s.regionFlow.credentialTbl = newAppTableView[config.CredentialID]()
 	if s.h < 1 {
-		s.resCredentialTbl.SetSize(s.w, 1)
+		s.regionFlow.credentialTbl.SetSize(s.w, 1)
 	} else {
-		s.resCredentialTbl.SetSize(s.w, s.h)
+		s.regionFlow.credentialTbl.SetSize(s.w, s.h)
 	}
-	s.resSelectedCred = ""
-	s.resSelectedCreds = nil
-	s.resCredentialRows = rows
-	s.resCredentialAlias = ""
-	s.resFingerprint = ""
-	s.resFingerprints = nil
-	s.resRegionSources = nil
-	s.resLoad.Reset()
-	s.resRegions = nil
-	s.resRegionTbl = newAppTableView[string]()
-	s.resErr = ""
+	s.regionFlow.selectedCred = ""
+	s.regionFlow.selectedCreds = nil
+	s.regionFlow.credentialRows = rows
+	s.regionFlow.credentialAlias = ""
+	s.regionFlow.fingerprint = ""
+	s.regionFlow.fingerprints = nil
+	s.regionFlow.regionSources = nil
+	s.regionFlow.load.Reset()
+	s.regionFlow.regions = nil
+	s.regionFlow.regionTbl = newAppTableView[string]()
+	s.regionFlow.err = ""
 	s.rebuildResourceCredentialRows()
-	s.resCredentialTbl.SetCursor(0)
+	s.regionFlow.credentialTbl.SetCursor(0)
 	m.status = ""
 	return nil
 }
 
 func (s *contextTableScreen) rebuildResourceCredentialRows() {
-	rows := make([]table.Row, 0, len(s.resCredentialRows))
-	keys := make([]config.CredentialID, 0, len(s.resCredentialRows))
-	for i, row := range s.resCredentialRows {
+	rows := make([]table.Row, 0, len(s.regionFlow.credentialRows))
+	keys := make([]config.CredentialID, 0, len(s.regionFlow.credentialRows))
+	for i, row := range s.regionFlow.credentialRows {
 		mark := ""
-		if i < len(s.resCredentialIDs) && s.resCredentialTbl.Marked(s.resCredentialIDs[i]) {
+		if i < len(s.regionFlow.credentialIDs) && s.regionFlow.credentialTbl.Marked(s.regionFlow.credentialIDs[i]) {
 			mark = "*"
 		}
 		out := append(table.Row{mark}, row...)
 		rows = append(rows, out)
-		if i < len(s.resCredentialIDs) {
-			keys = append(keys, s.resCredentialIDs[i])
+		if i < len(s.regionFlow.credentialIDs) {
+			keys = append(keys, s.regionFlow.credentialIDs[i])
 		}
 	}
-	s.resCredentialTbl.SetData(s.resCredentialColumns(), rows, keys)
+	s.regionFlow.credentialTbl.SetData(s.resCredentialColumns(), rows, keys)
 }
 
 func (s *contextTableScreen) updateRegionScopeFlow(m *model, msg tea.Msg) tea.Cmd {
@@ -115,28 +143,28 @@ func (s *contextTableScreen) updateResourceCredentialSelect(m *model, msg tea.Ms
 		}
 	}
 	var cmd tea.Cmd
-	cmd = s.resCredentialTbl.Update(msg)
+	cmd = s.regionFlow.credentialTbl.Update(msg)
 	return cmd
 }
 
 func (s *contextTableScreen) selectedResourceCredentialIDs() []config.CredentialID {
-	return s.resCredentialTbl.MarkedOrSelected(selectableResourceCredential)
+	return s.regionFlow.credentialTbl.MarkedOrSelected(selectableResourceCredential)
 }
 
 func (s *contextTableScreen) toggleCurrentResourceCredentialMark() {
-	if s.resCredentialTbl.ToggleMark(selectableResourceCredential) {
+	if s.regionFlow.credentialTbl.ToggleMark(selectableResourceCredential) {
 		s.rebuildResourceCredentialRows()
 	}
 }
 
 func (s *contextTableScreen) markResourceCredentialRangeToCursor() {
-	if s.resCredentialTbl.MarkRange(selectableResourceCredential) {
+	if s.regionFlow.credentialTbl.MarkRange(selectableResourceCredential) {
 		s.rebuildResourceCredentialRows()
 	}
 }
 
 func (s *contextTableScreen) clearResourceCredentialMarks() {
-	if s.resCredentialTbl.ClearMarks() {
+	if s.regionFlow.credentialTbl.ClearMarks() {
 		s.rebuildResourceCredentialRows()
 	}
 }
@@ -147,38 +175,38 @@ func selectableResourceCredential(_ int, id config.CredentialID) bool {
 
 func (s *contextTableScreen) openResourceRegionPicker(m *model, ids []config.CredentialID) tea.Cmd {
 	s.mode = contextTableModeResourceRegionPicker
-	s.resSelectedCred = ""
+	s.regionFlow.selectedCred = ""
 	if len(ids) == 1 {
-		s.resSelectedCred = ids[0]
+		s.regionFlow.selectedCred = ids[0]
 	}
-	s.resSelectedCreds = append([]config.CredentialID(nil), ids...)
-	s.resCredentialAlias = resourceCredentialSelectionLabel(m, ids)
-	s.resFingerprints = make(map[config.CredentialID]string, len(ids))
-	s.resFingerprint = ""
-	s.resRegionTbl = newAppTableView[string]()
+	s.regionFlow.selectedCreds = append([]config.CredentialID(nil), ids...)
+	s.regionFlow.credentialAlias = resourceCredentialSelectionLabel(m, ids)
+	s.regionFlow.fingerprints = make(map[config.CredentialID]string, len(ids))
+	s.regionFlow.fingerprint = ""
+	s.regionFlow.regionTbl = newAppTableView[string]()
 	if s.h < 1 {
-		s.resRegionTbl.SetSize(s.w, 1)
+		s.regionFlow.regionTbl.SetSize(s.w, 1)
 	} else {
-		s.resRegionTbl.SetSize(s.w, s.h)
+		s.regionFlow.regionTbl.SetSize(s.w, s.h)
 	}
-	s.resRegionSources = make(map[string][]config.CredentialID)
-	s.resLoad.Reset()
-	s.resErr = ""
+	s.regionFlow.regionSources = make(map[string][]config.CredentialID)
+	s.regionFlow.load.Reset()
+	s.regionFlow.err = ""
 	s.setResourceRegionRows(nil)
 	cmds := make([]tea.Cmd, 0, len(ids)+1)
 	for _, id := range ids {
 		fingerprint := credentialContextFingerprint(m.cfg, id)
-		s.resFingerprints[id] = fingerprint
+		s.regionFlow.fingerprints[id] = fingerprint
 		if len(ids) == 1 {
-			s.resFingerprint = fingerprint
+			s.regionFlow.fingerprint = fingerprint
 		}
 		if cached, ok := m.scopeStore.GetCredentialRegions(string(id), fingerprint); ok {
 			s.addResourceRegionItems(id, regionItemsFromCache(cached))
 		}
-		s.resLoad.Begin(1)
+		s.regionFlow.load.Begin(1)
 		cmds = append(cmds, loadCredentialRegionsCmd(id, fingerprint, m.contextRuntime.resolver, m.regionListerForCredential, m.scopeStore))
 	}
-	s.resRegionTbl.SetCursor(0)
+	s.regionFlow.regionTbl.SetCursor(0)
 	m.status = ""
 	m.spinnerActive = true
 	return tea.Batch(append([]tea.Cmd{m.spinner.Tick}, cmds...)...)
@@ -191,7 +219,7 @@ func (s *contextTableScreen) updateResourceRegionPicker(m *model, msg tea.Msg) t
 			return nil
 		}
 		s.finishResourceRegionLoad(m)
-		s.resErr = ""
+		s.regionFlow.err = ""
 		s.addResourceRegionItems(msg.credentialContextID, msg.items)
 		return nil
 	case credentialRegionsLoadErrMsg:
@@ -205,8 +233,8 @@ func (s *contextTableScreen) updateResourceRegionPicker(m *model, msg tea.Msg) t
 		}) {
 			return nil
 		}
-		s.resErr = formatAWSError(msg.err)
-		if len(s.resRegions) > 0 {
+		s.regionFlow.err = formatAWSError(msg.err)
+		if len(s.regionFlow.regions) > 0 {
 			m.status = "⚠ could not refresh regions; using cached regions"
 		}
 		return nil
@@ -230,24 +258,24 @@ func (s *contextTableScreen) updateResourceRegionPicker(m *model, msg tea.Msg) t
 		}
 	}
 	var cmd tea.Cmd
-	cmd = s.resRegionTbl.Update(msg)
+	cmd = s.regionFlow.regionTbl.Update(msg)
 	return cmd
 }
 
 func (s *contextTableScreen) finishResourceRegionLoad(m *model) {
-	s.resLoad.Finish()
-	m.spinnerActive = s.resLoad.Active()
+	s.regionFlow.load.Finish()
+	m.spinnerActive = s.regionFlow.load.Active()
 }
 
 func (s *contextTableScreen) resourceRegionFingerprintMatches(id config.CredentialID, fingerprint string) bool {
-	if len(s.resFingerprints) > 0 {
-		return fingerprint == s.resFingerprints[id]
+	if len(s.regionFlow.fingerprints) > 0 {
+		return fingerprint == s.regionFlow.fingerprints[id]
 	}
-	return id == s.resSelectedCred && fingerprint == s.resFingerprint
+	return id == s.regionFlow.selectedCred && fingerprint == s.regionFlow.fingerprint
 }
 
 func (s *contextTableScreen) setResourceRegionRows(items []regionItem) {
-	s.resRegions = dedupeRegionItems(items)
+	s.regionFlow.regions = dedupeRegionItems(items)
 	s.rebuildResourceRegionRows()
 }
 
@@ -257,12 +285,12 @@ func (s *contextTableScreen) addResourceRegionItems(id config.CredentialID, item
 		if name == "" {
 			continue
 		}
-		if !containsCredentialID(s.resRegionSources[name], id) {
-			s.resRegionSources[name] = append(s.resRegionSources[name], id)
+		if !containsCredentialID(s.regionFlow.regionSources[name], id) {
+			s.regionFlow.regionSources[name] = append(s.regionFlow.regionSources[name], id)
 		}
 	}
-	regions := make([]regionItem, 0, len(s.resRegionSources))
-	for name := range s.resRegionSources {
+	regions := make([]regionItem, 0, len(s.regionFlow.regionSources))
+	for name := range s.regionFlow.regionSources {
 		regions = append(regions, regionItem{name: name})
 	}
 	s.setResourceRegionRows(regions)
@@ -289,34 +317,34 @@ func dedupeRegionItems(items []regionItem) []regionItem {
 }
 
 func (s *contextTableScreen) rebuildResourceRegionRows() {
-	rows := make([]table.Row, 0, len(s.resRegions))
-	keys := make([]string, 0, len(s.resRegions))
-	for _, item := range s.resRegions {
+	rows := make([]table.Row, 0, len(s.regionFlow.regions))
+	keys := make([]string, 0, len(s.regionFlow.regions))
+	for _, item := range s.regionFlow.regions {
 		key := strings.TrimSpace(item.name)
 		mark := ""
-		if s.resRegionTbl.Marked(key) {
+		if s.regionFlow.regionTbl.Marked(key) {
 			mark = "*"
 		}
 		rows = append(rows, table.Row{mark, item.name})
 		keys = append(keys, key)
 	}
-	s.resRegionTbl.SetData(s.resRegionColumns(), rows, keys)
+	s.regionFlow.regionTbl.SetData(s.resRegionColumns(), rows, keys)
 }
 
 func (s *contextTableScreen) toggleCurrentResourceRegionMark() {
-	if s.resRegionTbl.ToggleMark(selectableResourceRegion) {
+	if s.regionFlow.regionTbl.ToggleMark(selectableResourceRegion) {
 		s.rebuildResourceRegionRows()
 	}
 }
 
 func (s *contextTableScreen) markResourceRegionRangeToCursor() {
-	if s.resRegionTbl.MarkRange(selectableResourceRegion) {
+	if s.regionFlow.regionTbl.MarkRange(selectableResourceRegion) {
 		s.rebuildResourceRegionRows()
 	}
 }
 
 func (s *contextTableScreen) clearResourceRegionMarks() {
-	if s.resRegionTbl.ClearMarks() {
+	if s.regionFlow.regionTbl.ClearMarks() {
 		s.rebuildResourceRegionRows()
 	}
 }
@@ -326,7 +354,7 @@ func selectableResourceRegion(_ int, region string) bool {
 }
 
 func (s *contextTableScreen) selectedResourceRegions() []string {
-	return s.resRegionTbl.MarkedOrSelected(selectableResourceRegion)
+	return s.regionFlow.regionTbl.MarkedOrSelected(selectableResourceRegion)
 }
 
 func (s *contextTableScreen) submitSelectedResourceRegions(m *model) tea.Cmd {
@@ -360,8 +388,8 @@ func (s *contextTableScreen) createRegionScopesForRegions(m *model, regions []st
 	}
 	groupAlias := ""
 	if len(plans) > 1 {
-		groupBase := s.resCredentialAlias
-		if len(s.resSelectedCreds) > 1 {
+		groupBase := s.regionFlow.credentialAlias
+		if len(s.regionFlow.selectedCreds) > 1 {
 			groupBase = "selected"
 		}
 		groupAlias = defaultGroupAlias(groupBase, regions, m.contextIndex)
@@ -423,8 +451,8 @@ func (s *contextTableScreen) createRegionScopesForRegions(m *model, regions []st
 func (s *contextTableScreen) regionScopeCreatePlans(m *model, regions []string) []regionScopeCreatePlan {
 	plans := make([]regionScopeCreatePlan, 0)
 	for _, region := range regions {
-		for _, credentialID := range s.resRegionSources[region] {
-			if !containsCredentialID(s.resSelectedCreds, credentialID) {
+		for _, credentialID := range s.regionFlow.regionSources[region] {
+			if !containsCredentialID(s.regionFlow.selectedCreds, credentialID) {
 				continue
 			}
 			credentialAlias := credentialAlias(m, credentialID)
@@ -466,22 +494,22 @@ func (s *contextTableScreen) resourceContextFlowView(m *model) string {
 		return lipgloss.JoinVertical(lipgloss.Left,
 			accentStyle.Render("Choose Credential"),
 			"",
-			s.resCredentialTbl.View(),
+			s.regionFlow.credentialTbl.View(),
 		)
 	}
 	if s.mode == contextTableModeResourceRegionPicker {
 		lines := []string{
 			accentStyle.Render("Create Region Scopes"),
-			dimStyle.Render("Credential: " + s.resCredentialAlias),
+			dimStyle.Render("Credential: " + s.regionFlow.credentialAlias),
 		}
-		if s.resLoad.Active() {
+		if s.regionFlow.load.Active() {
 			lines = append(lines, dimStyle.Render("refreshing enabled regions..."))
 		}
-		if s.resErr != "" {
-			lines = append(lines, errStyle.Render("⚠ could not refresh regions: "+s.resErr))
+		if s.regionFlow.err != "" {
+			lines = append(lines, errStyle.Render("⚠ could not refresh regions: "+s.regionFlow.err))
 		}
-		lines = append(lines, "", s.resRegionTbl.View())
-		if len(s.resRegions) == 0 {
+		lines = append(lines, "", s.regionFlow.regionTbl.View())
+		if len(s.regionFlow.regions) == 0 {
 			lines = append(lines, dimStyle.Render("no enabled regions available"))
 		}
 		return lipgloss.JoinVertical(lipgloss.Left, lines...)

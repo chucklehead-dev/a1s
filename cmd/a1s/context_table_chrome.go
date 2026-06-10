@@ -321,7 +321,7 @@ func fitColumnWidth(title string, rows []table.Row, index, minWidth, maxWidth in
 }
 
 func (s *contextTableScreen) resCredentialAliasWidth() int {
-	return fitColumnWidth("Alias", s.resCredentialRows, 0, 8, 28)
+	return fitColumnWidth("Alias", s.regionFlow.credentialRows, 0, 8, 28)
 }
 
 func (s *contextTableScreen) scopeAliasWidth(width int) int {

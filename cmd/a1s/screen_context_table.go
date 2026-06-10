@@ -43,61 +43,48 @@ func (mode contextTableMode) resourceContextFlow() bool {
 }
 
 type contextTableScreen struct {
-	kind               contextTableKind
-	mode               contextTableMode
-	tbl                table.Model
-	baseRows           []table.Row
-	rows               []table.Row
-	target             []config.ScopeRef
-	marks              selection.Model[config.ScopeRef]
-	forms              contextTableForms
-	groupIDs           []config.RegionScopeID
-	credentialIDs      []config.CredentialID
-	credentialMarks    selection.Model[config.CredentialID]
-	a1sSsoIDs          []config.CredentialID
-	a1sSelectedSso     config.CredentialID
-	a1sFingerprints    map[config.CredentialID]string
-	a1sLoad            loadProgress
-	a1sAccountsKnown   int
-	a1sAccountsDone    int
-	a1sFreshStarted    map[config.CredentialID]bool
-	a1sFreshPrior      map[string]a1sAccountRoleRow
-	a1sRows            []a1sAccountRoleRow
-	a1sTbl             tableview.Model[string]
-	a1sRenameIndex     int
-	a1sErr             string
-	renameTarget       config.ScopeRef
-	renameCredID       config.CredentialID
-	ssoRegistrationID  config.CredentialID
-	ssoRegistration    *ssoClient
-	ssoAuthURI         string
-	ssoAuthParams      deviceAuthParams
-	ssoAuthWaiting     bool
-	ssoAuthErr         string
-	resCredentialIDs   []config.CredentialID
-	resCredentialRows  []table.Row
-	resCredentialTbl   tableview.Model[config.CredentialID]
-	resSelectedCred    config.CredentialID
-	resSelectedCreds   []config.CredentialID
-	resCredentialAlias string
-	resFingerprint     string
-	resFingerprints    map[config.CredentialID]string
-	resRegionSources   map[string][]config.CredentialID
-	resLoad            loadProgress
-	resRegions         []regionItem
-	resRegionTbl       tableview.Model[string]
-	resErr             string
-	deletePlan         contextDeletePlan
-	w, h               int
+	kind              contextTableKind
+	mode              contextTableMode
+	tbl               table.Model
+	baseRows          []table.Row
+	rows              []table.Row
+	target            []config.ScopeRef
+	marks             selection.Model[config.ScopeRef]
+	forms             contextTableForms
+	groupIDs          []config.RegionScopeID
+	credentialIDs     []config.CredentialID
+	credentialMarks   selection.Model[config.CredentialID]
+	a1sSsoIDs         []config.CredentialID
+	a1sSelectedSso    config.CredentialID
+	a1sFingerprints   map[config.CredentialID]string
+	a1sLoad           loadProgress
+	a1sAccountsKnown  int
+	a1sAccountsDone   int
+	a1sFreshStarted   map[config.CredentialID]bool
+	a1sFreshPrior     map[string]a1sAccountRoleRow
+	a1sRows           []a1sAccountRoleRow
+	a1sTbl            tableview.Model[string]
+	a1sRenameIndex    int
+	a1sErr            string
+	renameTarget      config.ScopeRef
+	renameCredID      config.CredentialID
+	ssoRegistrationID config.CredentialID
+	ssoRegistration   *ssoClient
+	ssoAuthURI        string
+	ssoAuthParams     deviceAuthParams
+	ssoAuthWaiting    bool
+	ssoAuthErr        string
+	regionFlow        contextRegionScopeFlow
+	deletePlan        contextDeletePlan
+	w, h              int
 }
 
 func newContextTableScreen() contextTableScreen {
 	return contextTableScreen{
-		tbl:              table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
-		a1sTbl:           newAppTableView[string](),
-		resCredentialTbl: newAppTableView[config.CredentialID](),
-		resRegionTbl:     newAppTableView[string](),
-		forms:            newContextTableForms(),
+		tbl:        table.New(table.WithFocused(true), table.WithStyles(appTableStyles())),
+		a1sTbl:     newAppTableView[string](),
+		regionFlow: newContextRegionScopeFlow(),
+		forms:      newContextTableForms(),
 	}
 }
 
@@ -145,19 +132,7 @@ func (s *contextTableScreen) open(m *model, kind contextTableKind) tea.Cmd {
 	s.ssoAuthParams = deviceAuthParams{}
 	s.ssoAuthWaiting = false
 	s.ssoAuthErr = ""
-	s.resCredentialIDs = nil
-	s.resCredentialRows = nil
-	s.resCredentialTbl = newAppTableView[config.CredentialID]()
-	s.resSelectedCred = ""
-	s.resSelectedCreds = nil
-	s.resCredentialAlias = ""
-	s.resFingerprint = ""
-	s.resFingerprints = nil
-	s.resRegionSources = nil
-	s.resLoad.Reset()
-	s.resRegions = nil
-	s.resRegionTbl = newAppTableView[string]()
-	s.resErr = ""
+	s.regionFlow.reset()
 	s.deletePlan = contextDeletePlan{}
 	s.forms.reset()
 	s.rebuildRows()
@@ -185,11 +160,11 @@ func (s *contextTableScreen) setSize(w, h int) {
 	case contextTableModeSSORegistrationModal:
 		s.tbl.SetColumns(s.columns())
 	case contextTableModeResourceCredentialSelect:
-		s.resCredentialTbl.SetSize(w, h)
-		s.resCredentialTbl.SetColumns(s.resCredentialColumns())
+		s.regionFlow.credentialTbl.SetSize(w, h)
+		s.regionFlow.credentialTbl.SetColumns(s.resCredentialColumns())
 	case contextTableModeResourceRegionPicker:
-		s.resRegionTbl.SetSize(w, h)
-		s.resRegionTbl.SetColumns(s.resRegionColumns())
+		s.regionFlow.regionTbl.SetSize(w, h)
+		s.regionFlow.regionTbl.SetColumns(s.resRegionColumns())
 	default:
 		s.tbl.SetColumns(s.columns())
 	}

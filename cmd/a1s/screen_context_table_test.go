@@ -1169,16 +1169,16 @@ func TestContextTableScopeCreationFromRenamedSSORoleDoesNotPanic(t *testing.T) {
 	_ = m.contextTable.update(&m, tea.KeyPressMsg{Code: 'r', Text: "r"})
 	_ = m.contextTable.view(&m)
 	credentialRow := -1
-	for i, id := range m.contextTable.resCredentialIDs {
+	for i, id := range m.contextTable.regionFlow.credentialIDs {
 		if id == "prod-admin" {
 			credentialRow = i
 			break
 		}
 	}
 	if credentialRow < 0 {
-		t.Fatalf("renamed SSO role credential missing from scope credential rows: %v", m.contextTable.resCredentialIDs)
+		t.Fatalf("renamed SSO role credential missing from scope credential rows: %v", m.contextTable.regionFlow.credentialIDs)
 	}
-	m.contextTable.resCredentialTbl.SetCursor(credentialRow)
+	m.contextTable.regionFlow.credentialTbl.SetCursor(credentialRow)
 	cmd := m.contextTable.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("selecting renamed SSO role credential should start region loading")
@@ -1243,7 +1243,7 @@ func TestContextTableResourceSubmitCreatesGroupForMultipleRegions(t *testing.T) 
 		{name: "us-east-2", optStatus: "ENABLED_BY_DEFAULT"},
 		{name: "us-west-1", optStatus: "ENABLED"},
 	})
-	m.contextTable.resRegionTbl.SetMarks(map[string]struct{}{
+	m.contextTable.regionFlow.regionTbl.SetMarks(map[string]struct{}{
 		"us-east-2": {},
 		"us-west-1": {},
 	})
@@ -1305,13 +1305,13 @@ func TestContextTableResourceSubmitCreatesScopesForMultipleCredentialRegionUnion
 			{name: "us-west-2", optStatus: "ENABLED"},
 		},
 	})
-	if m.contextTable.resLoad.Active() || m.spinnerActive {
+	if m.contextTable.regionFlow.load.Active() || m.spinnerActive {
 		t.Fatal("loaded region rows should clear loading state after all selected credentials finish")
 	}
-	if got := []string{m.contextTable.resRegions[0].name, m.contextTable.resRegions[1].name, m.contextTable.resRegions[2].name}; strings.Join(got, ",") != "eu-west-1,us-east-1,us-west-2" {
+	if got := []string{m.contextTable.regionFlow.regions[0].name, m.contextTable.regionFlow.regions[1].name, m.contextTable.regionFlow.regions[2].name}; strings.Join(got, ",") != "eu-west-1,us-east-1,us-west-2" {
 		t.Fatalf("region union = %v, want alphabetical union", got)
 	}
-	m.contextTable.resRegionTbl.SetMarks(map[string]struct{}{
+	m.contextTable.regionFlow.regionTbl.SetMarks(map[string]struct{}{
 		"eu-west-1": {},
 		"us-west-2": {},
 	})
@@ -1352,14 +1352,14 @@ func TestContextTableResourceRegionMarksFollowKeysAfterMerge(t *testing.T) {
 	}
 
 	m.contextTable.addResourceRegionItems("sdk", []regionItem{{name: "us-west-2"}})
-	m.contextTable.resRegionTbl.SetMarks(map[string]struct{}{"us-west-2": {}})
+	m.contextTable.regionFlow.regionTbl.SetMarks(map[string]struct{}{"us-west-2": {}})
 
 	m.contextTable.addResourceRegionItems("sdk", []regionItem{
 		{name: "us-east-1"},
 		{name: "us-west-2"},
 	})
 
-	rows := m.contextTable.resRegionTbl.Rows()
+	rows := m.contextTable.regionFlow.regionTbl.Rows()
 	if len(rows) != 2 {
 		t.Fatalf("rows = %#v, want two region rows", rows)
 	}
@@ -1413,7 +1413,7 @@ func TestContextTableRegionPickerActivityTracksPendingCredentials(t *testing.T) 
 		},
 	})
 
-	if m.contextTable.resLoad.Active() || m.spinnerActive {
+	if m.contextTable.regionFlow.load.Active() || m.spinnerActive {
 		t.Fatal("final region result should clear loading state")
 	}
 	if got := m.contextTable.loadingStatusText(); got != "" {
@@ -1578,10 +1578,10 @@ func TestContextTableResourceRegionPickerUsesCacheOnlyBeforeRefresh(t *testing.T
 	if cmd == nil {
 		t.Fatal("selecting a credential should start region refresh")
 	}
-	if !m.contextTable.resLoad.Active() {
+	if !m.contextTable.regionFlow.load.Active() {
 		t.Fatal("region picker should still be refreshing cached rows")
 	}
-	if got := m.contextTable.resRegions; len(got) != 1 || got[0].name != "eu-central-1" {
+	if got := m.contextTable.regionFlow.regions; len(got) != 1 || got[0].name != "eu-central-1" {
 		t.Fatalf("cached region rows = %#v, want eu-central-1 only", got)
 	}
 
@@ -1591,7 +1591,7 @@ func TestContextTableResourceRegionPickerUsesCacheOnlyBeforeRefresh(t *testing.T
 	_ = m2.contextTable.update(&m2, tea.KeyPressMsg{Code: 'r', Text: "r"})
 	_ = m2.contextTable.update(&m2, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if got := m2.contextTable.resRegions; len(got) != 0 {
+	if got := m2.contextTable.regionFlow.regions; len(got) != 0 {
 		t.Fatalf("uncached picker should not show default regions, got %#v", got)
 	}
 }
@@ -1777,14 +1777,14 @@ func TestContextTableRegionCredentialChallengeOpensPrompt(t *testing.T) {
 	m.state = screenContextTable
 	m.overlay = overlayNone
 	m.contextTable.mode = contextTableModeResourceRegionPicker
-	m.contextTable.resSelectedCred = "sdk"
-	m.contextTable.resFingerprint = credentialContextFingerprint(m.cfg, "sdk")
-	m.contextTable.resLoad.Begin(1)
+	m.contextTable.regionFlow.selectedCred = "sdk"
+	m.contextTable.regionFlow.fingerprint = credentialContextFingerprint(m.cfg, "sdk")
+	m.contextTable.regionFlow.load.Begin(1)
 	m.spinnerActive = true
 
 	_ = m.contextTable.update(&m, credentialRegionsLoadErrMsg{
 		credentialContextID: "sdk",
-		fingerprint:         m.contextTable.resFingerprint,
+		fingerprint:         m.contextTable.regionFlow.fingerprint,
 		err: credentialChallengeError{
 			CredentialID: "sdk",
 			Kind:         credentialChallengeMFA,
@@ -1798,7 +1798,7 @@ func TestContextTableRegionCredentialChallengeOpensPrompt(t *testing.T) {
 	if m.credentialPrompt.challenge.Kind != credentialChallengeMFA || m.credentialPrompt.retry.kind != credentialRetryResourceRegions {
 		t.Fatalf("credential prompt = %#v retry=%#v", m.credentialPrompt.challenge, m.credentialPrompt.retry)
 	}
-	if m.contextTable.resLoad.Active() || m.spinnerActive {
+	if m.contextTable.regionFlow.load.Active() || m.spinnerActive {
 		t.Fatal("credential challenge should clear region loading state")
 	}
 }
@@ -1816,15 +1816,15 @@ func openResourceRegionPickerForSDK(t *testing.T, m *model, items []regionItem) 
 	if cmd == nil {
 		t.Fatal("selecting a credential should start region discovery")
 	}
-	if m.contextTable.mode != contextTableModeResourceRegionPicker || m.contextTable.resSelectedCred != "sdk" {
-		t.Fatalf("resource picker state = mode %v selected %q", m.contextTable.mode, m.contextTable.resSelectedCred)
+	if m.contextTable.mode != contextTableModeResourceRegionPicker || m.contextTable.regionFlow.selectedCred != "sdk" {
+		t.Fatalf("resource picker state = mode %v selected %q", m.contextTable.mode, m.contextTable.regionFlow.selectedCred)
 	}
 	m.contextTable.update(m, credentialRegionsLoadedMsg{
 		credentialContextID: "sdk",
 		fingerprint:         credentialContextFingerprint(m.cfg, "sdk"),
 		items:               items,
 	})
-	if m.contextTable.resLoad.Active() || m.spinnerActive {
+	if m.contextTable.regionFlow.load.Active() || m.spinnerActive {
 		t.Fatal("loaded region rows should clear loading state")
 	}
 }
