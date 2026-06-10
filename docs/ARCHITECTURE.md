@@ -327,6 +327,11 @@ handlers paint stale data. When adding a loader:
 3. Check it in the handler.
 4. Drop the result on mismatch.
 
+Browse-context loaders (list pages, streamed details) embed `browseStamp`
+(`browse_scope.go`) and guard with `stamp.staleFor(m)` — the recipe above as
+one piece of code. Empty stamp fields skip their check: details carry no target
+scope because they patch rows by `resourceRef`, not by browse target.
+
 Use `gen` for per-browse content: detail, list pages, and mutations. Generation
 bumps on every scope/type/refresh re-entry to the list. List refresh keeps the
 same scope/type but bumps `gen`, so scope/type-only guards are insufficient.

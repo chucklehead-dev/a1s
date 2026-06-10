@@ -156,10 +156,8 @@ func TestColumnPicker_SaveAfterRemovingColumnDoesNotPanic(t *testing.T) {
 	m.resourceList.cols = current
 	m.propagateSize()
 	m = step(m, resourcesPageMsg{
-		gen:      m.gen,
-		typeName: m.aws.typeName,
-		scopeKey: m.browseScopeKey(),
-		ids:      []string{"policy-1"},
+		stamp: m.currentStamp(),
+		ids:   []string{"policy-1"},
 		props: []string{`{
 			"PolicyArn":"arn:aws:iam::aws:policy/policy-1",
 			"DefaultVersionId":"v1",

@@ -80,10 +80,10 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	// Guard against stale pages: a different type/scope, or a superseded
 	// generation of the same type/scope (an in-flight page-fill that 'r'
 	// refresh left running — refresh keeps the type/scope but bumps gen).
-	scope := msg.browseScope(m)
-	if msg.gen != m.gen || msg.typeName != m.aws.typeName || !scope.matches(m.browseScope()) {
+	if msg.stamp.staleFor(m) {
 		return nil
 	}
+	scope := msg.stamp.targetScope(m)
 	s.err = "" // a successful page supersedes any prior page error
 	if m.activeGroupScopeID != "" {
 		m.noteGroupPageDone()
@@ -95,7 +95,7 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	base := len(s.ids)
 	s.ids = append(s.ids, msg.ids...)
 	for i := range msg.ids {
-		s.scopes = append(s.scopes, pageRowScope(msg, i, msg.scope.withFallback(scope)))
+		s.scopes = append(s.scopes, pageRowScope(msg, i, msg.rowScope.withFallback(scope)))
 	}
 	s.listProps = append(s.listProps, msg.props...)
 	if m.activeGroupScopeID == "" {
@@ -137,11 +137,7 @@ func (s *resourceListScreen) handleResourcesPage(m *model, msg resourcesPageMsg)
 	// Fill the detail window around the cursor, and keep paging in rows until the
 	// buffer reaches prefetchAhead beyond the cursor (chains page-by-page).
 	if m.activeGroupScopeID != "" {
-		rowScope := msg.scope
-		if rowScope.empty() && msg.scopeKey != "" {
-			rowScope = browseScopeFromCacheKey(msg.scopeKey)
-		}
-		rowScope = rowScope.withFallback(scope)
+		rowScope := msg.rowScope.withFallback(scope)
 		nextPage := m.loadNextGroupResourcePage(rowScope, msg.nextToken)
 		s.loading = m.groupPageLoads > 0
 		return tea.Batch(s.ensureDetails(m), nextPage)

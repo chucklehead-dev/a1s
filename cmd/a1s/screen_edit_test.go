@@ -155,7 +155,7 @@ func TestEditFromGroupedListUsesSelectedRowOrigin(t *testing.T) {
 func TestEditNoOpWhenEmpty(t *testing.T) {
 	m := browsing(t)
 	m.resourceList.reset()
-	m = step(m, resourcesPageMsg{gen: m.gen, typeName: m.aws.typeName, scopeKey: m.browseScopeKey()})
+	m = step(m, resourcesPageMsg{stamp: m.currentStamp()})
 	cmd := m.openEdit()
 	if m.editSess.active {
 		t.Error("openEdit should be a no-op on an empty list")

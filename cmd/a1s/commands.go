@@ -423,30 +423,27 @@ func loadResourcesForScopeCmd(lister resourceLister, gen int, typeName string, s
 
 // loadResourcesForTargetScopeCmd fetches a single page of ListResources for the
 // current type, continuing from nextToken. pageSize sets MaxResults so pages map
-// to the UI's prefetch/fan-out unit. gen + typeName + targetScope attribute the
-// page to the active browse target, while rowScope identifies the RegionScope
-// that owns every returned row.
+// to the UI's prefetch/fan-out unit. The stamp (gen + typeName + targetScope)
+// attributes the page to the active browse target, while rowScope identifies the
+// RegionScope that owns every returned row.
 func loadResourcesForTargetScopeCmd(lister resourceLister, gen int, typeName string, targetScope, rowScope browseScope, nextToken *string, pageSize int) tea.Cmd {
 	if pageSize <= 0 {
 		pageSize = 25
 	}
-	scopeKey := rowScope.cacheKey()
+	stamp := browseStamp{gen: gen, typeName: typeName, scope: targetScope}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), awsCallTimeout)
 		defer cancel()
 		page, err := lister.ListResources(ctx, typeName, nextToken, pageSize)
 		if err != nil {
-			return resourcesPageErrMsg{gen: gen, typeName: typeName, targetScope: targetScope, scope: rowScope, scopeKey: scopeKey, err: err}
+			return resourcesPageErrMsg{stamp: stamp, rowScope: rowScope, err: err}
 		}
 		return resourcesPageMsg{
-			gen:         gen,
-			ids:         page.IDs,
-			props:       page.Props,
-			nextToken:   page.NextToken,
-			typeName:    typeName,
-			targetScope: targetScope,
-			scope:       rowScope,
-			scopeKey:    scopeKey,
+			stamp:     stamp,
+			ids:       page.IDs,
+			props:     page.Props,
+			nextToken: page.NextToken,
+			rowScope:  rowScope,
 		}
 	}
 }
@@ -457,10 +454,8 @@ func loadResourceDetailForRefCmd(getter fetch.DetailGetter, gen int, typeName st
 		defer cancel()
 		raw, err := getter.GetDetail(ctx, typeName, ref.identifier)
 		return resourceDetailReadyMsg{
-			gen:        gen,
-			typeName:   typeName,
+			stamp:      browseStamp{gen: gen, typeName: typeName},
 			scope:      ref.scope,
-			scopeKey:   ref.scope.cacheKey(),
 			identifier: ref.identifier,
 			json:       raw,
 			err:        err,

@@ -172,10 +172,8 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
 	m = step(m, resourcesPageMsg{
-		gen:      m.gen,
-		typeName: m.aws.typeName,
-		scope:    west,
-		scopeKey: west.cacheKey(),
+		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: west},
+		rowScope: west,
 		ids:      []string{"wrong-context"},
 		props:    []string{`{"Arn":"arn:west"}`},
 	})
@@ -185,10 +183,8 @@ func TestResourcePageStaleGuardUsesRegionScopeID(t *testing.T) {
 
 	east := m.browseScope()
 	m = step(m, resourcesPageMsg{
-		gen:      m.gen,
-		typeName: m.aws.typeName,
-		scope:    east,
-		scopeKey: east.cacheKey(),
+		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: east},
+		rowScope: east,
 		ids:      []string{"right-context"},
 		props:    []string{`{"Arn":"arn:east"}`},
 	})
@@ -229,13 +225,10 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	m.resourceList.reset()
 
 	m = step(m, resourcesPageMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: group,
-		scope:       west,
-		scopeKey:    west.cacheKey(),
-		ids:         []string{"shared-id"},
-		props:       []string{`{"Name":"west"}`},
+		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: group},
+		rowScope: west,
+		ids:      []string{"shared-id"},
+		props:    []string{`{"Name":"west"}`},
 	})
 	if len(m.resourceList.ids) != 1 || m.resourceList.ids[0] != "shared-id" {
 		t.Fatalf("ids after west page = %v, want [shared-id]", m.resourceList.ids)
@@ -264,12 +257,9 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	}
 
 	m = step(m, resourcesPageErrMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: group,
-		scope:       east,
-		scopeKey:    east.cacheKey(),
-		err:         errStub("denied"),
+		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: group},
+		rowScope: east,
+		err:      errStub("denied"),
 	})
 	if len(m.resourceList.ids) != 1 {
 		t.Fatalf("group error removed successful rows: %v", m.resourceList.ids)
@@ -312,14 +302,11 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 
 	next := "page-2"
 	m = step(m, resourcesPageMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: group,
-		scope:       west,
-		scopeKey:    west.cacheKey(),
-		ids:         []string{"west-1"},
-		props:       []string{`{"Name":"first"}`},
-		nextToken:   &next,
+		stamp:     browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: group},
+		rowScope:  west,
+		ids:       []string{"west-1"},
+		props:     []string{`{"Name":"first"}`},
+		nextToken: &next,
 	})
 	if got := m.groupPageLoads; got != 1 {
 		t.Fatalf("groupPageLoads after queued next page = %d, want 1", got)
@@ -329,13 +316,10 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 	}
 
 	m = step(m, resourcesPageMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: group,
-		scope:       west,
-		scopeKey:    west.cacheKey(),
-		ids:         []string{"west-2"},
-		props:       []string{`{"Name":"second"}`},
+		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: group},
+		rowScope: west,
+		ids:      []string{"west-2"},
+		props:    []string{`{"Name":"second"}`},
 	})
 	if got := m.resourceList.ids; !reflect.DeepEqual(got, []string{"west-1", "west-2"}) {
 		t.Fatalf("group ids = %v, want both pages", got)
@@ -404,13 +388,10 @@ func TestGroupedResourcePageStaleGuardUsesGroupScopeID(t *testing.T) {
 	otherGroup := groupContextBrowseScope(config.GroupScopeID("other"))
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
 	m = step(m, resourcesPageMsg{
-		gen:         m.gen,
-		typeName:    m.aws.typeName,
-		targetScope: otherGroup,
-		scope:       west,
-		scopeKey:    west.cacheKey(),
-		ids:         []string{"wrong-group"},
-		props:       []string{`{"Name":"west"}`},
+		stamp:    browseStamp{gen: m.gen, typeName: m.aws.typeName, scope: otherGroup},
+		rowScope: west,
+		ids:      []string{"wrong-group"},
+		props:    []string{`{"Name":"west"}`},
 	})
 	if len(m.resourceList.ids) != 0 {
 		t.Fatalf("stale group page appended ids %v", m.resourceList.ids)
@@ -427,10 +408,8 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 	m.resourceDtl.resetRef(resourceRef{scope: east, identifier: "shared-id"})
 
 	m = step(m, resourceDetailReadyMsg{
-		gen:        m.gen,
-		typeName:   m.aws.typeName,
+		stamp:      browseStamp{gen: m.gen, typeName: m.aws.typeName},
 		scope:      west,
-		scopeKey:   west.cacheKey(),
 		identifier: "shared-id",
 		json:       `{"Arn":"arn:west"}`,
 	})
@@ -442,10 +421,8 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 	}
 
 	m = step(m, resourceDetailReadyMsg{
-		gen:        m.gen,
-		typeName:   m.aws.typeName,
+		stamp:      browseStamp{gen: m.gen, typeName: m.aws.typeName},
 		scope:      east,
-		scopeKey:   east.cacheKey(),
 		identifier: "shared-id",
 		json:       `{"Arn":"arn:east"}`,
 	})

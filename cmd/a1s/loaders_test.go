@@ -454,14 +454,17 @@ func TestLoadResourcesCmd_Success(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want resourcesPageMsg", msg)
 	}
-	if got.gen != 7 {
-		t.Errorf("gen = %d, want 7 (captured at enqueue)", got.gen)
+	if got.stamp.gen != 7 {
+		t.Errorf("gen = %d, want 7 (captured at enqueue)", got.stamp.gen)
 	}
-	if got.typeName != "AWS::EC2::Instance" {
-		t.Errorf("typeName = %q", got.typeName)
+	if got.stamp.typeName != "AWS::EC2::Instance" {
+		t.Errorf("typeName = %q", got.stamp.typeName)
 	}
-	if got.scopeKey != "resourceContext:east" {
-		t.Errorf("scopeKey = %q", got.scopeKey)
+	if got.stamp.scope.cacheKey() != "resourceContext:east" {
+		t.Errorf("stamped scope = %q", got.stamp.scope.cacheKey())
+	}
+	if got.rowScope.cacheKey() != "resourceContext:east" {
+		t.Errorf("rowScope = %q", got.rowScope.cacheKey())
 	}
 	if len(got.ids) != 2 || got.ids[0] != "i-1" {
 		t.Errorf("ids = %v", got.ids)
@@ -489,8 +492,8 @@ func TestLoadResourcesCmd_Error(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want resourcesPageErrMsg on lister error", msg)
 	}
-	if got.gen != 3 {
-		t.Errorf("gen = %d, want 3 (carried so only the current page load clears loading)", got.gen)
+	if got.stamp.gen != 3 {
+		t.Errorf("gen = %d, want 3 (carried so only the current page load clears loading)", got.stamp.gen)
 	}
 }
 
@@ -619,8 +622,8 @@ func TestLoadResourcesCmd_DeadlineExceeded(t *testing.T) {
 	if !lister.called {
 		t.Error("lister was never invoked; the bounded ctx was not plumbed through")
 	}
-	if got.gen != 9 {
-		t.Errorf("gen = %d, want 9 (carried so only the current load clears loading)", got.gen)
+	if got.stamp.gen != 9 {
+		t.Errorf("gen = %d, want 9 (carried so only the current load clears loading)", got.stamp.gen)
 	}
 	if !errors.Is(got.err, context.DeadlineExceeded) && !errors.Is(got.err, context.Canceled) {
 		t.Errorf("err = %v, want a context deadline/cancelled error", got.err)

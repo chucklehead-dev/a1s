@@ -265,11 +265,11 @@ func (m *model) groupAlias() string {
 }
 
 func (m *model) recordGroupListingError(msg resourcesPageErrMsg) {
-	member := m.groupMemberByScope(msg.scope)
+	member := m.groupMemberByScope(msg.rowScope)
 	err := listingError{
 		GroupScopeID:  m.activeGroupScopeID,
-		RegionScopeID: msg.scope.resourceContextID,
-		ResourceType:  msg.typeName,
+		RegionScopeID: msg.rowScope.resourceContextID,
+		ResourceType:  msg.stamp.typeName,
 		OccurredAt:    time.Now(),
 		Err:           msg.err,
 	}

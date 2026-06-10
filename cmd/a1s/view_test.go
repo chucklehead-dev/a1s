@@ -65,15 +65,11 @@ func buildSamplePage() ([]string, []string) {
 // samplePageMsg builds a resourcesPageMsg for the given session scope. gen is
 // taken from the model so the page passes the handler's generation guard.
 func samplePageMsg(m model) resourcesPageMsg {
-	scope := m.browseScope()
 	return resourcesPageMsg{
-		gen:         m.gen,
-		ids:         sampleIDs,
-		props:       sampleProps,
-		typeName:    m.aws.typeName,
-		targetScope: scope,
-		scope:       scope,
-		scopeKey:    scope.cacheKey(),
+		stamp:    m.currentStamp(),
+		ids:      sampleIDs,
+		props:    sampleProps,
+		rowScope: m.browseScope(),
 	}
 }
 
@@ -81,15 +77,11 @@ func samplePageMsg(m model) resourcesPageMsg {
 // session scope. Used by scenarios that need a tailored page (extra columns,
 // long values) without mutating the shared sample set.
 func pageMsg(m model, ids, props []string) resourcesPageMsg {
-	scope := m.browseScope()
 	return resourcesPageMsg{
-		gen:         m.gen,
-		ids:         ids,
-		props:       props,
-		typeName:    m.aws.typeName,
-		targetScope: scope,
-		scope:       scope,
-		scopeKey:    scope.cacheKey(),
+		stamp:    m.currentStamp(),
+		ids:      ids,
+		props:    props,
+		rowScope: m.browseScope(),
 	}
 }
 
@@ -242,11 +234,9 @@ var viewCases = []viewCase{
 		m.state = screenResourceList
 		m.resourceList.reset()
 		return step(m, resourcesPageMsg{
-			gen:      m.gen,
-			ids:      nil,
-			props:    nil,
-			typeName: m.aws.typeName,
-			scopeKey: m.browseScopeKey(),
+			stamp: m.currentStamp(),
+			ids:   nil,
+			props: nil,
 		})
 	}},
 	{"list", "multi_column", func(t *testing.T) model {
@@ -319,7 +309,7 @@ var viewCases = []viewCase{
 		m := withSession(newTestModel(t))
 		m.state = screenResourceList
 		m.resourceList.reset()
-		return step(m, resourcesPageErrMsg{gen: m.gen, err: errStub("AWS::Foo::Bar does not support listing")})
+		return step(m, resourcesPageErrMsg{stamp: browseStamp{gen: m.gen}, err: errStub("AWS::Foo::Bar does not support listing")})
 	}},
 
 	// ---- resource detail ----

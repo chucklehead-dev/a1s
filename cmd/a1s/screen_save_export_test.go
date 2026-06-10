@@ -122,12 +122,10 @@ func TestPrefetchHotkeyFillsRemainingPages(t *testing.T) {
 	m := browsing(t)
 	next := "more"
 	m = step(m, resourcesPageMsg{
-		gen:       m.gen,
+		stamp:     m.currentStamp(),
 		ids:       []string{"bucket-a"},
 		props:     []string{`{"Arn":"arn:a"}`},
 		nextToken: &next,
-		typeName:  m.aws.typeName,
-		scopeKey:  m.browseScopeKey(),
 	})
 	m.resourceList.loading = false
 	m.spinnerActive = false
@@ -154,12 +152,10 @@ func TestPrefetchHotkeyCanBeRebound(t *testing.T) {
 		m := browsing(t)
 		m.keys = defaultKeyMap().withOverrides(map[string][]string{"prefetch": {"x"}})
 		m = step(m, resourcesPageMsg{
-			gen:       m.gen,
+			stamp:     m.currentStamp(),
 			ids:       []string{"bucket-a"},
 			props:     []string{`{"Arn":"arn:a"}`},
 			nextToken: &next,
-			typeName:  m.aws.typeName,
-			scopeKey:  m.browseScopeKey(),
 		})
 		m.resourceList.loading = false
 		return m
@@ -184,12 +180,10 @@ func TestPrefetchHotkeyWarnsAtConfiguredThresholdThenContinues(t *testing.T) {
 	m := browsing(t)
 	m.cfg.BulkWarnings = config.BulkWarningSettings{InitialThreshold: 1}
 	m = step(m, resourcesPageMsg{
-		gen:       m.gen,
+		stamp:     m.currentStamp(),
 		ids:       []string{"bucket-a"},
 		props:     []string{`{"Arn":"arn:a"}`},
 		nextToken: &next,
-		typeName:  m.aws.typeName,
-		scopeKey:  m.browseScopeKey(),
 	})
 	m.resourceList.loading = false
 	m.spinnerActive = false
@@ -271,12 +265,10 @@ func TestPrefetchBulkWarningDefaultSkipsPrompt(t *testing.T) {
 	m := browsing(t)
 	m.cfg.BulkWarnings = config.BulkWarningSettings{DismissedDefault: true, InitialThreshold: 1}
 	m = step(m, resourcesPageMsg{
-		gen:       m.gen,
+		stamp:     m.currentStamp(),
 		ids:       []string{"bucket-a"},
 		props:     []string{`{"Arn":"arn:a"}`},
 		nextToken: &next,
-		typeName:  m.aws.typeName,
-		scopeKey:  m.browseScopeKey(),
 	})
 	m.resourceList.loading = false
 

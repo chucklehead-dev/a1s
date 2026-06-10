@@ -46,7 +46,7 @@ func TestDeleteOverlayOpensSeeded(t *testing.T) {
 func TestDeleteOverlayNoOpWhenEmpty(t *testing.T) {
 	m := browsing(t)
 	m.resourceList.reset()
-	m = step(m, resourcesPageMsg{gen: m.gen, typeName: m.aws.typeName, scopeKey: m.browseScopeKey()})
+	m = step(m, resourcesPageMsg{stamp: m.currentStamp()})
 	cmd := m.openDeleteOverlay()
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want overlayNone on an empty list", m.overlay)

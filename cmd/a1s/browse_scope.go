@@ -96,31 +96,54 @@ func (m *model) browseScopeKey() string {
 	return m.browseScope().cacheKey()
 }
 
-func (msg resourcesPageMsg) browseScope(m *model) browseScope {
-	if !msg.targetScope.empty() {
-		return msg.targetScope
-	}
-	if !msg.scope.empty() {
-		return msg.scope
-	}
-	if msg.scopeKey != "" {
-		return browseScopeFromCacheKey(msg.scopeKey)
-	}
-	if m != nil {
-		return m.browseScope()
-	}
-	return browseScope{}
+// browseStamp identifies the browse context a loader result was issued under:
+// the generation, the resource type, and the browse-target scope. Async result
+// messages embed it and their handlers guard with staleFor, so the stale-guard
+// recipe in docs/ARCHITECTURE.md exists once as code instead of being re-derived
+// per handler.
+type browseStamp struct {
+	gen      int
+	typeName string
+	// scope is the browse-target identity (the group scope for group loads, the
+	// region scope otherwise). Producers whose results are not target-scoped —
+	// streamed details patch rows by resourceRef — leave it empty, which skips
+	// the scope check.
+	scope browseScope
 }
 
-func (msg resourcesPageErrMsg) browseScope(m *model) browseScope {
-	if !msg.targetScope.empty() {
-		return msg.targetScope
+// currentStamp captures the live browse context a new loader should stamp its
+// results with.
+func (m *model) currentStamp() browseStamp {
+	typeName := ""
+	if m.aws != nil {
+		typeName = m.aws.typeName
 	}
-	if !msg.scope.empty() {
-		return msg.scope
+	return browseStamp{gen: m.gen, typeName: typeName, scope: m.browseScope()}
+}
+
+// staleFor reports whether a result bearing this stamp must be dropped given
+// the model's current browse context. gen is always checked; an empty typeName
+// or scope skips that check (the result is a pure function of the remaining
+// discriminators). Refresh keeps type/scope but bumps gen, so gen alone rejects
+// a superseded load of the SAME type/scope.
+func (s browseStamp) staleFor(m *model) bool {
+	if s.gen != m.gen {
+		return true
 	}
-	if msg.scopeKey != "" {
-		return browseScopeFromCacheKey(msg.scopeKey)
+	if s.typeName != "" && (m.aws == nil || s.typeName != m.aws.typeName) {
+		return true
+	}
+	if !s.scope.empty() && !s.scope.matches(m.browseScope()) {
+		return true
+	}
+	return false
+}
+
+// targetScope is the stamped browse-target scope, falling back to the current
+// browse scope for messages whose producer did not know it.
+func (s browseStamp) targetScope(m *model) browseScope {
+	if !s.scope.empty() {
+		return s.scope
 	}
 	if m != nil {
 		return m.browseScope()
@@ -130,12 +153,8 @@ func (msg resourcesPageErrMsg) browseScope(m *model) browseScope {
 
 func (msg resourceDetailReadyMsg) resourceRef(m *model) resourceRef {
 	scope := msg.scope
-	if scope.empty() {
-		if msg.scopeKey != "" {
-			scope = browseScopeFromCacheKey(msg.scopeKey)
-		} else if m != nil {
-			scope = m.browseScope()
-		}
+	if scope.empty() && m != nil {
+		scope = m.browseScope()
 	}
 	return resourceRef{scope: scope, identifier: msg.identifier}
 }

@@ -101,47 +101,39 @@ type resourceTypesLoadedMsg struct {
 
 // resourcesPageMsg delivers one page of ListResources results. props holds the
 // raw Properties JSON per id (usually just the primary identifier); the screen
-// derives display cells from it + the selected columns. gen + typeName + scope
-// guard against stale pages: typeName/scope reject a different type/scope, and
-// gen rejects a superseded generation of the SAME type/scope (e.g. an in-flight
-// page-fill that 'r' refresh — which keeps the type/scope — left running).
+// derives display cells from it + the selected columns. stamp guards against
+// stale pages (see browseStamp.staleFor); rowScope identifies the RegionScope
+// that owns every returned row (group loads target one member per page, so it
+// differs from the stamped group scope).
 type resourcesPageMsg struct {
-	gen         int
-	ids         []string
-	props       []string
-	scopes      []browseScope
-	nextToken   *string
-	typeName    string
-	targetScope browseScope
-	scope       browseScope
-	// scopeKey is retained for older internal callers. New code should set scope.
-	scopeKey string
+	stamp     browseStamp
+	ids       []string
+	props     []string
+	scopes    []browseScope
+	nextToken *string
+	rowScope  browseScope
 }
 
-// resourcesPageErrMsg reports a failed ListResources page load. It carries the
-// generation it was issued under so the handler clears the list's loading flag
-// (and surfaces the error) ONLY for the current generation's page load — never
-// for a stale one, and never confused with an unrelated loader's failure (which
-// stays on the generic errMsg path).
+// resourcesPageErrMsg reports a failed ListResources page load. Its stamp lets
+// the handler clear the list's loading flag (and surface the error) ONLY for
+// the current generation's page load — never for a stale one, and never
+// confused with an unrelated loader's failure (which stays on the generic
+// errMsg path). rowScope identifies the member scope whose load failed.
 type resourcesPageErrMsg struct {
-	gen         int
-	typeName    string
-	targetScope browseScope
-	scope       browseScope
-	scopeKey    string
-	err         error
+	stamp    browseStamp
+	rowScope browseScope
+	err      error
 }
 
 // resourceDetailReadyMsg delivers one streamed GetResource detail result from
-// the fetcher's worker pool. gen identifies the browse generation (stale results
-// are dropped); json is the raw Properties JSON (empty on error). The list
-// screen patches the matching row and the model re-arms waitForDetail.
+// the fetcher's worker pool. The stamp's gen/typeName drop stale results; its
+// scope stays empty because details patch rows by resourceRef, not by browse
+// target (group browses receive details for member scopes). json is the raw
+// Properties JSON (empty on error). The list screen patches the matching row
+// and the model re-arms waitForDetail.
 type resourceDetailReadyMsg struct {
-	gen      int
-	typeName string
-	scope    browseScope
-	// scopeKey is retained for older internal callers. New code should set scope.
-	scopeKey   string
+	stamp      browseStamp
+	scope      browseScope // row scope of the resource
 	identifier string
 	json       string
 	err        error

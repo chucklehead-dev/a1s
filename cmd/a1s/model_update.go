@@ -126,9 +126,7 @@ func (m *model) handleResourcesPage(msg resourcesPageMsg) tea.Cmd {
 
 func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	// Clear the list loading flag only for the current generation's page load.
-	if msg.gen != m.gen ||
-		(msg.typeName != "" && (m.aws == nil || msg.typeName != m.aws.typeName)) ||
-		!msg.browseScope(m).matches(m.browseScope()) {
+	if msg.stamp.staleFor(m) {
 		return
 	}
 	if m.activeGroupScopeID != "" {
@@ -140,25 +138,23 @@ func (m *model) handleResourcesPageErr(msg resourcesPageErrMsg) {
 	m.resourceList.err = ""
 	m.spinnerActive = false
 	m.resourceList.loading = false
-	m.showErrorModal("Could not load resources", msg.err, m.resourceErrorFields("ListResources", msg.typeName, msg.browseScope(m))...)
+	m.showErrorModal("Could not load resources", msg.err, m.resourceErrorFields("ListResources", msg.stamp.typeName, msg.stamp.targetScope(m))...)
 }
 
 func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 	// Always re-arm the waiter so streamed results never back up.
 	wait := waitForDetail(m.fetch.Results())
-	// Drop stale results from a superseded browse generation.
-	if msg.gen != m.gen {
+	// Drop stale results (superseded generation or a different type). The stamp
+	// carries no target scope — details patch by row ref below.
+	if msg.stamp.staleFor(m) {
 		return wait
 	}
 	ref := msg.resourceRef(m)
-	if msg.typeName != "" && m.aws != nil && msg.typeName != m.aws.typeName {
-		return wait
-	}
 	detailOpen := m.state == screenResourceDetail && m.resourceDtl.ref(m).matches(ref)
 	renderDetail := detailOpen && !m.resourceDtl.loaded
 	if msg.err == nil {
 		if m.fetch != nil {
-			typeName := msg.typeName
+			typeName := msg.stamp.typeName
 			if typeName == "" && m.aws != nil {
 				typeName = m.aws.typeName
 			}
@@ -175,7 +171,7 @@ func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 	} else if renderDetail {
 		// Surface the error only for the fetch the open detail view is waiting on.
 		m.resourceDtl.showErrorRef(ref, msg.err)
-		m.showErrorModal("Could not load resource detail", msg.err, m.resourceErrorFields("GetResource", msg.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
+		m.showErrorModal("Could not load resource detail", msg.err, m.resourceErrorFields("GetResource", msg.stamp.typeName, ref.scope, errorModalField{Label: "identifier", Value: ref.identifier})...)
 	}
 	m.handleExportDetailReady(msg, ref)
 	m.spinnerActive = m.saveExport.job.active || !m.fetch.Idle()
