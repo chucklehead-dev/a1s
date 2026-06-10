@@ -6,6 +6,8 @@ The project guidance and upstream manual live under `docs/testing/bombadil/`.
 ## Files
 
 - `a1s-readonly.ts`: read-only terminal spec for hermetic or fake-provider runs.
+- `a1s-sdk-mock.ts`: hermetic SDK-mock swarm spec backed by generated
+  CloudFormation schemas, resources, and AWS call-log verification.
 - `a1s-live-readonly.ts`: live AWS read-only spec. It assumes valid SDK or
   assume-role credentials and must run only against copied config/credential
   files.
@@ -42,6 +44,36 @@ npm run test:bombadil:readonly
 By default this builds `.tmp/bombadil-bin/a1s` and writes a fresh trace directory
 under `.tmp/bombadil-readonly.*`. To run a prebuilt executable instead, set
 `A1S_BOMBADIL_EXE=/absolute/path/to/a1s`.
+
+## SDK Mock Run Shape
+
+Use the SDK mock wrapper when the run should exercise real AWS SDK clients
+without live AWS:
+
+```bash
+npm run test:bombadil:sdk-mock
+```
+
+Set `A1S_BOMBADIL_SWARM_PROFILE` to choose a deterministic action/data profile,
+for example `list-basic`, `detail-heavy`, `columns-schema`, `group-errors`,
+`prompt-aliases`, `resize-overlay`, or `export-prefetch`. Set
+`A1S_BOMBADIL_SWARM_SEED` to reproduce a generated scenario.
+
+The wrapper writes `scenario.json`, `oracle.json`, generated config files,
+`aws-mock-calls.jsonl`, `aws-mock-call-report.json`, and Bombadil traces under
+`.tmp/bombadil-sdk-mock.*` unless `BOMBADIL_OUTPUT_PATH` is set.
+
+Run every SDK mock profile with:
+
+```bash
+npm run test:bombadil:sdk-mock:profiles
+```
+
+The profile runner writes one output directory per profile/seed plus
+`summary.tsv` under `.tmp/bombadil-sdk-mock-profiles.*`. Override
+`A1S_BOMBADIL_SWARM_PROFILES` or `A1S_BOMBADIL_SWARM_SEEDS` with space- or
+comma-separated values to narrow or expand the matrix. Set
+`A1S_BOMBADIL_SWARM_FAIL_FAST=1` to stop after the first failure.
 
 ## Live AWS Run Shape
 
