@@ -6,6 +6,7 @@ package main
 // totality.
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -95,10 +96,10 @@ func (mc *navMachine) RuleOpenColumnPicker(tc hegel.TestCase) {
 
 func (mc *navMachine) RuleOpenContextTable(tc hegel.TestCase) {
 	tc.Assume(mc.m.overlay == overlayNone && inBrowser(mc.m))
-	kind := hegel.Draw(tc, hegel.SampledFrom([]contextTableKind{
-		contextTableCredentials,
-		contextTableSSO,
-		contextTableResources,
+	kind := hegel.Draw(tc, hegel.SampledFrom([]contexts.TableKind{
+		contexts.TableCredentials,
+		contexts.TableSSO,
+		contexts.TableResources,
 	}))
 	_ = mc.m.openContextTable(kind)
 }

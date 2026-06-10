@@ -27,7 +27,7 @@ func TestSSORegisterPromptsForCredentialEncryptionPassphrase(t *testing.T) {
 	}}
 	m := newModel(st, cfg, config.Creds{})
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	_ = m.contexts.OpenSSORegistrationModal(&m, "corp-sso")
 
 	cmd := m.contexts.RegisterSSORegistration(&m)

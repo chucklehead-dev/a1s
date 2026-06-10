@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 func TestContextTableDeleteResourceUpdatesGroups(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableResources)
+	_ = m.openContextTable(contexts.TableResources)
 	m.contexts.Table.Tbl.SetCursor(0)
 
 	confirmContextDelete(t, &m)
@@ -32,7 +33,7 @@ func TestContextTableDeleteResourceUpdatesGroups(t *testing.T) {
 func TestContextTableDeleteCredentialCascadesToResourcesAndGroups(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	m.contexts.Table.Tbl.SetCursor(0)
 
 	confirmContextDelete(t, &m)
@@ -70,7 +71,7 @@ func TestContextTableDeleteSSORegistrationCascadesToSSORolesAndCreds(t *testing.
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	m.contexts.Table.Tbl.SetCursor(1)
 
 	confirmContextDelete(t, &m)
@@ -101,11 +102,11 @@ func confirmContextDelete(t *testing.T, m *model) {
 	if cmd := m.contexts.UpdateTable(m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}); cmd != nil {
 		t.Fatal("delete prompt should open synchronously")
 	}
-	if m.contexts.Table.Mode != contextTableModeDeletePrompt {
+	if m.contexts.Table.Mode != contexts.TableModeDeletePrompt {
 		t.Fatal("delete prompt did not open")
 	}
 	_ = m.contexts.UpdateTable(m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.contexts.Table.Mode == contextTableModeDeletePrompt {
+	if m.contexts.Table.Mode == contexts.TableModeDeletePrompt {
 		t.Fatal("delete prompt should close after confirm")
 	}
 }

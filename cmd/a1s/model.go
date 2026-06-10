@@ -69,9 +69,9 @@ type model struct {
 	browseRegionScopeID config.RegionScopeID
 	contextTableReturn  contextTableReturn
 	activeTarget        config.ScopeRef
-	activeRegionScope   *resourceContextRuntime
+	activeRegionScope   *contexts.RegionRuntime
 	activeGroupScopeID  config.GroupScopeID
-	activeGroupMembers  []*resourceContextRuntime
+	activeGroupMembers  []*contexts.RegionRuntime
 	groupBrowse         groupBrowse
 	store               *config.Store
 	cfg                 config.Config

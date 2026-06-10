@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/fetch"
@@ -44,7 +45,7 @@ func (m *model) originForScope(scope browseScope) groupOrigin {
 	}
 }
 
-func (m *model) resourceRuntimeByID(id config.RegionScopeID) *resourceContextRuntime {
+func (m *model) resourceRuntimeByID(id config.RegionScopeID) *contexts.RegionRuntime {
 	if m.activeRegionScope != nil && m.activeRegionScope.ID() == id {
 		return m.activeRegionScope
 	}
@@ -68,7 +69,7 @@ func (m *model) resourceRuntimeByID(id config.RegionScopeID) *resourceContextRun
 // routing bug surfaced as an error (the historical message says "writable"
 // because the write path hit it first; the detail lanes share it); an empty
 // scope falls back to the active-browse ladder (resolveActive).
-func resolveForScope[T any](m *model, scope browseScope, override func(*awsSession) T, fromRuntime func(*resourceContextRuntime) T, fallback func() T) (T, error) {
+func resolveForScope[T any](m *model, scope browseScope, override func(*awsSession) T, fromRuntime func(*contexts.RegionRuntime) T, fallback func() T) (T, error) {
 	var zero T
 	if override != nil {
 		return override(m.aws), nil
@@ -87,23 +88,23 @@ func resolveForScope[T any](m *model, scope browseScope, override func(*awsSessi
 }
 
 func (m *model) schemaDescriberForScope(scope browseScope) (schemaDescriber, error) {
-	return resolveForScope(m, scope, m.providers.schema, (*resourceContextRuntime).SchemaDescriber, m.schemaDescriber)
+	return resolveForScope(m, scope, m.providers.schema, (*contexts.RegionRuntime).SchemaDescriber, m.schemaDescriber)
 }
 
 func (m *model) mutatorForScope(scope browseScope) (resourceMutator, error) {
-	return resolveForScope(m, scope, m.providers.mutator, (*resourceContextRuntime).Mutator, m.mutator)
+	return resolveForScope(m, scope, m.providers.mutator, (*contexts.RegionRuntime).Mutator, m.mutator)
 }
 
 func (m *model) mutationWaiterForScope(scope browseScope) (mutationWaiter, error) {
-	return resolveForScope(m, scope, m.providers.waiter, (*resourceContextRuntime).MutationWaiter, m.mutationWaiter)
+	return resolveForScope(m, scope, m.providers.waiter, (*contexts.RegionRuntime).MutationWaiter, m.mutationWaiter)
 }
 
 func (m *model) detailGetterForScope(scope browseScope) (fetch.DetailGetter, error) {
-	return resolveForScope(m, scope, m.providers.detail, (*resourceContextRuntime).DetailGetter, m.detailGetter)
+	return resolveForScope(m, scope, m.providers.detail, (*contexts.RegionRuntime).DetailGetter, m.detailGetter)
 }
 
 func (m *model) priorityDetailGetterForScope(scope browseScope) (fetch.DetailGetter, error) {
-	return resolveForScope(m, scope, m.providers.detail, (*resourceContextRuntime).PriorityDetailGetter, m.priorityDetailGetter)
+	return resolveForScope(m, scope, m.providers.detail, (*contexts.RegionRuntime).PriorityDetailGetter, m.priorityDetailGetter)
 }
 
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {

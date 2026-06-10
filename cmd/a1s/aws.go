@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -14,7 +15,7 @@ import (
 // It tracks the active scope (account/role/region/type) and exposes
 // region-scoped service clients built from the role credentials.
 type awsSession struct {
-	sso *ssoClient
+	sso *contexts.SSOClient
 
 	creds       aws.CredentialsProvider // role credentials cache; nil until a role is picked
 	accountID   string

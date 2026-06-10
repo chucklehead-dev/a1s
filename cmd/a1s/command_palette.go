@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"sort"
 	"strings"
 
@@ -42,16 +43,16 @@ func init() {
 		{
 			name:    "credentials",
 			aliases: []string{"creds"},
-			run:     func(m *model) tea.Cmd { return m.openContextTable(contextTableCredentials) },
+			run:     func(m *model) tea.Cmd { return m.openContextTable(contexts.TableCredentials) },
 		},
 		{
 			name:    "scope",
 			aliases: []string{"scopes"},
-			run:     func(m *model) tea.Cmd { return m.openContextTable(contextTableResources) },
+			run:     func(m *model) tea.Cmd { return m.openContextTable(contexts.TableResources) },
 		},
 		{
 			name: "aliases",
-			run:  func(m *model) tea.Cmd { return m.openContextTable(contextTableAliases) },
+			run:  func(m *model) tea.Cmd { return m.openContextTable(contexts.TableAliases) },
 		},
 		{
 			name: "alias",

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"testing"
 
@@ -17,10 +18,10 @@ func TestContextTableRenameActiveScopeUpdatesHeaderAndResourceTitle(t *testing.T
 	} else if cmd == nil {
 		t.Fatal("activate east target should start resource loading")
 	}
-	_ = m.openContextTable(contextTableResources)
+	_ = m.openContextTable(contexts.TableResources)
 	m.contexts.Table.Tbl.SetCursor(0)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
-	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "renamed-east")
+	m.contexts.Table.Forms.Rename.SetValue(contexts.RenameAliasField, "renamed-east")
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
@@ -35,16 +36,16 @@ func TestContextTableRenameActiveScopeUpdatesHeaderAndResourceTitle(t *testing.T
 func TestContextTableRenameCredentialAlias(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 
 	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
 	if cmd == nil {
 		t.Fatal("rename prompt should focus alias input")
 	}
-	if m.contexts.Table.Mode != contextTableModeRenamePrompt || !m.contexts.Table.Forms.Rename.Focused(contextRenameAliasField) {
+	if m.contexts.Table.Mode != contexts.TableModeRenamePrompt || !m.contexts.Table.Forms.Rename.Focused(contexts.RenameAliasField) {
 		t.Fatal("context table should enter rename prompt mode")
 	}
-	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "platform-sdk")
+	m.contexts.Table.Forms.Rename.SetValue(contexts.RenameAliasField, "platform-sdk")
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	cc, ok := m.contexts.Index.Credentials["sdk"]
@@ -67,11 +68,11 @@ func TestContextTableRenameSSORegistrationAlias(t *testing.T) {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	m.contexts.Table.Tbl.SetCursor(1)
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
-	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "corp-login")
+	m.contexts.Table.Forms.Rename.SetValue(contexts.RenameAliasField, "corp-login")
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	ctx, ok := m.contexts.Index.Credentials["corp-sso"]
@@ -83,10 +84,10 @@ func TestContextTableRenameSSORegistrationAlias(t *testing.T) {
 func TestContextTableRenameResourceAndGroupAliases(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableResources)
+	_ = m.openContextTable(contexts.TableResources)
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
-	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "primary-east")
+	m.contexts.Table.Forms.Rename.SetValue(contexts.RenameAliasField, "primary-east")
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	ref, ok := m.contexts.Index.ScopeByAlias("primary-east")
@@ -96,7 +97,7 @@ func TestContextTableRenameResourceAndGroupAliases(t *testing.T) {
 
 	m.contexts.Table.Tbl.SetCursor(2)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'R', Text: "R"})
-	m.contexts.Table.Forms.Rename.SetValue(contextRenameAliasField, "primary-both")
+	m.contexts.Table.Forms.Rename.SetValue(contexts.RenameAliasField, "primary-both")
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	ref, ok = m.contexts.Index.ScopeByAlias("primary-both")

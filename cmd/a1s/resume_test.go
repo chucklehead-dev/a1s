@@ -162,7 +162,7 @@ func TestResume_IncompleteActiveScopeOpensScopeTable(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Errorf("overlay = %v, want none for scope table", m.overlay)
 	}
-	if m.contexts.Table.Kind != contextTableResources {
+	if m.contexts.Table.Kind != contexts.TableResources {
 		t.Fatalf("context table kind = %v, want scopes", m.contexts.Table.Kind)
 	}
 }
@@ -231,7 +231,7 @@ func TestResume_ActiveRegionScopeTarget(t *testing.T) {
 	}}
 	m := newModel(st, cfg, config.Creds{})
 	m.contexts.Index = idx
-	m.contexts.Runtime = newContextRuntime(idx, resolver)
+	m.contexts.Runtime = contexts.NewRuntime(idx, resolver)
 
 	m = step(m, resumeSessionMsg{})
 
@@ -273,7 +273,7 @@ func TestResume_ActiveGroupScopeTarget(t *testing.T) {
 	}}
 	m := newModel(st, cfg, config.Creds{})
 	m.contexts.Index = idx
-	m.contexts.Runtime = newContextRuntime(idx, resolver)
+	m.contexts.Runtime = contexts.NewRuntime(idx, resolver)
 
 	m = step(m, resumeSessionMsg{})
 
@@ -313,7 +313,7 @@ func TestResume_ActiveGroupScopeSDKProfileUsesSTSAccountForHeader(t *testing.T) 
 	if len(issues) != 0 {
 		t.Fatalf("ScopeIndex issues: %v", issues)
 	}
-	resolver := newContextCredentialResolver(idx, config.Creds{})
+	resolver := contexts.NewCredentialResolver(idx, config.Creds{})
 	resolver.SetSDKConfigLoader(func(context.Context, string) (aws.Config, error) {
 		return aws.Config{Region: "us-west-2", Credentials: staticProvider("sdk-key")}, nil
 	})
@@ -323,7 +323,7 @@ func TestResume_ActiveGroupScopeSDKProfileUsesSTSAccountForHeader(t *testing.T) 
 	})
 	m := newModel(st, cfg, config.Creds{})
 	m.contexts.Index = idx
-	m.contexts.Runtime = newContextRuntime(idx, resolver)
+	m.contexts.Runtime = contexts.NewRuntime(idx, resolver)
 
 	m = step(m, resumeSessionMsg{})
 

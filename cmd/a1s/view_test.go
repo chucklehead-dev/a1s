@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"path/filepath"
 	"testing"
 
@@ -15,9 +16,9 @@ import (
 // sampleAccounts / sampleTypes / sampleRows give the pickers and table a fixed,
 // representative data set so frames are stable.
 var sampleAccounts = []list.Item{
-	accountRoleItem{AccountID: "111111111111", AccountName: "Production", RoleName: "AdministratorAccess"},
-	accountRoleItem{AccountID: "222222222222", AccountName: "Staging", RoleName: "ReadOnly"},
-	accountRoleItem{AccountID: "333333333333", AccountName: "Sandbox", RoleName: "Developer"},
+	contexts.AccountRoleItem{AccountID: "111111111111", AccountName: "Production", RoleName: "AdministratorAccess"},
+	contexts.AccountRoleItem{AccountID: "222222222222", AccountName: "Staging", RoleName: "ReadOnly"},
+	contexts.AccountRoleItem{AccountID: "333333333333", AccountName: "Sandbox", RoleName: "Developer"},
 }
 
 var sampleTypes = []list.Item{
@@ -113,7 +114,7 @@ var viewCases = []viewCase{
 	{"context", "credentials", func(t *testing.T) model {
 		m := commandPaletteTargetModel(t)
 		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-		_ = m.openContextTable(contextTableCredentials)
+		_ = m.openContextTable(contexts.TableCredentials)
 		return m
 	}},
 	{"context", "sso", func(t *testing.T) model {
@@ -126,13 +127,13 @@ var viewCases = []viewCase{
 			t.Fatalf("refresh context runtime: %v", issues)
 		}
 		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-		_ = m.openContextTable(contextTableCredentials)
+		_ = m.openContextTable(contexts.TableCredentials)
 		return m
 	}},
 	{"context", "resources", func(t *testing.T) model {
 		m := commandPaletteTargetModel(t)
 		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-		_ = m.openContextTable(contextTableResources)
+		_ = m.openContextTable(contexts.TableResources)
 		return m
 	}},
 

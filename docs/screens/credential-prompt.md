@@ -2,7 +2,7 @@
 
 Code: `cmd/a1s/screen_credential_prompt.go`
 
-`credentialPromptScreen` is the app-owned overlay for credential challenges that
+`contexts.CredentialPromptScreen (internal/app/contexts)` is the app-owned overlay for credential challenges that
 interrupt AWS-backed workflows. It prompts for MFA token codes or starts SSO
 device authorization, then resumes the operation that raised the challenge.
 

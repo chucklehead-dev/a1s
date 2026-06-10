@@ -9,11 +9,15 @@ write-path handling, or stale-result guards.
 The dependency direction is:
 
 ```text
-cmd/a1s -> internal/app/{browse, mutate, keys, theme, awserror, editbuf, progress}
+cmd/a1s -> internal/app/{browse, mutate, contexts, keys, theme, awserror,
+                          editbuf, progress}
 internal/app/browse -> {awsclient, fetch, config, props, typecache,
                         prefetchstate, app/keys, app/theme, tui/tableview, ...}
 internal/app/mutate -> {app/browse, app/editbuf, app/awserror, app/keys,
                         app/theme, awsclient, fetch, config, props, ...}
+internal/app/contexts -> {app/mutate (ExportSlug, NewIdempotencyToken),
+                          app/{browse, keys, theme, awserror}, awsclient,
+                          fetch, config, scopecache, tui/*, ...}
 runtime -> {config, fetch, prefetchstate, scopecache, typecache}
 config -> fetch
 fetch -> props
@@ -25,9 +29,11 @@ props/typecache/scopecache/prefetchstate -> no project packages
 `keys` (the key-binding vocabulary and rebinding contract), `theme` (palette
 and style-set types), `awserror` (error classification), `editbuf` (the pure
 $EDITOR helpers), `progress` (load tracking), `browse` — the resource
-browsing cluster — and `mutate` — the write paths: create/edit-in-$EDITOR,
-save/export, the delete batch, and their confirmation overlays (see Model
-Shape). `awsSession` and the context runtime never
+browsing cluster — `mutate` — the write paths: create/edit-in-$EDITOR,
+save/export, the delete batch, and their confirmation overlays — and
+`contexts` — credential/scope/SSO management: the OIDC client and token
+state, credential resolution, the per-scope client runtime, and the scope
+table with its twelve modal modes (see Model Shape). `awsSession` and the context runtime never
 leave `cmd/a1s`; carved packages reach AWS only through the resolver-backed
 facade methods below.
 
@@ -77,7 +83,9 @@ a deliberate facade instead of `*model`:
 - `browse.Session` owns the cluster's construction-stable dependencies and is
   the SINGLE source for them: the shared fetcher pointer (the model owns its
   lifecycle), `FetchCfg`, `Prefetch`, `Keys`, `Styles`, and the session caches
-  (`SchemaCols`, `ListCache`). The model holds no duplicate copies.
+  (`SchemaCols`, `ListCache`). The model holds no duplicate copies. The
+  single-source rule binds the MUTABLE deps; immutable construction values
+  (`Keys`, `Styles`) are value-copied into every cluster Session.
 - `browse.Snapshot` is the staleness seam: built on the Update goroutine by
   `m.browseSnapshot()` while COMMANDS are constructed, never read from a
   command goroutine. `Stamp.StaleFor(Snapshot)` is the single stale-guard.
@@ -103,9 +111,34 @@ detail-ready handler feeds `HandleExportDetailReady` and then recomputes the
 spinner (`ExportJobActive() || !fetch.Idle()`) — the export job never owns
 the global spinner.
 
+The contexts cluster (`internal/app/contexts`) completes the carve. Its
+`contexts.Host` does NOT embed `browse.Host` — contexts precedes browsing and
+drives no browse components — and is seventeen methods: live config access
+(`Config`/`ApplyConfigMutation`/`PersistConfig`/`SaveCreds` — this cluster
+WRITES config, so snapshots would go stale), the encryption gate, status and
+spinner (including a `Status()` READ, the 17th method, accepted so flows can
+avoid clobbering warnings deeper activation paths just set), the surface seam
+(`OpenSurface` returns an opaque `SurfaceToken` that `RestoreSurface`
+interprets — how the credential challenge and encryption gate restore the
+screen they interposed over), and the runtime wiring
+(`ActivateTarget`/`ActiveTypeName`/`RegionRuntime`/`FinishScopeDelete` —
+`awsSession` and the activation ladder stay in `cmd/a1s`).
+`contexts.Component` is the single source for the scope index, config issues,
+the credential runtime, and credentials; the table's twelve modal modes
+register in the package's own mode registry (`ModeEntry` over
+`(*Component, Host)`), so mode transitions never touch app enums. SSO/token
+material is sealed unexported inside the package: nothing exported returns
+raw registration or token fields beyond the `config.SSOCreds` snapshot the
+persistence path requires. Cross-cluster status reads (activity text,
+text-entry focus, mode checks) are exported Component methods read directly
+by the shell — `cmd/a1s` → `contexts` is the free direction, so the Host
+never grows for status taps.
+
 Do not split the remaining `cmd/a1s` screens into independent Bubble Tea
-models; carve the final cluster (contexts) only with the same Host-facade
-pattern.
+models. There is no remaining cluster to carve: `cmd/a1s` is the composition
+root — the root model and dispatch, the screen/overlay registries and thin
+adapters, the shell frame, the command palette and resource-type picker,
+startup/resume routing, and `awsSession` with the client-resolution ladders.
 
 Reusable `internal/tui` components are embedded inside these screen structs.
 They own local interaction state only; screen methods remain responsible for

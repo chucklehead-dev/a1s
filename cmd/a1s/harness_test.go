@@ -113,7 +113,7 @@ func withSession(m model) model {
 			Region:       "us-east-1",
 		},
 		staticProvider("sdk-key"),
-		credentialIdentity{
+		contexts.CredentialIdentity{
 			CredentialID: "sdk",
 			Provider:     config.CredentialProviderSDKProfile,
 			AccountID:    "111111111111",
@@ -170,18 +170,18 @@ type fakeCredentialResolver struct {
 	err       error
 }
 
-func (r *fakeCredentialResolver) ResolveCredential(_ context.Context, id config.CredentialID) (credentialResolution, error) {
+func (r *fakeCredentialResolver) ResolveCredential(_ context.Context, id config.CredentialID) (contexts.CredentialResolution, error) {
 	if r.calls == nil {
 		r.calls = map[config.CredentialID]int{}
 	}
 	r.calls[id]++
 	if r.err != nil {
-		return credentialResolution{}, r.err
+		return contexts.CredentialResolution{}, r.err
 	}
 	provider := r.providers[id]
-	return credentialResolution{
+	return contexts.CredentialResolution{
 		Provider: provider,
-		Identity: credentialIdentity{
+		Identity: contexts.CredentialIdentity{
 			CredentialID: id,
 			Provider:     config.CredentialProviderSDKProfile,
 			AccountID:    "123456789012",

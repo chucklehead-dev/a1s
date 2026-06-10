@@ -40,7 +40,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.showErrorModal("Operation failed", msg.Err)
 		return m, nil
 
-	case ssoAccountRolesStreamMsg:
+	case contexts.SSOAccountRolesStreamMsg:
 		return m, m.handleSsoAccountRolesStream(msg)
 
 	case browse.PageMsg:
@@ -114,12 +114,12 @@ func (m *model) handleErrMsg(msg errMsg) {
 	m.showErrorModal("Operation failed", msg.err)
 }
 
-func (m *model) handleSsoAccountRolesStream(msg ssoAccountRolesStreamMsg) tea.Cmd {
+func (m *model) handleSsoAccountRolesStream(msg contexts.SSOAccountRolesStreamMsg) tea.Cmd {
 	if m.state == screenContextTable && m.contexts.InSSORolesMode() {
 		return m.contexts.HandleSSOAccountRolesStream(m, msg)
 	}
 	if !msg.Event.Done && msg.Event.Err == nil {
-		return waitForSsoAccountRolesStream(msg.Events)
+		return contexts.WaitForSsoAccountRolesStream(msg.Events)
 	}
 	return nil
 }
@@ -204,9 +204,9 @@ func (m *model) handleResumeSession() tea.Cmd {
 		return cmd
 	}
 	if len(m.cfg.Credentials) == 0 && len(m.cfg.RegionScopes) == 0 && len(m.cfg.GroupScopes) == 0 {
-		return m.openContextTable(contextTableCredentials)
+		return m.openContextTable(contexts.TableCredentials)
 	}
-	return m.openContextTable(contextTableResources)
+	return m.openContextTable(contexts.TableResources)
 }
 
 func (m *model) updateScreen(msg tea.Msg) tea.Cmd {
@@ -296,7 +296,7 @@ func (m *model) commandPaletteAvailable() bool {
 	case screenResourceList, screenResourceDetail:
 		return true
 	case screenContextTable:
-		return m.contexts.Table.Mode == contextTableModeTable
+		return m.contexts.Table.Mode == contexts.TableModeTable
 	default:
 		return false
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"testing"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
@@ -27,8 +28,8 @@ func TestProviders_RouteToInjected(t *testing.T) {
 	fg := newFakeGetter()
 
 	m := newModelWithProviders(st, config.Config{}, config.Creds{}, providers{
-		accounts:  func(*ssoClient) accountLister { return fa },
-		regions:   func(credentialResolution) regionLister { return fr },
+		accounts:  func(*contexts.SSOClient) accountLister { return fa },
+		regions:   func(contexts.CredentialResolution) regionLister { return fr },
 		types:     func(*awsSession) typeLister { return ft },
 		resources: func(*awsSession) resourceLister { return frl },
 		schema:    func(*awsSession) schemaDescriber { return fs },
@@ -37,10 +38,10 @@ func TestProviders_RouteToInjected(t *testing.T) {
 		detail:    func(*awsSession) fetch.DetailGetter { return fg },
 	})
 
-	if m.accountLister(&ssoClient{}) != accountLister(fa) {
+	if m.accountLister(&contexts.SSOClient{}) != accountLister(fa) {
 		t.Error("accountLister did not route to the injected provider")
 	}
-	if m.regionListerForCredential(credentialResolution{}) != regionLister(fr) {
+	if m.regionListerForCredential(contexts.CredentialResolution{}) != regionLister(fr) {
 		t.Error("regionListerForCredential did not route to the injected provider")
 	}
 	if m.typeLister() != typeLister(ft) {

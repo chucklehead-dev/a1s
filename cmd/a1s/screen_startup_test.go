@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,7 +19,7 @@ func TestFreshLaunchShowsCredentialsTable(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v, want none for credentials table", m.overlay)
 	}
-	if m.contexts.Table.Kind != contextTableCredentials {
+	if m.contexts.Table.Kind != contexts.TableCredentials {
 		t.Fatalf("context table kind = %v, want credentials", m.contexts.Table.Kind)
 	}
 
@@ -47,7 +48,7 @@ func TestLaunchWithCredentialsButNoScopesShowsScopeTable(t *testing.T) {
 	if m.state != screenContextTable {
 		t.Fatalf("state = %v, want screenContextTable", m.state)
 	}
-	if m.contexts.Table.Kind != contextTableResources {
+	if m.contexts.Table.Kind != contexts.TableResources {
 		t.Fatalf("context table kind = %v, want scopes", m.contexts.Table.Kind)
 	}
 }

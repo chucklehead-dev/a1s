@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func (f *fakeAccountLister) ListAccountsAndRoles(ctx context.Context, token stri
 	f.gotToken = token
 	roles := make([]awsclient.AccountRole, 0, len(f.items))
 	for _, item := range f.items {
-		if it, ok := item.(accountRoleItem); ok {
+		if it, ok := item.(contexts.AccountRoleItem); ok {
 			roles = append(roles, awsclient.AccountRole{AccountID: it.AccountID, AccountName: it.AccountName, RoleName: it.RoleName})
 		}
 	}
@@ -81,7 +82,7 @@ func (f *fakeTypeLister) ListResourceTypes(ctx context.Context) ([]awsclient.Res
 }
 
 type fakeRegionLister struct {
-	items []regionItem
+	items []contexts.RegionItem
 	err   error
 }
 
@@ -125,7 +126,7 @@ func (f *fakeSchemaDescriber) DescribeType(ctx context.Context, typeName string)
 	return typecache.Description{TypeName: typeName, Schema: f.schema, ProvisioningType: f.provisioning}, nil
 }
 
-// --- loadSsoAccountRolesCmd ------------------------------------------------
+// --- contexts.LoadSsoAccountRolesCmd ------------------------------------------------
 
 func TestLoadResourceTypesCmd_Success(t *testing.T) {
 	lister := &fakeTypeLister{items: []list.Item{resourceTypeItem{typeName: "AWS::S3::Bucket"}}}

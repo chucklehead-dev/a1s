@@ -44,7 +44,7 @@ func TestDetailRateKeyUsesCredentialAndRegion(t *testing.T) {
 	}
 
 	m.activeGroupScopeID = "both"
-	m.activeGroupMembers = []*resourceContextRuntime{{
+	m.activeGroupMembers = []*contexts.RegionRuntime{{
 		Context: config.RegionScope{ID: "west", Alias: "west", CredentialID: "role-west", Region: "us-west-2"},
 	}}
 	got = m.detailRateKeyForScope(resourceContextBrowseScope("west"))
@@ -173,10 +173,10 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 	m.state = screenResourceList
 	m.gen = 1
 	m.activeGroupScopeID = config.GroupScopeID("both")
-	m.activeGroupMembers = []*resourceContextRuntime{
+	m.activeGroupMembers = []*contexts.RegionRuntime{
 		{
 			Context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
-			Identity: credentialIdentity{
+			Identity: contexts.CredentialIdentity{
 				AccountID:   "222222222222",
 				AccountName: "West",
 				RoleName:    "ReadOnly",
@@ -184,7 +184,7 @@ func TestGroupedResourcePagesAppendWithRowOriginsAndAggregateErrors(t *testing.T
 		},
 		{
 			Context: config.RegionScope{ID: "east", Alias: "east-prod", Region: "us-east-1"},
-			Identity: credentialIdentity{
+			Identity: contexts.CredentialIdentity{
 				AccountID:   "111111111111",
 				AccountName: "East",
 				RoleName:    "Admin",
@@ -270,9 +270,9 @@ func TestGroupedResourcePageWithNextTokenContinuesSameMember(t *testing.T) {
 	m.state = screenResourceList
 	m.gen = 1
 	m.activeGroupScopeID = config.GroupScopeID("both")
-	m.activeGroupMembers = []*resourceContextRuntime{contexts.NewRegionRuntime(
+	m.activeGroupMembers = []*contexts.RegionRuntime{contexts.NewRegionRuntime(
 		config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
-		staticProvider("west-key"), credentialIdentity{},
+		staticProvider("west-key"), contexts.CredentialIdentity{},
 	)}
 	m.groupBrowse.pageLoads = 1
 	m.browse.List.Cols = []string{"Name"}

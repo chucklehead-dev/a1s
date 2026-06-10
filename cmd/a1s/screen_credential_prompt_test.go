@@ -22,13 +22,13 @@ func ssoChallengeModel(t *testing.T) model {
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	m.state = screenResourceList
 	m.aws = &awsSession{accountName: "existing", typeName: "AWS::S3::Bucket"}
-	challenge := credentialChallengeError{
+	challenge := contexts.ChallengeError{
 		CredentialID:                "sdk",
 		SSORegistrationCredentialID: "corp-sso",
-		Kind:                        credentialChallengeExpiredSSO,
+		Kind:                        contexts.ChallengeExpiredSSO,
 	}
-	if !m.contexts.OpenCredentialChallenge(&m, challenge, credentialChallengeRetry{
-		Kind:     credentialRetryActivateTarget,
+	if !m.contexts.OpenCredentialChallenge(&m, challenge, contexts.ChallengeRetry{
+		Kind:     contexts.RetryActivateTarget,
 		Target:   config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"},
 		TypeName: "AWS::S3::Bucket",
 	}) {
@@ -42,7 +42,7 @@ func ssoChallengeModel(t *testing.T) model {
 
 // TestCredentialPromptSsoAuthorizationCompletes closes the recorded coverage
 // gap (a8e1eef): enter on an expired-SSO challenge interposes the context
-// table + SSO modal with awaitingSsoAuth set; an injected authCompleteMsg
+// table + SSO modal with awaitingSsoAuth set; an injected contexts.AuthCompleteMsg
 // must persist nothing (nil store), restore the captured surface, retry the
 // activation, and surface the authorized status.
 func TestCredentialPromptSsoAuthorizationCompletes(t *testing.T) {
@@ -53,11 +53,11 @@ func TestCredentialPromptSsoAuthorizationCompletes(t *testing.T) {
 	if !m.contexts.CredPrompt.AwaitingSsoAuth {
 		t.Fatal("enter should mark the prompt as awaiting SSO authorization")
 	}
-	if m.overlay != overlayContextTable || m.contexts.Table.Mode != contextTableModeSSORegistrationModal {
+	if m.overlay != overlayContextTable || m.contexts.Table.Mode != contexts.TableModeSSORegistrationModal {
 		t.Fatalf("overlay=%v mode=%v, want interposed context table + SSO modal", m.overlay, m.contexts.Table.Mode)
 	}
 
-	m = step(m, authCompleteMsg{
+	m = step(m, contexts.AuthCompleteMsg{
 		AccessToken:  "access-tok",
 		RefreshToken: "refresh-tok",
 		TokenExpires: time.Now().Add(time.Hour),

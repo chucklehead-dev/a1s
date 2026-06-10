@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"os"
@@ -727,9 +728,9 @@ func mapFromStrings(values []string) map[string]bool {
 func groupedExportModel(t *testing.T) model {
 	t.Helper()
 	m := withSession(newTestModel(t))
-	westMember := &resourceContextRuntime{
+	westMember := &contexts.RegionRuntime{
 		Context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
-		Identity: credentialIdentity{
+		Identity: contexts.CredentialIdentity{
 			AccountID:   "222222222222",
 			AccountName: "West",
 			RoleName:    "ReadOnly",
@@ -740,7 +741,7 @@ func groupedExportModel(t *testing.T) model {
 	m.browseRegionScopeID = ""
 	m.activeRegionScope = nil
 	m.activeGroupScopeID = "both"
-	m.activeGroupMembers = []*resourceContextRuntime{westMember}
+	m.activeGroupMembers = []*contexts.RegionRuntime{westMember}
 	m.aws = awsSessionForGroupScope(config.GroupScope{ID: "both", Alias: "both-prod"}, m.activeGroupMembers, m.aws.typeName)
 	m.browse.List.ShowGroupOrigins = true
 	m.browse.List.IDs = []string{"bucket-a"}

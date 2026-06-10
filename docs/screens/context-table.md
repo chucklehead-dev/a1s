@@ -21,7 +21,7 @@ Code:
 - `cmd/a1s/load_progress.go`
 - `cmd/a1s/table_selection.go`
 
-`contextTableScreen` manages credentials, region scopes, group scopes, and the
+`contexts.TableScreen (internal/app/contexts)` manages credentials, region scopes, group scopes, and the
 read-only resource-type alias table. SSO registration and SSO role records are
 credential providers in the credentials table. It is still the largest TUI
 surface after the initial component extraction.
@@ -144,7 +144,7 @@ credential ID and enabled-region rows are keyed by region name. These table
 models own cursor, viewport, and mark state. The flows own row construction,
 loader progress, AWS discovery commands, status text, config mutation, and the
 convention that marked rows define action scope when present, otherwise the
-cursor row is used. `contextTableScreen` keeps the workflow mode, sizing, and
+cursor row is used. `contexts.TableScreen (internal/app/contexts)` keeps the workflow mode, sizing, and
 top-level table ownership.
 
 ## Boundaries

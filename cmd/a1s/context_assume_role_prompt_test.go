@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"testing"
 
@@ -12,18 +13,18 @@ import (
 func TestContextTableAssumeRolePromptTabAndShiftTabMoveFocus(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'a', Text: "a"})
 
-	if !m.contexts.Table.Forms.AssumeRole.Focused(contextAssumeRoleAliasField) {
+	if !m.contexts.Table.Forms.AssumeRole.Focused(contexts.AssumeRoleAliasField) {
 		t.Fatal("assume-role prompt should start on alias")
 	}
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyTab})
-	if !m.contexts.Table.Forms.AssumeRole.Focused(contextAssumeRoleSourceField) {
+	if !m.contexts.Table.Forms.AssumeRole.Focused(contexts.AssumeRoleSourceField) {
 		t.Fatal("tab should move focus to source credential")
 	}
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Text: "shift+tab"})
-	if !m.contexts.Table.Forms.AssumeRole.Focused(contextAssumeRoleAliasField) {
+	if !m.contexts.Table.Forms.AssumeRole.Focused(contexts.AssumeRoleAliasField) {
 		t.Fatal("shift-tab should move focus back to alias")
 	}
 }
@@ -31,26 +32,26 @@ func TestContextTableAssumeRolePromptTabAndShiftTabMoveFocus(t *testing.T) {
 func TestContextTableAssumeRoleSubmitPersistsCredential(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'a', Text: "a"})
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleAliasField, "audit-admin")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleSourceField, "sdk")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleRoleARNField, "arn:aws:iam::123456789012:role/Audit")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleSessionNameField, "a1s-audit")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleDurationSecondsField, "1800")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleExternalIDField, "external")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleMFASerialField, "arn:aws:iam::123456789012:mfa/operator")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleSourceIdentityField, "operator")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleTagsField, "project=a1s,env=prod")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleTransitiveTagKeysField, "project")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRolePolicyField, `{"Version":"2012-10-17","Statement":[]}`)
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleAliasField, "audit-admin")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleSourceField, "sdk")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleRoleARNField, "arn:aws:iam::123456789012:role/Audit")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleSessionNameField, "a1s-audit")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleDurationSecondsField, "1800")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleExternalIDField, "external")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleMFASerialField, "arn:aws:iam::123456789012:mfa/operator")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleSourceIdentityField, "operator")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleTagsField, "project=a1s,env=prod")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleTransitiveTagKeysField, "project")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRolePolicyField, `{"Version":"2012-10-17","Statement":[]}`)
 
 	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("assume-role credential creation should complete synchronously")
 	}
-	if m.contexts.Table.Mode == contextTableModeAssumeRolePrompt {
+	if m.contexts.Table.Mode == contexts.TableModeAssumeRolePrompt {
 		t.Fatal("assume-role prompt should close after create")
 	}
 	if !strings.Contains(m.status, "created assume-role credential audit-admin") {
@@ -91,15 +92,15 @@ func TestContextTableAssumeRoleSubmitPersistsCredential(t *testing.T) {
 func TestContextTableAssumeRoleRejectsUnknownSourceCredential(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'a', Text: "a"})
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleAliasField, "audit-admin")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleSourceField, "missing")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleRoleARNField, "arn:aws:iam::123456789012:role/Audit")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleAliasField, "audit-admin")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleSourceField, "missing")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleRoleARNField, "arn:aws:iam::123456789012:role/Audit")
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.contexts.Table.Mode != contextTableModeAssumeRolePrompt {
+	if m.contexts.Table.Mode != contexts.TableModeAssumeRolePrompt {
 		t.Fatal("assume-role prompt should stay open after validation error")
 	}
 	if !strings.Contains(m.status, "unknown source credential") {
@@ -125,16 +126,16 @@ func TestContextTableAssumeRoleRejectsInvalidNestedDuration(t *testing.T) {
 		t.Fatalf("refresh context runtime: %v", issues)
 	}
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'a', Text: "a"})
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleAliasField, "nested")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleSourceField, "first-assume")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleRoleARNField, "arn:aws:iam::123456789012:role/Nested")
-	m.contexts.Table.Forms.AssumeRole.SetValue(contextAssumeRoleDurationSecondsField, "7200")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleAliasField, "nested")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleSourceField, "first-assume")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleRoleARNField, "arn:aws:iam::123456789012:role/Nested")
+	m.contexts.Table.Forms.AssumeRole.SetValue(contexts.AssumeRoleDurationSecondsField, "7200")
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.contexts.Table.Mode != contextTableModeAssumeRolePrompt {
+	if m.contexts.Table.Mode != contexts.TableModeAssumeRolePrompt {
 		t.Fatal("assume-role prompt should stay open after validation error")
 	}
 	if !strings.Contains(m.status, "durationSeconds cannot exceed 3600") {

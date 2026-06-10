@@ -9,6 +9,7 @@ package main
 
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"testing"
 
@@ -125,7 +126,7 @@ func TestPaletteRoutesSubsequentKeyToOverlay(t *testing.T) {
 
 func TestEscLeavesContextTableScreen(t *testing.T) {
 	m := browsing(t)
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	if m.overlay != overlayNone || m.state != screenContextTable {
 		t.Fatalf("setup state/overlay = %v/%v, want context table screen", m.state, m.overlay)
 	}
@@ -142,7 +143,7 @@ func TestEscLeavesContextTableScreen(t *testing.T) {
 
 func TestColonHotkeyOpensCommandPaletteFromContextTable(t *testing.T) {
 	m := browsing(t)
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 
 	m = drive(m, hotkey(':'))
 
@@ -156,8 +157,8 @@ func TestColonHotkeyOpensCommandPaletteFromContextTable(t *testing.T) {
 
 func TestColonHotkeyBlockedInContextTableModal(t *testing.T) {
 	m := browsing(t)
-	_ = m.openContextTable(contextTableCredentials)
-	m.contexts.Table.Mode = contextTableModeSSORegistrationModal
+	_ = m.openContextTable(contexts.TableCredentials)
+	m.contexts.Table.Mode = contexts.TableModeSSORegistrationModal
 
 	m = drive(m, hotkey(':'))
 
@@ -254,7 +255,7 @@ func TestCommandAndContextTableBreadcrumbsAreIsolated(t *testing.T) {
 	}
 
 	m = browsing(t)
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	got := m.shellBreadcrumbs()
 	if !strings.Contains(got, "credentials") {
 		t.Fatalf("context table breadcrumb = %q, want credentials", got)

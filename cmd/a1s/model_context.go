@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ func (m *model) activateTarget(ref config.ScopeRef, typeName string, persist boo
 	if m.contexts.Runtime == nil || !ref.Complete() || strings.TrimSpace(typeName) == "" {
 		return nil, false
 	}
-	if !m.prepareTargetRuntime(ref, typeName, persist, credentialRetryActivateTarget) {
+	if !m.prepareTargetRuntime(ref, typeName, persist, contexts.RetryActivateTarget) {
 		return nil, false
 	}
 	if persist {
@@ -40,7 +41,7 @@ func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bo
 	if m.contexts.Runtime == nil || !ref.Complete() {
 		return nil, false
 	}
-	if !m.prepareTargetRuntime(ref, "", false, credentialRetryActivateTargetForTypeSelection) {
+	if !m.prepareTargetRuntime(ref, "", false, contexts.RetryActivateTargetForTypeSelection) {
 		return nil, false
 	}
 	m.state = screenResourceType
@@ -50,12 +51,12 @@ func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bo
 	return m.resourceType.enter(m), true
 }
 
-func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persist bool, retryKind credentialChallengeRetryKind) bool {
+func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persist bool, retryKind contexts.ChallengeRetryKind) bool {
 	resourceContextID, ok := ref.RegionScopeID()
 	if ok {
 		resolved, err := m.contexts.Runtime.ResourceContext(context.Background(), resourceContextID)
 		if err != nil {
-			if m.contexts.OpenCredentialChallenge(m, err, credentialChallengeRetry{
+			if m.contexts.OpenCredentialChallenge(m, err, contexts.ChallengeRetry{
 				Kind:     retryKind,
 				Target:   ref,
 				TypeName: typeName,
@@ -78,7 +79,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 	if ok {
 		members, err := m.contexts.Runtime.ResourceContextsForTarget(context.Background(), ref)
 		if err != nil {
-			if m.contexts.OpenCredentialChallenge(m, err, credentialChallengeRetry{
+			if m.contexts.OpenCredentialChallenge(m, err, contexts.ChallengeRetry{
 				Kind:     retryKind,
 				Target:   ref,
 				TypeName: typeName,
@@ -106,7 +107,7 @@ func (m *model) persistActiveScope(ref config.ScopeRef, typeName string) {
 	m.persistConfig()
 }
 
-func awsSessionForRegionScope(rt *resourceContextRuntime, typeName string) *awsSession {
+func awsSessionForRegionScope(rt *contexts.RegionRuntime, typeName string) *awsSession {
 	identity := rt.CredentialIdentity()
 	accountName := identity.AccountName
 	if accountName == "" {
@@ -125,7 +126,7 @@ func awsSessionForRegionScope(rt *resourceContextRuntime, typeName string) *awsS
 	}
 }
 
-func awsSessionForGroupScope(group config.GroupScope, members []*resourceContextRuntime, typeName string) *awsSession {
+func awsSessionForGroupScope(group config.GroupScope, members []*contexts.RegionRuntime, typeName string) *awsSession {
 	region := "group"
 	if len(members) == 1 {
 		region = members[0].Region()
@@ -187,7 +188,7 @@ func (m *model) loadNextGroupResourcePage(rowScope browseScope, nextToken *strin
 	return m.loadGroupResourcePageCmd(member, groupContextBrowseScope(m.activeGroupScopeID), resourceContextBrowseScope(member.ID()), nextToken)
 }
 
-func (m *model) loadGroupResourcePageCmd(member *resourceContextRuntime, targetScope, rowScope browseScope, nextToken *string) tea.Cmd {
+func (m *model) loadGroupResourcePageCmd(member *contexts.RegionRuntime, targetScope, rowScope browseScope, nextToken *string) tea.Cmd {
 	return browse.LoadPageForTarget(
 		member.ResourceLister(),
 		m.gen,
@@ -199,7 +200,7 @@ func (m *model) loadGroupResourcePageCmd(member *resourceContextRuntime, targetS
 	)
 }
 
-func (m *model) groupMemberByScope(scope browseScope) *resourceContextRuntime {
+func (m *model) groupMemberByScope(scope browseScope) *contexts.RegionRuntime {
 	if scope.RegionID == "" {
 		return nil
 	}
@@ -235,7 +236,7 @@ func (m *model) groupOriginForScope(scope browseScope) groupOrigin {
 	return out
 }
 
-func credentialIdentityLabel(identity credentialIdentity) string {
+func credentialIdentityLabel(identity contexts.CredentialIdentity) string {
 	account := identity.AccountName
 	if identity.AccountID != "" {
 		if account != "" && account != identity.AccountID {

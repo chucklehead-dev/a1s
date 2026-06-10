@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"testing"
 
@@ -12,17 +13,17 @@ import (
 func TestContextTableSDKSubmitPersistsCredential(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
-	m.contexts.Table.Forms.SDK.SetValue(contextSDKAliasField, "dev-sdk")
-	m.contexts.Table.Forms.SDK.SetValue(contextSDKProfileField, "dev-profile")
+	m.contexts.Table.Forms.SDK.SetValue(contexts.SDKAliasField, "dev-sdk")
+	m.contexts.Table.Forms.SDK.SetValue(contexts.SDKProfileField, "dev-profile")
 
 	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("SDK credential creation should complete synchronously")
 	}
-	if m.contexts.Table.Mode == contextTableModeSDKPrompt {
+	if m.contexts.Table.Mode == contexts.TableModeSDKPrompt {
 		t.Fatal("SDK prompt should close after create")
 	}
 	if !strings.Contains(m.status, "created SDK credential dev-sdk") {
@@ -51,13 +52,13 @@ func TestContextTableSDKSubmitPersistsCredential(t *testing.T) {
 func TestContextTableSDKSubmitRejectsAliasConflict(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableCredentials)
+	_ = m.openContextTable(contexts.TableCredentials)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
-	m.contexts.Table.Forms.SDK.SetValue(contextSDKAliasField, "sdk")
+	m.contexts.Table.Forms.SDK.SetValue(contexts.SDKAliasField, "sdk")
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.contexts.Table.Mode != contextTableModeSDKPrompt {
+	if m.contexts.Table.Mode != contexts.TableModeSDKPrompt {
 		t.Fatal("SDK prompt should stay open after alias conflict")
 	}
 	if !strings.Contains(m.status, "credential alias already exists") {

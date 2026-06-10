@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
@@ -66,10 +67,10 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 	// Production group activation clears the region scope (prepareTargetRuntime);
 	// mirror that invariant so browseScope() resolves to the group.
 	m.browseRegionScopeID = ""
-	m.activeGroupMembers = []*resourceContextRuntime{
+	m.activeGroupMembers = []*contexts.RegionRuntime{
 		{
 			Context: config.RegionScope{ID: "east", Alias: "east-prod", Region: "us-east-1"},
-			Identity: credentialIdentity{
+			Identity: contexts.CredentialIdentity{
 				AccountID:   "111111111111",
 				AccountName: "East",
 				RoleName:    "Admin",
@@ -77,7 +78,7 @@ func groupedEditModel(t *testing.T) (model, browseScope, browseScope) {
 		},
 		{
 			Context: config.RegionScope{ID: "west", Alias: "west-prod", Region: "us-west-2"},
-			Identity: credentialIdentity{
+			Identity: contexts.CredentialIdentity{
 				AccountID:   "222222222222",
 				AccountName: "West",
 				RoleName:    "ReadOnly",

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"sort"
 	"strings"
 	"testing"
@@ -188,7 +189,7 @@ func TestSelectedBuiltInCommandOpensFromPalette(t *testing.T) {
 	if m.state != screenContextTable {
 		t.Fatalf("state = %v, want context table screen", m.state)
 	}
-	if m.contexts.Table.Kind != contextTableCredentials {
+	if m.contexts.Table.Kind != contexts.TableCredentials {
 		t.Fatalf("context table kind = %v, want credentials", m.contexts.Table.Kind)
 	}
 }
@@ -233,7 +234,7 @@ func TestBuiltinCommandAliasWinsOverResourceTypeAlias(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("scope command should open the table synchronously")
 	}
-	if m.state != screenContextTable || m.contexts.Table.Kind != contextTableResources {
+	if m.state != screenContextTable || m.contexts.Table.Kind != contexts.TableResources {
 		t.Fatalf("state/kind = %v/%v, want scope table", m.state, m.contexts.Table.Kind)
 	}
 	if got := m.aws.typeName; got == "AWS::S3::Bucket" {
@@ -269,10 +270,10 @@ func TestResourceCommandCanTargetRegionScopeAlias(t *testing.T) {
 
 func TestResourceCommandCredentialChallengeOpensPromptForTargetRetry(t *testing.T) {
 	m := commandPaletteTargetModel(t)
-	m.contexts.Runtime = newContextRuntime(m.contexts.Index, &fakeCredentialResolver{
-		err: credentialChallengeError{
+	m.contexts.Runtime = contexts.NewRuntime(m.contexts.Index, &fakeCredentialResolver{
+		err: contexts.ChallengeError{
 			CredentialID: "sdk",
-			Kind:         credentialChallengeMFA,
+			Kind:         contexts.ChallengeMFA,
 			Err:          errStub("MFA required"),
 		},
 	})
@@ -290,7 +291,7 @@ func TestResourceCommandCredentialChallengeOpensPromptForTargetRetry(t *testing.
 		t.Fatalf("status = %q, want prompt to remain the active feedback", m.status)
 	}
 	retry := m.contexts.CredPrompt.Retry
-	if retry.Kind != credentialRetryActivateTarget || retry.Target != (config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) || retry.TypeName != "AWS::S3::Bucket" || !retry.Persist {
+	if retry.Kind != contexts.RetryActivateTarget || retry.Target != (config.ScopeRef{Kind: config.ScopeKindRegion, ID: "east"}) || retry.TypeName != "AWS::S3::Bucket" || !retry.Persist {
 		t.Fatalf("retry = %#v, want persisted target activation", retry)
 	}
 }
@@ -553,7 +554,7 @@ func commandPaletteTargetModel(t *testing.T) model {
 	}
 	m := newModel(st, cfg, config.Creds{})
 	m.contexts.Index = idx
-	m.contexts.Runtime = newContextRuntime(idx, &fakeCredentialResolver{providers: map[config.CredentialID]aws.CredentialsProvider{
+	m.contexts.Runtime = contexts.NewRuntime(idx, &fakeCredentialResolver{providers: map[config.CredentialID]aws.CredentialsProvider{
 		"sdk": staticProvider("sdk-key"),
 	}})
 	items := []list.Item{resourceTypeItem{typeName: "AWS::S3::Bucket"}}

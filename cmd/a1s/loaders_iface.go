@@ -2,6 +2,7 @@ package main
 
 import (
 	"charm.land/bubbles/v2/list"
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 
 	"github.com/aws/aws-sdk-go-v2/service/account"
@@ -50,8 +51,8 @@ func (s *awsSession) mutationWaiter() mutationWaiter {
 // nil func falls back to the production awsSession accessor above, so the zero
 // value reproduces production wiring exactly.
 type providers struct {
-	accounts  func(*ssoClient) accountLister
-	regions   func(credentialResolution) regionLister
+	accounts  func(*contexts.SSOClient) accountLister
+	regions   func(contexts.CredentialResolution) regionLister
 	types     func(*awsSession) typeLister
 	resources func(*awsSession) resourceLister
 	schema    func(*awsSession) schemaDescriber
@@ -60,14 +61,14 @@ type providers struct {
 	detail    func(*awsSession) fetch.DetailGetter
 }
 
-func (m *model) accountLister(c *ssoClient) accountLister {
+func (m *model) accountLister(c *contexts.SSOClient) accountLister {
 	if m.providers.accounts != nil {
 		return m.providers.accounts(c)
 	}
 	return c.AccountLister()
 }
 
-func (m *model) regionListerForCredential(resolved credentialResolution) regionLister {
+func (m *model) regionListerForCredential(resolved contexts.CredentialResolution) regionLister {
 	if m.providers.regions != nil {
 		return m.providers.regions(resolved)
 	}
@@ -86,7 +87,7 @@ func (m *model) regionListerForCredential(resolved credentialResolution) regionL
 // schema description are region-agnostic reads, while resource listing,
 // mutation, and the detail lanes must bind to a specific member scope (their
 // callers route per-member through the ForScope resolvers instead).
-func resolveActive[T any](m *model, override func(*awsSession) T, fromRuntime func(*resourceContextRuntime) T, fromSession func(*awsSession) T, groupRead bool) T {
+func resolveActive[T any](m *model, override func(*awsSession) T, fromRuntime func(*contexts.RegionRuntime) T, fromSession func(*awsSession) T, groupRead bool) T {
 	if override != nil {
 		return override(m.aws)
 	}
@@ -102,35 +103,35 @@ func resolveActive[T any](m *model, override func(*awsSession) T, fromRuntime fu
 }
 
 func (m *model) typeLister() typeLister {
-	return resolveActive(m, m.providers.types, (*resourceContextRuntime).TypeLister, (*awsSession).typeLister, true)
+	return resolveActive(m, m.providers.types, (*contexts.RegionRuntime).TypeLister, (*awsSession).typeLister, true)
 }
 
 func (m *model) resourceLister() resourceLister {
-	return resolveActive(m, m.providers.resources, (*resourceContextRuntime).ResourceLister, (*awsSession).resourceLister, false)
+	return resolveActive(m, m.providers.resources, (*contexts.RegionRuntime).ResourceLister, (*awsSession).resourceLister, false)
 }
 
 func (m *model) schemaDescriber() schemaDescriber {
-	return resolveActive(m, m.providers.schema, (*resourceContextRuntime).SchemaDescriber, (*awsSession).schemaDescriber, true)
+	return resolveActive(m, m.providers.schema, (*contexts.RegionRuntime).SchemaDescriber, (*awsSession).schemaDescriber, true)
 }
 
 func (m *model) mutator() resourceMutator {
-	return resolveActive(m, m.providers.mutator, (*resourceContextRuntime).Mutator, (*awsSession).mutator, false)
+	return resolveActive(m, m.providers.mutator, (*contexts.RegionRuntime).Mutator, (*awsSession).mutator, false)
 }
 
 func (m *model) mutationWaiter() mutationWaiter {
-	return resolveActive(m, m.providers.waiter, (*resourceContextRuntime).MutationWaiter, (*awsSession).mutationWaiter, false)
+	return resolveActive(m, m.providers.waiter, (*contexts.RegionRuntime).MutationWaiter, (*awsSession).mutationWaiter, false)
 }
 
 func (m *model) detailGetter() fetch.DetailGetter {
-	return resolveActive(m, m.providers.detail, (*resourceContextRuntime).DetailGetter, (*awsSession).detailGetter, false)
+	return resolveActive(m, m.providers.detail, (*contexts.RegionRuntime).DetailGetter, (*awsSession).detailGetter, false)
 }
 
 // priorityDetailGetter resolves the foreground (priority) detail lane's getter.
 func (m *model) priorityDetailGetter() fetch.DetailGetter {
-	return resolveActive(m, m.providers.detail, (*resourceContextRuntime).PriorityDetailGetter, (*awsSession).priorityDetailGetter, false)
+	return resolveActive(m, m.providers.detail, (*contexts.RegionRuntime).PriorityDetailGetter, (*awsSession).priorityDetailGetter, false)
 }
 
-func (m *model) primaryGroupMember() *resourceContextRuntime {
+func (m *model) primaryGroupMember() *contexts.RegionRuntime {
 	if len(m.activeGroupMembers) == 0 {
 		return nil
 	}

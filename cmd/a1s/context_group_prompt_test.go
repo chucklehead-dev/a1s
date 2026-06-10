@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 func TestContextTableGroupKeyPromptsFromMarkedRegionScopes(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableResources)
+	_ = m.openContextTable(contexts.TableResources)
 	_ = m.contexts.UpdateTable(&m, spaceKey())
 	m.contexts.Table.Tbl.SetCursor(1)
 	_ = m.contexts.UpdateTable(&m, spaceKey())
@@ -22,7 +23,7 @@ func TestContextTableGroupKeyPromptsFromMarkedRegionScopes(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("group prompt should return the alias input focus command")
 	}
-	if m.contexts.Table.Mode != contextTableModeGroupPrompt {
+	if m.contexts.Table.Mode != contexts.TableModeGroupPrompt {
 		t.Fatal("context table should enter group prompt mode")
 	}
 	want := []config.RegionScopeID{"east", "west"}
@@ -34,7 +35,7 @@ func TestContextTableGroupKeyPromptsFromMarkedRegionScopes(t *testing.T) {
 func TestContextTableGroupKeyUsesSelectedResourceWhenNoMarks(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableResources)
+	_ = m.openContextTable(contexts.TableResources)
 	m.contexts.Table.Tbl.SetCursor(1)
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
@@ -47,19 +48,19 @@ func TestContextTableGroupKeyUsesSelectedResourceWhenNoMarks(t *testing.T) {
 func TestContextTableGroupSubmitPersistsScopeAliasReservation(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableResources)
+	_ = m.openContextTable(contexts.TableResources)
 	_ = m.contexts.UpdateTable(&m, spaceKey())
 	m.contexts.Table.Tbl.SetCursor(1)
 	_ = m.contexts.UpdateTable(&m, spaceKey())
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
-	m.contexts.Table.Forms.Group.SetValue(contextGroupAliasField, "east-west")
+	m.contexts.Table.Forms.Group.SetValue(contexts.GroupAliasField, "east-west")
 
 	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd != nil {
 		t.Fatal("group creation should complete synchronously")
 	}
-	if m.contexts.Table.Mode == contextTableModeGroupPrompt {
+	if m.contexts.Table.Mode == contexts.TableModeGroupPrompt {
 		t.Fatal("group prompt should close after create")
 	}
 	if !strings.Contains(m.status, "created group scope east-west") {
@@ -97,13 +98,13 @@ func TestContextTableGroupSubmitPersistsScopeAliasReservation(t *testing.T) {
 func TestContextTableGroupSubmitRejectsAliasConflict(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
-	_ = m.openContextTable(contextTableResources)
+	_ = m.openContextTable(contexts.TableResources)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'g', Text: "g"})
-	m.contexts.Table.Forms.Group.SetValue(contextGroupAliasField, "east")
+	m.contexts.Table.Forms.Group.SetValue(contexts.GroupAliasField, "east")
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if m.contexts.Table.Mode != contextTableModeGroupPrompt {
+	if m.contexts.Table.Mode != contexts.TableModeGroupPrompt {
 		t.Fatal("group prompt should stay open after alias conflict")
 	}
 	if !strings.Contains(m.status, "alias already exists") {
