@@ -1,6 +1,11 @@
 import { always, eventually, now } from "@antithesishq/bombadil";
 
 import { surface } from "./extractors.ts";
+import {
+  columnPickerMentionsOracleColumns,
+  visibleBrowserTypeMatchesOracle,
+  visibleIdentifiersComeFromOracle,
+} from "./oracle.ts";
 
 function isNonBrowserSurface(): boolean {
   const screen = surface.current.screen;
@@ -134,4 +139,30 @@ export const liveGeneratorNeverQuits = always(() =>
 
 export const liveGeneratorNeverSubmitsMutation = always(() =>
   !surface.current.generatedActionSafety.submitConfirm,
+);
+
+export const sdkMockVisibleIdentifiersComeFromOracle = always(() =>
+  visibleIdentifiersComeFromOracle(),
+);
+
+export const sdkMockBrowserTypeMatchesOracle = always(() =>
+  visibleBrowserTypeMatchesOracle(),
+);
+
+export const sdkMockColumnPickerMentionsOracleColumns = always(() =>
+  columnPickerMentionsOracleColumns(),
+);
+
+export const sdkMockResourceListShowsKnownRows = always(
+  now(() =>
+    surface.current.screen === "resource-list" &&
+    !surface.current.list.loading &&
+    !surface.current.list.error,
+  ).implies(
+    eventually(() =>
+      surface.current.list.identifiers.length > 0 ||
+      surface.current.list.empty ||
+      surface.current.list.error,
+    ).within(15, "seconds"),
+  ),
 );

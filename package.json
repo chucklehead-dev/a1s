@@ -4,6 +4,8 @@
     "test:bombadil:types": "tsc -p tests/bombadil/tsconfig.json",
     "test:bombadil:help": "bash tests/bombadil/run-help.sh",
     "test:bombadil:readonly": "bash tests/bombadil/run-readonly.sh",
+    "test:bombadil:sdk-mock": "bash tests/bombadil/run-sdk-mock.sh",
+    "test:bombadil:sdk-mock:profiles": "bash tests/bombadil/run-sdk-mock-profiles.sh",
     "test:bombadil:live": "bash tests/bombadil/run-live-readonly.sh"
   },
   "devDependencies": {

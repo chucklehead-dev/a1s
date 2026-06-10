@@ -289,6 +289,7 @@ function inferScreen(frame: string, rows: string[]): ScreenName {
   ) {
     return "create-target";
   }
+  if (rowIncludes(frame, "YAML(")) return "resource-detail";
   if (
     rowIncludes(frame, "Create SDK Credential") ||
     rowIncludes(frame, "Create AssumeRole Credential") ||
@@ -331,7 +332,6 @@ function inferScreen(frame: string, rows: string[]): ScreenName {
   }
   if (hasResourceListHelp(frame)) return "resource-list";
   if (rowIncludes(frame, "Identifier")) return "resource-list";
-  if (rowIncludes(frame, "YAML(")) return "resource-detail";
 
   const filteredPicker = inferFilteredPicker(rows, frame);
   if (filteredPicker !== null) return filteredPicker;
@@ -475,7 +475,7 @@ function isListNonRow(row: string): boolean {
 
 function parseDetail(screen: ScreenName, rows: string[], frame: string) {
   const compact = compactRows(rows);
-  const identifier = screen === "resource-detail" ? compact[1] ?? null : null;
+  const identifier = screen === "resource-detail" ? detailIdentifier(rows, compact, frame) : null;
   const loading = screen === "resource-detail" && frame.indexOf("loading") >= 0;
   const error = frame.indexOf("could not load resource detail") >= 0;
   const ready =
@@ -485,6 +485,21 @@ function parseDetail(screen: ScreenName, rows: string[], frame: string) {
       frame.indexOf("(no properties returned)") >= 0 ||
       error);
   return { identifier, loading, ready, error };
+}
+
+function detailIdentifier(rows: string[], compact: string[], frame: string): string | null {
+  const yamlTitle = frame.match(/YAML\([^/\n]+\/([^)]+)\)/);
+  if (yamlTitle?.[1]) return yamlTitle[1];
+  const boxHeader = rows.findIndex((row) => row.indexOf("YAML(") >= 0);
+  if (boxHeader >= 0) {
+    for (const row of rows.slice(boxHeader + 1)) {
+      const cleaned = row.replace(borderGlyphRE, " ").trim();
+      if (cleaned.length === 0) continue;
+      if (cleaned.indexOf(":") >= 0) continue;
+      return cleaned;
+    }
+  }
+  return compact[1] ?? null;
 }
 
 function cleanColumnItem(value: string): string | null {
