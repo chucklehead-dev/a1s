@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"strings"
 	"time"
 
@@ -61,7 +62,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 			}) {
 				return false
 			}
-			m.status = "⚠ " + formatAWSError(err)
+			m.status = "⚠ " + awserror.Format(err)
 			return false
 		}
 		m.activeTarget = ref
@@ -84,7 +85,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 			}) {
 				return false
 			}
-			m.status = "⚠ " + formatAWSError(err)
+			m.status = "⚠ " + awserror.Format(err)
 			return false
 		}
 		m.activeTarget = ref

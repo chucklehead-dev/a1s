@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
 	"sort"
 	"strings"
 
@@ -32,7 +34,7 @@ type contextSSORoleFlow struct {
 	ssoIDs        []config.CredentialID
 	selectedSso   config.CredentialID
 	fingerprints  map[config.CredentialID]string
-	load          loadProgress
+	load          loadprogress.Tracker
 	accountsKnown int
 	accountsDone  int
 	freshStarted  map[config.CredentialID]bool
@@ -281,7 +283,7 @@ func (f *contextSSORoleFlow) finishLoad(m *model) {
 func (f *contextSSORoleFlow) handleLoadErr(m *model, err error) {
 	f.finishLoad(m)
 	if len(f.rows) == 0 {
-		f.err = formatAWSError(err)
+		f.err = awserror.Format(err)
 	} else {
 		f.err = ""
 		m.status = "⚠ could not refresh account/role rows; using cached rows"

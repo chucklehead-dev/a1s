@@ -1,4 +1,4 @@
-package main
+package awserror
 
 import (
 	"errors"
@@ -35,7 +35,7 @@ func TestAWSErrorHint_Classes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.code, func(t *testing.T) {
-			hint := awsErrorHint(apiErr{code: tc.code})
+			hint := Hint(apiErr{code: tc.code})
 			if tc.wantSub == "" {
 				if hint != "" {
 					t.Errorf("code %q: got hint %q, want none", tc.code, hint)
@@ -50,10 +50,10 @@ func TestAWSErrorHint_Classes(t *testing.T) {
 }
 
 func TestAWSErrorHint_NonAPIError(t *testing.T) {
-	if hint := awsErrorHint(errors.New("plain failure")); hint != "" {
+	if hint := Hint(errors.New("plain failure")); hint != "" {
 		t.Errorf("non-API error produced a hint: %q", hint)
 	}
-	if hint := awsErrorHint(nil); hint != "" {
+	if hint := Hint(nil); hint != "" {
 		t.Errorf("nil error produced a hint: %q", hint)
 	}
 }
@@ -62,26 +62,26 @@ func TestAWSErrorHint_NonAPIError(t *testing.T) {
 // with ErrorCode "ThrottlingException"), even when wrapped with %w by a lister.
 func TestAWSErrorHint_RealTypedAndWrapped(t *testing.T) {
 	thr := &cctypes.ThrottlingException{Message: aws.String("slow down")}
-	if hint := awsErrorHint(thr); !strings.Contains(hint, "lower --rate") {
+	if hint := Hint(thr); !strings.Contains(hint, "lower --rate") {
 		t.Errorf("real ThrottlingException not classified: %q", hint)
 	}
 	wrapped := fmt.Errorf("AWS::EC2::Instance could not be listed: %w", thr)
-	if hint := awsErrorHint(wrapped); !strings.Contains(hint, "lower --rate") {
+	if hint := Hint(wrapped); !strings.Contains(hint, "lower --rate") {
 		t.Errorf("wrapped ThrottlingException not classified through %%w: %q", hint)
 	}
 }
 
 func TestFormatAWSError(t *testing.T) {
 	// Unclassified: plain message, no hint appended.
-	if got := formatAWSError(errors.New("boom")); got != "boom" {
+	if got := Format(errors.New("boom")); got != "boom" {
 		t.Errorf("plain error = %q, want %q", got, "boom")
 	}
 	// nil -> empty.
-	if got := formatAWSError(nil); got != "" {
+	if got := Format(nil); got != "" {
 		t.Errorf("nil error = %q, want empty", got)
 	}
 	// Classified: message plus a parenthetical hint on a new line.
-	got := formatAWSError(apiErr{code: "AccessDeniedException"})
+	got := Format(apiErr{code: "AccessDeniedException"})
 	if !strings.HasPrefix(got, "AccessDeniedException: something failed") {
 		t.Errorf("formatted error lost the original message: %q", got)
 	}

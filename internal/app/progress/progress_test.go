@@ -1,9 +1,9 @@
-package main
+package progress
 
 import "testing"
 
 func TestLoadProgressTracksPendingDoneAndSummary(t *testing.T) {
-	var p loadProgress
+	var p Tracker
 
 	if p.Active() {
 		t.Fatal("zero progress should be inactive")

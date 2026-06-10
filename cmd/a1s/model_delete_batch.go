@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -271,7 +272,7 @@ func (m *model) deleteBatchTargetSucceeded(index int) {
 
 func (m *model) deleteBatchTargetFailed(index int, target deleteTarget, err error) tea.Cmd {
 	delete(m.deleteBatch.InFlight, index)
-	reason := formatAWSError(err)
+	reason := awserror.Format(err)
 	m.deleteBatch.Failures = append(m.deleteBatch.Failures, deleteFailure{Target: target, Reason: reason})
 	if m.deleteBatch.IgnoreFurtherErrors {
 		return m.launchNextDeleteChunk()

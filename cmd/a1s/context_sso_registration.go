@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"strings"
 	"time"
 
@@ -106,7 +107,7 @@ func (s *contextTableScreen) updateSSORegistrationModal(m *model, msg tea.Msg) t
 		return nil
 	case errMsg:
 		s.ssoAuthWaiting = false
-		s.ssoAuthErr = formatAWSError(msg.err)
+		s.ssoAuthErr = awserror.Format(msg.err)
 		m.spinnerActive = false
 		return nil
 	case tea.KeyPressMsg:

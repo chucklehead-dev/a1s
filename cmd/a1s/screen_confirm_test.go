@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"reflect"
@@ -423,7 +424,7 @@ func TestEditorClosedInvalidReopens(t *testing.T) {
 		t.Error("lastHash not recorded for the no-change guard")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) {
 		t.Errorf("file not annotated with errors:\n%s", b)
 	}
 }
@@ -488,7 +489,7 @@ func TestEditorClosedNoChangeCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	body := "BucketName: x\n"
 	path := newCreateSess(&m, body)
-	m.createSess.lastHash = bodyHash(body) // simulate a prior errored reopen, unchanged
+	m.createSess.lastHash = editbuf.BodyHash(body) // simulate a prior errored reopen, unchanged
 	cmd := m.handleEditorClosed(editorClosedMsg{path: path})
 	if cmd != nil {
 		t.Error("unchanged document after an error should cancel, not loop")
@@ -699,7 +700,7 @@ func TestMutationDoneAsyncCreateFailureReopens(t *testing.T) {
 		t.Error("the create session must stay active for the reopen")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "Failure") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "Failure") {
 		t.Errorf("temp file not annotated with the async failure:\n%s", b)
 	}
 }
@@ -786,7 +787,7 @@ func TestMutationStartErrCreateReopens(t *testing.T) {
 		t.Error("a create submit error should reopen the editor")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "server rejected") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "server rejected") {
 		t.Errorf("file not annotated with the submit error:\n%s", b)
 	}
 }

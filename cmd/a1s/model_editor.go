@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,12 +23,12 @@ type editorCloseWorkflow struct {
 }
 
 func (m *model) startEditorDocument(kind, body string, cancel func(string), setSessionFile func(path, hash string)) tea.Cmd {
-	path, err := writeResourceTempFile(kind, body)
+	path, err := editbuf.WriteTempFile(kind, body)
 	if err != nil {
 		cancel("⚠ could not create temp file: " + err.Error())
 		return nil
 	}
-	setSessionFile(path, bodyHash(body))
+	setSessionFile(path, editbuf.BodyHash(body))
 	m.status = ""
 	m.spinnerActive = false
 	return editResourceCmd(path)
@@ -46,12 +47,12 @@ func (m *model) handleEditorWorkflowClosed(msg editorClosedMsg, w editorCloseWor
 		w.cancel("⚠ could not read edited file: " + err.Error())
 		return nil
 	}
-	body := stripErrorBlock(string(raw))
+	body := editbuf.StripErrorBlock(string(raw))
 	if strings.TrimSpace(body) == "" {
 		w.cancel(w.emptyStatus)
 		return nil
 	}
-	if w.lastHash != "" && bodyHash(body) == w.lastHash {
+	if w.lastHash != "" && editbuf.BodyHash(body) == w.lastHash {
 		w.cancel(w.unchangedStatus)
 		return nil
 	}
@@ -64,12 +65,12 @@ func (m *model) reopenEditorWithError(path, errMsg string, cancel func(string), 
 		cancel("⚠ could not read edited file: " + err.Error())
 		return nil
 	}
-	body := stripErrorBlock(string(raw))
-	if err := os.WriteFile(path, []byte(annotateErrors(body, errMsg)), 0o600); err != nil {
+	body := editbuf.StripErrorBlock(string(raw))
+	if err := os.WriteFile(path, []byte(editbuf.AnnotateErrors(body, errMsg)), 0o600); err != nil {
 		cancel("⚠ could not write file: " + err.Error())
 		return nil
 	}
-	setLastHash(bodyHash(body))
+	setLastHash(editbuf.BodyHash(body))
 	m.overlay = overlayNone
 	m.status = "validation failed; reopening editor"
 	m.spinnerActive = false

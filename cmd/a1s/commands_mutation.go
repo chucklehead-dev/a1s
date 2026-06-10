@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -126,7 +127,7 @@ func loadEditCmd(getter fetch.DetailGetter, describer schemaDescriber, cache *ty
 // editResourceCmd suspends the TUI and opens path in $EDITOR via tea.ExecProcess
 // (the k9s-style edit flow), returning editorClosedMsg when the editor exits.
 func editResourceCmd(path string) tea.Cmd {
-	return tea.ExecProcess(editorCommand(path), func(err error) tea.Msg {
+	return tea.ExecProcess(editbuf.Command(path), func(err error) tea.Msg {
 		return editorClosedMsg{path: path, err: err}
 	})
 }

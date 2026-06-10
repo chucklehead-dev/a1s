@@ -1,18 +1,19 @@
-package main
+// Package progress tracks a multi-item async load for status display.
+package progress
 
 import "fmt"
 
-type loadProgress struct {
+type Tracker struct {
 	pending int
 	total   int
 	loading bool
 }
 
-func (p *loadProgress) Reset() {
-	*p = loadProgress{}
+func (p *Tracker) Reset() {
+	*p = Tracker{}
 }
 
-func (p *loadProgress) Begin(n int) {
+func (p *Tracker) Begin(n int) {
 	if n <= 0 {
 		return
 	}
@@ -21,7 +22,7 @@ func (p *loadProgress) Begin(n int) {
 	p.loading = true
 }
 
-func (p *loadProgress) Finish() {
+func (p *Tracker) Finish() {
 	if p.pending > 0 {
 		p.pending--
 	}
@@ -31,18 +32,18 @@ func (p *loadProgress) Finish() {
 	}
 }
 
-func (p loadProgress) Active() bool {
+func (p Tracker) Active() bool {
 	return p.loading || p.pending > 0
 }
 
-func (p loadProgress) Pending() int {
+func (p Tracker) Pending() int {
 	if p.pending < 0 {
 		return 0
 	}
 	return p.pending
 }
 
-func (p loadProgress) Done() int {
+func (p Tracker) Done() int {
 	total := p.total
 	if total <= 0 {
 		total = p.pending
@@ -54,6 +55,6 @@ func (p loadProgress) Done() int {
 	return done
 }
 
-func (p loadProgress) Summary(label string) string {
+func (p Tracker) Summary(label string) string {
 	return fmt.Sprintf("%s: %d complete, %d pending", label, p.Done(), p.Pending())
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -90,7 +91,7 @@ func (m *model) showErrorModal(title string, err error, fields ...errorModalFiel
 	m.status = ""
 	m.spinnerActive = false
 	m.overlay = overlayError
-	m.errorModal.open(title, fields, formatAWSError(err))
+	m.errorModal.open(title, fields, awserror.Format(err))
 	m.propagateSize()
 }
 

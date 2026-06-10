@@ -1,6 +1,7 @@
 package main
 
 import tea "charm.land/bubbletea/v2"
+import "github.com/chucklehead-dev/a1s/internal/app/awserror"
 
 func (m *model) handleMutationStarted(msg mutationStartedMsg) tea.Cmd {
 	if !m.acceptMutationResult(msg.op, msg.gen, msg.scopeKey, msg.typeName, msg.sourcePath) {
@@ -64,10 +65,10 @@ func (m *model) handleMutationStartErr(msg mutationStartErrMsg) tea.Cmd {
 	// document. (Deletes never reach here: they run through the delete-batch
 	// machinery and fail via deleteBatchDoneMsg.)
 	if msg.op == mutationCreate && m.createSess.active && m.createSess.path == msg.sourcePath && msg.sourcePath != "" {
-		return m.reopenCreateWithError("submit rejected: " + formatAWSError(msg.err))
+		return m.reopenCreateWithError("submit rejected: " + awserror.Format(msg.err))
 	}
 	if msg.op == mutationUpdate && m.editSess.active && m.editSess.path == msg.sourcePath && msg.sourcePath != "" {
-		return m.reopenEditWithError("submit rejected: " + formatAWSError(msg.err))
+		return m.reopenEditWithError("submit rejected: " + awserror.Format(msg.err))
 	}
 	removeIfTemp(msg.sourcePath)
 	m.showErrorModal(mutationErrorTitle(msg.op, ""), msg.err, m.resourceErrorFields(mutationErrorOperation(msg.op), msg.typeName, browseScopeFromCacheKey(msg.scopeKey))...)
@@ -84,10 +85,10 @@ func (m *model) handleMutationDone(msg mutationDoneMsg) tea.Cmd {
 		// Async failure. For a create/update whose session is still current, reopen
 		// the editor with the error annotated so the user can fix and resubmit.
 		if msg.op == mutationCreate && m.createSess.active && m.createSess.path == msg.sourcePath && msg.sourcePath != "" {
-			return m.reopenCreateWithError(formatAWSError(msg.err))
+			return m.reopenCreateWithError(awserror.Format(msg.err))
 		}
 		if msg.op == mutationUpdate && m.editSess.active && m.editSess.path == msg.sourcePath && msg.sourcePath != "" {
-			return m.reopenEditWithError(formatAWSError(msg.err))
+			return m.reopenEditWithError(awserror.Format(msg.err))
 		}
 		removeIfTemp(msg.sourcePath)
 		m.showErrorModal(mutationErrorTitle(msg.op, msg.identifier), msg.err, m.resourceErrorFields(mutationErrorOperation(msg.op), msg.typeName, browseScopeFromCacheKey(msg.scopeKey), errorModalField{Label: "identifier", Value: msg.identifier})...)

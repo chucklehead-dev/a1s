@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
 	"sort"
 	"strings"
 
@@ -23,7 +25,7 @@ type contextRegionScopeFlow struct {
 	fingerprint     string
 	fingerprints    map[config.CredentialID]string
 	regionSources   map[string][]config.CredentialID
-	load            loadProgress
+	load            loadprogress.Tracker
 	regions         []regionItem
 	regionTbl       tableview.Model[string]
 	err             string
@@ -245,7 +247,7 @@ func (f *contextRegionScopeFlow) updateRegionPicker(s *contextTableScreen, m *mo
 		}) {
 			return nil
 		}
-		f.err = formatAWSError(msg.err)
+		f.err = awserror.Format(msg.err)
 		if len(f.regions) > 0 {
 			m.status = "⚠ could not refresh regions; using cached regions"
 		}

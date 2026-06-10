@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"os"
 	"strings"
@@ -264,7 +265,7 @@ func TestEditEditorClosedReadOnlyChangeReopens(t *testing.T) {
 		t.Errorf("overlay = %v, want overlayNone while reopening", m.overlay)
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "read-only") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "read-only") {
 		t.Errorf("file not annotated with the read-only error:\n%s", b)
 	}
 }
@@ -273,7 +274,7 @@ func TestEditEditorClosedNoChangeCancels(t *testing.T) {
 	m := browsingWithRows(t)
 	body := "BucketName: b\nVersioningStatus: Suspended\nArn: arn:x\n"
 	path := newEditSess(&m, body)
-	m.editSess.lastHash = bodyHash(body) // closed unchanged since presented
+	m.editSess.lastHash = editbuf.BodyHash(body) // closed unchanged since presented
 	cmd := m.handleEditEditorClosed(editorClosedMsg{path: path})
 	if cmd != nil {
 		t.Error("an unchanged edit should cancel, not reopen")
@@ -558,7 +559,7 @@ func TestUpdateMutationDoneAsyncFailureReopens(t *testing.T) {
 		t.Error("the edit session must stay active for the reopen")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "Failure") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "Failure") {
 		t.Errorf("temp file not annotated with the async failure:\n%s", b)
 	}
 }
@@ -576,7 +577,7 @@ func TestUpdateMutationStartErrReopens(t *testing.T) {
 		t.Error("an update submit error should reopen the editor")
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), errBlockStart) || !strings.Contains(string(b), "ValidationException") {
+	if !strings.HasPrefix(string(b), editbuf.ErrBlockStart) || !strings.Contains(string(b), "ValidationException") {
 		t.Errorf("file not annotated with the submit error:\n%s", b)
 	}
 }

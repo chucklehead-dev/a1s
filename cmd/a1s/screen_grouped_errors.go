@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"strings"
 	"time"
 
@@ -102,7 +103,7 @@ func listingErrorReason(err error) string {
 	if err == nil {
 		return ""
 	}
-	return strings.ReplaceAll(formatAWSError(err), "\n", " ")
+	return strings.ReplaceAll(awserror.Format(err), "\n", " ")
 }
 
 func formatListingErrorTime(t time.Time) string {

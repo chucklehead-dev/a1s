@@ -5,6 +5,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 )
 
 // resourceDetailScreen shows the pretty-printed properties JSON of a single
@@ -73,7 +74,7 @@ func (s *resourceDetailScreen) showErrorRef(ref resourceRef, err error) {
 	s.scope = ref.Scope
 	s.identifier = ref.Identifier
 	s.ready = true
-	s.vp.SetContent("⚠ could not load resource detail:\n\n" + formatAWSError(err))
+	s.vp.SetContent("⚠ could not load resource detail:\n\n" + awserror.Format(err))
 	s.vp.GotoTop()
 }
 
