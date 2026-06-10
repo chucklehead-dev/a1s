@@ -1,3 +1,8 @@
+// Package prompt is a single-line command prompt with inline completion. It
+// owns the input field and completion cycling, and reports typed Events
+// (submit, cancel, change) instead of performing app effects. Callers own the
+// command grammar and what submission means. Contract:
+// docs/components/prompt.md.
 package prompt
 
 import (

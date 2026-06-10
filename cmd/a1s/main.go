@@ -1,3 +1,12 @@
+// a1s is a k9s-style terminal UI for browsing and mutating AWS resources
+// through the CloudControl API.
+//
+// This package is the composition root: the root model and update dispatch,
+// the screen/overlay registries and thin adapters, the shell frame, the
+// command palette and resource-type picker, startup/resume routing, and
+// awsSession with the client-resolution ladders. The browse, mutate, and
+// contexts clusters live in internal/app behind small Host facades; do not
+// carve further clusters out of this package. See docs/ARCHITECTURE.md.
 package main
 
 import (

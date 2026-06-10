@@ -1,3 +1,7 @@
+// Package tableview wraps bubbles/table with keyed rows: safe row/column
+// replacement that preserves cursor position and marks across rebuilds.
+// Callers own row data, column projection, and what selection means.
+// Contract: docs/components/tableview.md.
 package tableview
 
 import (

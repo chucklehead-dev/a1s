@@ -8,7 +8,6 @@
 
 # hegel-go's local example database (property-test counterexample cache)
 /.hegel/
-AGENTS.md
 /.agents/
 /.claude/
 /.worktrees/
