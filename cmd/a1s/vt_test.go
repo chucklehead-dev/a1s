@@ -133,20 +133,25 @@ func (h *vtHarness) finalModel() model {
 	return h.fm.(model)
 }
 
-// TestIntegration_SSOTypingLocksFocus drives a fresh launch and types an SSO URL
-// as raw keystrokes. This is the end-to-end guard for the focus regression: it
-// exercises Init, the input parser, focus, and the text input together — the
-// layers the render/behavior tests cannot reach.
-func TestIntegration_SSOTypingLocksFocus(t *testing.T) {
+// TestIntegration_PromptTypingLocksFocus drives a fresh launch (which opens the
+// credentials context table), opens the SDK credential prompt, and types an
+// alias as raw keystrokes. This is the end-to-end guard for the focus
+// regression: it exercises Init, the input parser, focus, and the text input
+// together — the layers the render/behavior tests cannot reach. (It originally
+// targeted the long-deleted pre-auth SSO-config screen; the live equivalent of
+// "first focused input after launch" is a credentials-table prompt.)
+func TestIntegration_PromptTypingLocksFocus(t *testing.T) {
 	st, err := config.NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := startVT(t, newModel(st, config.Config{}, config.Creds{}))
 
-	h.waitFor("SSO start URL") // program is up and rendering the SSO screen
-	const url = "https://acme.awsapps.com/start"
-	h.typeString(url)
+	h.waitFor("no credentials configured") // fresh start opens the credentials table
+	h.typeString("s")                      // open the SDK credential prompt (alias field focused)
+	h.waitFor("Create SDK Credential")
+	const alias = "prod-admin"
+	h.typeString(alias)
 
 	// Assert on the FINAL MODEL, not the frame. Quit is queued after the
 	// keystrokes (FIFO on the program's msg channel), so every key is applied
@@ -154,10 +159,11 @@ func TestIntegration_SSOTypingLocksFocus(t *testing.T) {
 	// streams incremental cell updates for typing — the typed text is not a
 	// contiguous substring of the captured output (a full-screen repaint, e.g. a
 	// screen transition, is; that's what waitFor anchors on elsewhere). This still
-	// exercises the focus regression end-to-end: Init focus -> key routing ->
+	// exercises the focus regression end-to-end: open focus -> key routing ->
 	// text-input append through the real loop.
-	if got := h.finalModel().ssoConfig.urlInput.Value(); got != url {
-		t.Errorf("typed URL did not reach the focused input: got %q, want %q", got, url)
+	fm := h.finalModel()
+	if got := fm.contextTable.forms.sdk.Value(contextSDKAliasField); got != alias {
+		t.Errorf("typed alias did not reach the focused input: got %q, want %q", got, alias)
 	}
 }
 
