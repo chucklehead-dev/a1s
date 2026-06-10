@@ -151,18 +151,14 @@ func (s *saveExportScreen) shouldWarn(m *model) bool {
 
 func (s *saveExportScreen) export(m *model) tea.Cmd {
 	path := strings.TrimSpace(s.form.Value(saveExportPathField))
-	if s.mode == saveExportAllProperties && m.exportAllPropertiesMissingDetails() > 0 {
+	if s.mode == saveExportAllProperties {
+		// Always the async job, even with every detail cached: the job's flush
+		// loop writes cache-only rows and finishes synchronously in that case,
+		// while any cache miss is fetched through the priority lane instead of
+		// blocking the Update goroutine on a direct AWS call.
 		return m.startAllPropertiesExportJob(path)
 	}
-	var (
-		count int
-		err   error
-	)
-	if s.mode == saveExportAllProperties {
-		count, err = m.exportAllPropertiesJSONL(path)
-	} else {
-		count, err = m.exportShownColumnsJSONL(path)
-	}
+	count, err := m.exportShownColumnsJSONL(path)
 	if err != nil {
 		m.showErrorModal("Export failed", err, m.resourceErrorFields("ExportResources", "", m.browseScope(), errorModalField{Label: "path", Value: path})...)
 		return nil

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -123,35 +122,6 @@ func (m *model) exportShownColumnsJSONL(path string) (int, error) {
 		}
 	}
 	return len(m.resourceList.ids), nil
-}
-
-func (m *model) exportAllPropertiesJSONL(path string) (int, error) {
-	if m.state != screenResourceList {
-		return 0, fmt.Errorf("save/export applies to the resource list")
-	}
-	if len(m.resourceList.ids) == 0 {
-		return 0, fmt.Errorf("no loaded resources to export")
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	enc := json.NewEncoder(f)
-	for i := range m.resourceList.ids {
-		row, err := m.exportAllPropertiesRow(i)
-		if err != nil {
-			return i, err
-		}
-		if err := enc.Encode(row); err != nil {
-			return i, err
-		}
-	}
-	return len(m.resourceList.ids), nil
-}
-
-func (m *model) exportAllPropertiesMissingDetails() int {
-	return len(m.exportAllPropertiesMissingRefs())
 }
 
 func (m *model) exportAllPropertiesMissingRefs() []resourceRef {
@@ -309,30 +279,23 @@ func (m *model) exportAllPropertiesRow(idx int) (map[string]any, error) {
 	return out, nil
 }
 
+// exportDetailJSON reads a row's detail from the fetch cache. It runs on the
+// Update goroutine inside the export job's flush loop, which only calls it for
+// rows exportDetailCached already confirmed — missing details are fetched
+// through the priority lane (enqueueExportDetails), never synchronously here.
+// A miss therefore means the entry was evicted between check and read; fail
+// the row so the job surfaces it instead of blocking on a network call.
 func (m *model) exportDetailJSON(ref resourceRef) (string, error) {
 	ref = ref.withScopeFallback(m.browseScope())
 	if m.aws == nil {
 		return "", fmt.Errorf("save/export applies to the resource list")
 	}
-	scopeKey := ref.scope.cacheKey()
-	if m.fetch != nil {
-		if raw, ok := m.fetch.Cached(scopeKey, m.aws.typeName, ref.identifier); ok {
-			return raw, nil
-		}
+	if m.fetch == nil {
+		return "", fmt.Errorf("detail fetcher is not configured")
 	}
-	getter, err := m.priorityDetailGetterForScope(ref.scope)
-	if err != nil {
-		return "", err
-	}
-	if getter == nil {
-		return "", fmt.Errorf("detail getter is not configured")
-	}
-	raw, err := getter.GetDetail(context.Background(), m.aws.typeName, ref.identifier)
-	if err != nil {
-		return "", err
-	}
-	if m.fetch != nil {
-		m.fetch.Store(scopeKey, m.aws.typeName, ref.identifier, raw)
+	raw, ok := m.fetch.Cached(ref.scope.cacheKey(), m.aws.typeName, ref.identifier)
+	if !ok {
+		return "", fmt.Errorf("detail for %s is no longer cached", ref.identifier)
 	}
 	return raw, nil
 }

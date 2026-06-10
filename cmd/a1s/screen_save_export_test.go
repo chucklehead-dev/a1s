@@ -18,11 +18,19 @@ import (
 
 type exportDetailGetter struct {
 	values map[string]string
+	gate   chan struct{} // when non-nil, GetDetail blocks until closed
 	mu     sync.Mutex
 	calls  []string
 }
 
-func (g *exportDetailGetter) GetDetail(_ context.Context, _ string, id string) (string, error) {
+func (g *exportDetailGetter) GetDetail(ctx context.Context, _ string, id string) (string, error) {
+	if g.gate != nil {
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 	g.mu.Lock()
 	g.calls = append(g.calls, id)
 	g.mu.Unlock()
@@ -359,13 +367,13 @@ func TestSaveExportWritesAllPropertiesJSONLFromCache(t *testing.T) {
 	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready","Nested":{"A":1}}`)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	count, err := m.exportAllPropertiesJSONL(path)
+	cmd := m.startAllPropertiesExportJob(path)
 
-	if err != nil {
-		t.Fatal(err)
+	if m.saveExport.job.active || cmd != nil {
+		t.Fatalf("fully-cached export should flush and finish synchronously (active=%v cmd=%v)", m.saveExport.job.active, cmd)
 	}
-	if count != 1 {
-		t.Fatalf("count = %d, want 1", count)
+	if !strings.Contains(m.status, "exported 1 row") {
+		t.Fatalf("status = %q, want an exported-1-row notice", m.status)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -385,13 +393,13 @@ func TestSaveExportAllPropertiesIncludesGroupedMetadata(t *testing.T) {
 	m.fetch.Store(west.cacheKey(), m.aws.typeName, "bucket-a", `{"Arn":"detail-arn","State":"ready"}`)
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	count, err := m.exportAllPropertiesJSONL(path)
+	cmd := m.startAllPropertiesExportJob(path)
 
-	if err != nil {
-		t.Fatal(err)
+	if m.saveExport.job.active || cmd != nil {
+		t.Fatalf("fully-cached export should flush and finish synchronously (active=%v cmd=%v)", m.saveExport.job.active, cmd)
 	}
-	if count != 1 {
-		t.Fatalf("count = %d, want 1", count)
+	if !strings.Contains(m.status, "exported 1 row") {
+		t.Fatalf("status = %q, want an exported-1-row notice", m.status)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -416,9 +424,13 @@ func TestSaveExportAllPropertiesIncludesGroupedMetadata(t *testing.T) {
 }
 
 func TestSaveExportAllPropertiesFetchesMissingDetails(t *testing.T) {
-	getter := &exportDetailGetter{values: map[string]string{
-		"bucket-a": `{"Arn":"detail-arn","State":"ready"}`,
-	}}
+	// The gate keeps the page-load's background prefetch from caching the
+	// detail before the export starts, so the job must go async and resolve the
+	// missing row through the priority lane.
+	getter := &exportDetailGetter{
+		values: map[string]string{"bucket-a": `{"Arn":"detail-arn","State":"ready"}`},
+		gate:   make(chan struct{}),
+	}
 	m := browsing(t)
 	m.providers.detail = func(*awsSession) fetch.DetailGetter { return getter }
 	m = step(m, pageMsg(m,
@@ -427,16 +439,25 @@ func TestSaveExportAllPropertiesFetchesMissingDetails(t *testing.T) {
 	))
 	path := filepath.Join(t.TempDir(), "export.jsonl")
 
-	count, err := m.exportAllPropertiesJSONL(path)
+	cmd := m.startAllPropertiesExportJob(path)
 
-	if err != nil {
-		t.Fatal(err)
+	if cmd == nil || !m.saveExport.job.active {
+		t.Fatalf("missing details should start an async job (active=%v cmd=%v)", m.saveExport.job.active, cmd)
 	}
-	if count != 1 {
-		t.Fatalf("count = %d, want 1", count)
+	close(getter.gate)
+	for i := 0; i < 4 && m.saveExport.job.active; i++ {
+		for _, msg := range drain(t, m.fetch, 1) {
+			m = step(m, msg)
+		}
 	}
-	if got := getter.calls; len(got) != 1 || got[0] != "bucket-a" {
-		t.Fatalf("detail calls = %v, want bucket-a", got)
+	if m.saveExport.job.active {
+		t.Fatal("job should finish once the missing detail lands")
+	}
+	if !strings.Contains(m.status, "exported 1 row") {
+		t.Fatalf("status = %q, want an exported-1-row notice", m.status)
+	}
+	if got := getter.callsSnapshot(); len(got) == 0 || got[0] != "bucket-a" {
+		t.Fatalf("detail calls = %v, want at least one bucket-a fetch", got)
 	}
 	if cached, ok := m.fetch.Cached(m.browseScopeKey(), m.aws.typeName, "bucket-a"); !ok || !strings.Contains(cached, `"State":"ready"`) {
 		t.Fatalf("fetched detail was not cached: raw=%q ok=%v", cached, ok)
