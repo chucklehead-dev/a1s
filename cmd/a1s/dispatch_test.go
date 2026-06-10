@@ -269,8 +269,8 @@ func TestStaleDetailResultDropped(t *testing.T) {
 	m := browsing(t)
 	m.gen = 5
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("bucket-gamma") // identifier set, loaded=false, "loading…"
-	before := m.resourceDtl.vp.View()
+	m.browse.Detail.Reset("bucket-gamma") // identifier set, loaded=false, "loading…"
+	before := m.browse.Detail.View(&m)
 
 	// A successful result tagged with an OLD generation: had it not been dropped,
 	// the !loaded detail view would have rendered the fresh JSON.
@@ -280,10 +280,10 @@ func TestStaleDetailResultDropped(t *testing.T) {
 		JSON:       `{"Arn":"arn:aws:s3:::bucket-gamma"}`,
 	})
 
-	if m.resourceDtl.loaded {
+	if m.browse.Detail.Loaded() {
 		t.Error("stale detail result marked the detail view loaded")
 	}
-	if got := m.resourceDtl.vp.View(); got != before {
+	if got := m.browse.Detail.View(&m); got != before {
 		t.Errorf("stale detail result mutated the open detail view\nbefore:\n%s\nafter:\n%s", before, got)
 	}
 }

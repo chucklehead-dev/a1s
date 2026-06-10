@@ -151,8 +151,8 @@ func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 		return wait
 	}
 	ref := msg.Ref(m.browseScope())
-	detailOpen := m.state == screenResourceDetail && m.resourceDtl.ref(m).Matches(ref)
-	renderDetail := detailOpen && !m.resourceDtl.loaded
+	detailOpen := m.state == screenResourceDetail && m.browse.Detail.Ref(m.browseScope()).Matches(ref)
+	renderDetail := detailOpen && !m.browse.Detail.Loaded()
 	if msg.Err == nil {
 		if m.fetch != nil {
 			typeName := msg.Stamp.TypeName
@@ -167,11 +167,11 @@ func (m *model) handleResourceDetailReady(msg resourceDetailReadyMsg) tea.Cmd {
 		// Detail opened before its fetch landed (cache miss / single-resource
 		// refresh): render it from the freshly-cached JSON.
 		if renderDetail {
-			m.resourceDtl.showRef(ref, props.PropertiesToYAML(msg.JSON))
+			m.browse.Detail.ShowRef(ref, props.PropertiesToYAML(msg.JSON))
 		}
 	} else if renderDetail {
 		// Surface the error only for the fetch the open detail view is waiting on.
-		m.resourceDtl.showErrorRef(ref, msg.Err)
+		m.browse.Detail.ShowErrorRef(ref, msg.Err)
 		m.showErrorModal("Could not load resource detail", msg.Err, m.resourceErrorFields("GetResource", msg.Stamp.TypeName, ref.Scope, errorModalField{Label: "identifier", Value: ref.Identifier})...)
 	}
 	m.handleExportDetailReady(msg, ref)

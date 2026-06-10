@@ -176,7 +176,7 @@ func (m *model) afterUpdate(ref resourceRef) tea.Cmd {
 	if m.fetch != nil && ref.Identifier != "" {
 		m.fetch.Invalidate(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier)
 	}
-	if m.state == screenResourceDetail && m.resourceDtl.ref(m).Matches(ref) {
+	if m.state == screenResourceDetail && m.browse.Detail.Ref(m.browseScope()).Matches(ref) {
 		return m.refreshDetail()
 	}
 	return m.reloadResourceList()

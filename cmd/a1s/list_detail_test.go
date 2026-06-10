@@ -35,7 +35,7 @@ func listWithPage(t *testing.T, cols []string) model {
 func TestResourceDetailShellShowsYAMLBreadcrumbAndContextTitle(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 
 	out := frame(m)
 
@@ -169,7 +169,7 @@ func TestDetailReusesCachedDetail(t *testing.T) {
 	if m.spinnerActive {
 		t.Error("cache hit should not activate the spinner")
 	}
-	if !m.resourceDtl.ready {
+	if !m.browse.Detail.Ready() {
 		t.Error("detail screen should be ready from cache")
 	}
 	out := frame(m)
@@ -512,7 +512,7 @@ func TestDetailRefreshSingleResource(t *testing.T) {
 	// still-blocked prefetch) can complete. The refresh invalidated the stale
 	// cache entry; the fresh fetch — or the inflight prefetch it rides, which is
 	// fresh within this generation — repopulates it.
-	cmd := m.resourceDtl.update(&m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	cmd := m.browse.Detail.Update(&m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if cmd == nil {
 		t.Fatal("detail ctrl+r should return a (spinner) command")
 	}

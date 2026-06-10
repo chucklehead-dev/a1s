@@ -68,7 +68,7 @@ func (m model) resourceDetailTitle() string {
 }
 
 func (m model) resourceDetailTitleDetails() string {
-	ref := m.resourceDtl.ref(&m)
+	ref := m.browse.Detail.Ref(m.browseScope())
 	if ref.Identifier == "" {
 		return ""
 	}

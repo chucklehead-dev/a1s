@@ -12,6 +12,7 @@ import (
 // columns); until then it carries the Session alone.
 type Component struct {
 	Session Session
+	Detail  DetailScreen
 }
 
 // Options are Component construction inputs; all construction-stable.
@@ -25,6 +26,7 @@ type Options struct {
 
 func New(o Options) Component {
 	return Component{
+		Detail: NewDetailScreen(),
 		Session: Session{
 			Fetch:      o.Fetch,
 			FetchCfg:   o.FetchCfg,

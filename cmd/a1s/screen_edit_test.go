@@ -124,7 +124,7 @@ func TestEditHotkeyOpensFromList(t *testing.T) {
 func TestEditHotkeyWorksFromDetail(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	cmd, handled := m.handleGlobalKeys(hotkey('e'))
 	if !handled {
 		t.Fatal("'e' should be handled on the detail view")
@@ -497,7 +497,7 @@ func TestUpdateMutationDoneSuccessRefreshesList(t *testing.T) {
 func TestUpdateMutationDoneSuccessRefreshesDetailInPlace(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	gen := m.gen
 	path := newEditSess(&m, "x: 1\n")
 	m.editSess.identifier = "i-0abc123"
@@ -609,7 +609,7 @@ func TestCreateCompletionPreservesActiveEdit(t *testing.T) {
 func TestUpdateMutationStartedNoTokenFromDetailRefreshesInPlace(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	gen := m.gen
 	path := newEditSess(&m, "x: 1\n")
 	m.editSess.identifier = "i-0abc123"

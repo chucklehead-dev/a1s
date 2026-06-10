@@ -261,23 +261,23 @@ var viewCases = []viewCase{
 	{"detail", "loaded", func(t *testing.T) model {
 		m := withSession(newTestModel(t))
 		m.state = screenResourceDetail
-		m.resourceDtl.reset("i-0abc123")
-		m.resourceDtl.show("i-0abc123", props.PropertiesToYAML(`{"InstanceId":"i-0abc123","State":"running","InstanceType":"t3.micro","Tags":[{"Key":"Name","Value":"web-1"}]}`))
+		m.browse.Detail.Reset("i-0abc123")
+		m.browse.Detail.Show("i-0abc123", props.PropertiesToYAML(`{"InstanceId":"i-0abc123","State":"running","InstanceType":"t3.micro","Tags":[{"Key":"Name","Value":"web-1"}]}`))
 		return m
 	}},
 	{"detail", "loading", func(t *testing.T) model {
 		// reset() with no detail content yet: the viewport shows "loading…".
 		m := withSession(newTestModel(t))
 		m.state = screenResourceDetail
-		m.resourceDtl.reset("i-0abc123")
+		m.browse.Detail.Reset("i-0abc123")
 		return m
 	}},
 	{"detail", "no_properties", func(t *testing.T) model {
 		// An empty pretty body renders "(no properties returned)".
 		m := withSession(newTestModel(t))
 		m.state = screenResourceDetail
-		m.resourceDtl.reset("i-0abc123")
-		m.resourceDtl.show("i-0abc123", "")
+		m.browse.Detail.Reset("i-0abc123")
+		m.browse.Detail.Show("i-0abc123", "")
 		return m
 	}},
 

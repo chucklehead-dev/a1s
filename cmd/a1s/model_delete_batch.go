@@ -87,7 +87,7 @@ func (m *model) selectedDeleteTargets() []deleteTarget {
 		return nil
 	}
 	if m.state == screenResourceDetail {
-		ref := m.resourceDtl.ref(m)
+		ref := m.browse.Detail.Ref(m.browseScope())
 		if ref.Identifier == "" {
 			return nil
 		}

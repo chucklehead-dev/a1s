@@ -137,16 +137,16 @@ func (s *resourceListScreen) openDetailRef(m *model, ref resourceRef) tea.Cmd {
 	ref = ref.WithScopeFallback(m.browseScope())
 	m.state = screenResourceDetail
 	m.status = ""
-	m.resourceDtl.resetRef(ref)
+	m.browse.Detail.ResetRef(ref)
 	m.propagateSize()
 	if m.fetch != nil {
 		if raw, ok := m.fetch.Cached(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier); ok {
-			m.resourceDtl.showRef(ref, props.PropertiesToYAML(raw))
+			m.browse.Detail.ShowRef(ref, props.PropertiesToYAML(raw))
 			return nil
 		}
 		req, err := m.detailRequestForRef(ref, true)
 		if err != nil {
-			m.resourceDtl.showErrorRef(ref, err)
+			m.browse.Detail.ShowErrorRef(ref, err)
 			return nil
 		}
 		m.fetch.EnqueueDetailRequestPriority(req)

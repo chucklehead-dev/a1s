@@ -76,7 +76,7 @@ func (m *model) activeResourceID() string {
 
 func (m *model) activeResourceRef() resourceRef {
 	if m.state == screenResourceDetail {
-		return m.resourceDtl.ref(m)
+		return m.browse.Detail.Ref(m.browseScope())
 	}
 	return m.resourceList.selectedRef(m).WithScopeFallback(m.browseScope())
 }
@@ -250,20 +250,7 @@ func (m *model) startResourceList() tea.Cmd {
 // refreshDetail re-fetches the single resource currently shown in the detail
 // view, bypassing the cache.
 func (m *model) refreshDetail() tea.Cmd {
-	ref := m.resourceDtl.ref(m)
-	if ref.Identifier == "" || m.fetch == nil {
-		return nil
-	}
-	m.fetch.Invalidate(ref.Scope.CacheKey(), m.aws.typeName, ref.Identifier)
-	m.resourceDtl.resetRef(ref) // show "loading…" again
-	req, err := m.detailRequestForRef(ref, true)
-	if err != nil {
-		m.resourceDtl.showErrorRef(ref, err)
-		return nil
-	}
-	m.fetch.EnqueueDetailRequestPriority(req)
-	m.spinnerActive = true
-	return m.spinner.Tick
+	return m.browse.Detail.Refresh(m)
 }
 
 // defaultColumns is the column selection used for a resource type the user

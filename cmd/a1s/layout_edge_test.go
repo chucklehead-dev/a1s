@@ -185,7 +185,7 @@ func boundedBodyScenarios(t *testing.T) []struct {
 		{"resourceDetail", func() model {
 			m := withSession(newTestModel(t))
 			m.state = screenResourceDetail
-			m.resourceDtl.show("res-alpha", strings.Repeat("Key: a value here\n", 200))
+			m.browse.Detail.Show("res-alpha", strings.Repeat("Key: a value here\n", 200))
 			m.propagateSize()
 			return m
 		}},

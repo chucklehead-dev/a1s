@@ -35,7 +35,6 @@ var (
 	_ screenController = (*resourceTypeScreen)(nil)
 	_ screenController = (*resourceFilterScreen)(nil)
 	_ screenController = (*resourceListScreen)(nil)
-	_ screenController = (*resourceDetailScreen)(nil)
 	_ screenController = (*columnPickerScreen)(nil)
 	_ screenController = (*groupedErrorsScreen)(nil)
 	_ screenController = (*deleteErrorScreen)(nil)
@@ -120,7 +119,7 @@ func init() {
 			back: backToResourceType,
 		},
 		screenResourceDetail: {
-			get:  func(m *model) screenController { return &m.resourceDtl },
+			get:  func(m *model) screenController { return detailScreenAdapter{m} },
 			back: backToResourceList,
 		},
 		screenContextTable: {

@@ -380,7 +380,7 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 	m.browseRegionScopeID = config.RegionScopeID("east")
 	east := m.browseScope()
 	west := resourceContextBrowseScope(config.RegionScopeID("west"))
-	m.resourceDtl.resetRef(resourceRef{Scope: east, Identifier: "shared-id"})
+	m.browse.Detail.ResetRef(resourceRef{Scope: east, Identifier: "shared-id"})
 
 	m = step(m, resourceDetailReadyMsg{
 		Stamp:      browseStamp{Gen: m.gen, TypeName: m.aws.typeName},
@@ -388,10 +388,10 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 		Identifier: "shared-id",
 		JSON:       `{"Arn":"arn:west"}`,
 	})
-	if m.resourceDtl.loaded {
+	if m.browse.Detail.Loaded() {
 		t.Fatal("west detail result loaded the east detail view")
 	}
-	if got := m.resourceDtl.vp.View(); strings.Contains(got, "arn:west") {
+	if got := m.browse.Detail.View(&m); strings.Contains(got, "arn:west") {
 		t.Fatalf("west detail rendered into east view:\n%s", got)
 	}
 
@@ -401,10 +401,10 @@ func TestDetailResultStaleGuardUsesRegionScopeID(t *testing.T) {
 		Identifier: "shared-id",
 		JSON:       `{"Arn":"arn:east"}`,
 	})
-	if !m.resourceDtl.loaded {
+	if !m.browse.Detail.Loaded() {
 		t.Fatal("east detail result did not load the east detail view")
 	}
-	if got := m.resourceDtl.vp.View(); !strings.Contains(got, "arn:east") {
+	if got := m.browse.Detail.View(&m); !strings.Contains(got, "arn:east") {
 		t.Fatalf("east detail did not render:\n%s", got)
 	}
 }

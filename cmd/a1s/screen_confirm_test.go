@@ -171,7 +171,7 @@ func TestDeleteHotkeyOpensFromList(t *testing.T) {
 func TestDeleteHotkeyWorksFromDetail(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	_, handled := m.handleGlobalKeys(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
 	if !handled {
 		t.Fatal("'ctrl+d' should be handled on the detail view")
@@ -188,7 +188,7 @@ func TestDeleteHotkeyWorksFromDetail(t *testing.T) {
 func TestDeleteFromDetailReturnsToList(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	m.openDeleteOverlay()
 	cmd := m.confirm.update(&m, hotkey('y'))
 	if m.state != screenResourceList {
@@ -207,7 +207,7 @@ func TestDeleteFromDetailReturnsToList(t *testing.T) {
 func TestCreateHotkeyGatedNotOnDetail(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceDetail
-	m.resourceDtl.reset("i-0abc123")
+	m.browse.Detail.Reset("i-0abc123")
 	_, handled := m.handleGlobalKeys(tea.KeyPressMsg{Code: '+', Text: "+"})
 	if handled {
 		t.Error("'+' fired from the detail view; create is list-only")

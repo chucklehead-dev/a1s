@@ -100,7 +100,6 @@ type model struct {
 	resourceType     resourceTypeScreen
 	resourceFilter   resourceFilterScreen
 	resourceList     resourceListScreen
-	resourceDtl      resourceDetailScreen
 	columnPicker     columnPickerScreen
 	groupedErrs      groupedErrorsScreen
 	deleteError      deleteErrorScreen
@@ -250,7 +249,6 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	m.resourceType = newResourceTypeScreen()
 	m.resourceFilter = newResourceFilterScreen()
 	m.resourceList = newResourceListScreen()
-	m.resourceDtl = newResourceDetailScreen()
 	m.columnPicker = newColumnPickerScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
 	m.deleteError = newDeleteErrorScreen()
