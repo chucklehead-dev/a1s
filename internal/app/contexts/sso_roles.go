@@ -1,16 +1,19 @@
 package contexts
 
+// This file owns the SSO role picker's flow state machine: entry from the
+// credentials table, the streamed account/role load, key dispatch, and
+// credential creation on submit. Row presentation/merging lives in
+// sso_roles_rows.go; the nested alias prompt in sso_roles_rename.go.
+
 import (
 	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
-	"sort"
-	"strings"
-
-	"charm.land/bubbles/v2/table"
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
@@ -57,30 +60,6 @@ func newSSORoleFlow() SSORoleFlow {
 
 func (f *SSORoleFlow) reset() {
 	*f = newSSORoleFlow()
-}
-
-func (s *TableScreen) a1sAccountRoleColumns() []table.Column {
-	w := s.w
-	if w <= 0 {
-		w = 100
-	}
-	return contextColumns(w, []columnSpec{
-		{Title: "", Width: 1},
-		{Title: "Alias", Width: s.a1sAliasWidth()},
-		{Title: "Registration", Width: 18},
-		{Title: "Account", FlexMin: 20},
-		{Title: "Account ID", Width: 14},
-		{Title: "Role", Width: 24},
-		{Title: "State", Width: 8},
-	})
-}
-
-func (s *TableScreen) a1sAliasWidth() int {
-	rows := make([]table.Row, 0, len(s.SSORoleFlow.Rows))
-	for _, row := range s.SSORoleFlow.Rows {
-		rows = append(rows, table.Row{row.Alias})
-	}
-	return fitColumnWidth("Alias", rows, 0, 8, 32)
 }
 
 func (c *Component) openA1SSSOAccountRolesForSelection(h Host) tea.Cmd {
@@ -264,38 +243,6 @@ func (f *SSORoleFlow) updateStream(c *Component, h Host, msg SSOAccountRolesStre
 	return nil
 }
 
-func (f *SSORoleFlow) beginFreshRows(s *TableScreen, registrationID config.CredentialID) {
-	if f.FreshStarted == nil {
-		f.FreshStarted = make(map[config.CredentialID]bool)
-	}
-	if f.FreshStarted[registrationID] {
-		return
-	}
-	f.FreshStarted[registrationID] = true
-	if f.FreshPrior == nil {
-		f.FreshPrior = make(map[string]AccountRoleRow)
-	}
-	for _, row := range f.Rows {
-		if row.RegistrationID == registrationID {
-			f.FreshPrior[row.Key()] = row
-		}
-	}
-	f.removeRows(registrationID)
-	f.Tbl.ClearMarks()
-	f.RebuildRows(s)
-}
-
-func (f *SSORoleFlow) removeRows(registrationID config.CredentialID) {
-	rows := f.Rows[:0]
-	for _, row := range f.Rows {
-		if row.RegistrationID == registrationID {
-			continue
-		}
-		rows = append(rows, row)
-	}
-	f.Rows = rows
-}
-
 func (f *SSORoleFlow) finishLoad(c *Component, h Host) {
 	f.Load.Finish()
 	_ = h.SetBusy(f.Load.Active())
@@ -309,249 +256,6 @@ func (f *SSORoleFlow) handleLoadErr(c *Component, h Host, err error) {
 		f.Err = ""
 		h.SetStatus("⚠ could not refresh account/role rows; using cached rows")
 	}
-}
-
-func (f *SSORoleFlow) openAliasPrompt(c *Component, h Host) tea.Cmd {
-	s := &c.Table
-	_ = s
-	idx, ok := f.selectedIndex()
-	if !ok {
-		return nil
-	}
-	if f.Rows[idx].Exists {
-		h.SetStatus("⚠ existing SSO role credentials cannot be renamed here")
-		return nil
-	}
-	s.Mode = TableModeA1SSOAliasPrompt
-	f.RenameIndex = idx
-	s.Forms.Rename.SetValue(RenameAliasField, f.Rows[idx].Alias)
-	return s.Forms.Rename.Focus(RenameAliasField)
-}
-
-func (c *Component) ssoAliasPromptSpec() formPrompt {
-	s := &c.Table
-	_ = s
-	return formPrompt{
-		form:         &s.Forms.Rename,
-		title:        "Rename SSO Role Alias",
-		footer:       "enter save | esc cancel",
-		cancelStatus: "SSO role alias rename cancelled",
-		// The alias prompt nests inside the account/role picker; esc returns
-		// there, not to the table.
-		cancelMode: TableModeA1SSSOAccountRoles,
-		onCancel:   func() { s.SSORoleFlow.RenameIndex = -1 },
-		fields:     []formPromptField{{name: RenameAliasField, label: "Alias"}},
-		submit:     func(h Host) tea.Cmd { return c.Table.SSORoleFlow.submitAliasRename(c, h) },
-	}
-}
-
-func (c *Component) updateA1SSOAliasPrompt(h Host, msg tea.Msg) tea.Cmd {
-	s := &c.Table
-	_ = s
-	return c.updateFormPrompt(h, msg, c.ssoAliasPromptSpec())
-}
-
-func (f *SSORoleFlow) submitAliasRename(c *Component, h Host) tea.Cmd {
-	s := &c.Table
-	_ = s
-	idx := f.RenameIndex
-	if idx < 0 || idx >= len(f.Rows) {
-		return nil
-	}
-	alias := strings.TrimSpace(s.Forms.Rename.Value(RenameAliasField))
-	if alias == "" {
-		h.SetStatus("⚠ alias is required")
-		return nil
-	}
-	if conflict := CredentialAliasConflict((*h.Config()), alias, ""); conflict != "" {
-		h.SetStatus("⚠ credential alias already exists: " + conflict)
-		return nil
-	}
-	for i, row := range f.Rows {
-		if i == idx {
-			continue
-		}
-		if alias == strings.TrimSpace(row.Alias) {
-			h.SetStatus("⚠ pending SSO role alias already exists: " + alias)
-			return nil
-		}
-	}
-	f.Rows[idx].Alias = alias
-	s.Mode = TableModeA1SSSOAccountRoles
-	f.RenameIndex = -1
-	s.Forms.Rename.Blur()
-	f.RebuildRows(s)
-	h.SetStatus("renamed SSO role alias to " + alias)
-	return nil
-}
-
-func (f *SSORoleFlow) setRows(c *Component, h Host, items []AccountRoleItem) {
-	s := &c.Table
-	_ = s
-	f.Rows = nil
-	f.AddRows(c, h, f.SelectedSSO, items)
-}
-
-// AddRows merges streamed account/role items into the picker (tests inject
-// batches directly).
-func (f *SSORoleFlow) AddRows(c *Component, h Host, registrationID config.CredentialID, items []AccountRoleItem) {
-	s := &c.Table
-	_ = s
-	f.mergeRows(c, h, registrationID, items, false)
-}
-
-func (f *SSORoleFlow) replaceRows(c *Component, h Host, registrationID config.CredentialID, items []AccountRoleItem) {
-	s := &c.Table
-	_ = s
-	f.mergeRows(c, h, registrationID, items, true)
-}
-
-func (f *SSORoleFlow) mergeRows(c *Component, h Host, registrationID config.CredentialID, items []AccountRoleItem, replace bool) {
-	s := &c.Table
-	_ = s
-	prior := make(map[string]AccountRoleRow)
-	for key, row := range f.FreshPrior {
-		prior[key] = row
-	}
-	if replace {
-		rows := f.Rows[:0]
-		for _, row := range f.Rows {
-			if row.RegistrationID == registrationID {
-				prior[row.Key()] = row
-				continue
-			}
-			rows = append(rows, row)
-		}
-		f.Rows = rows
-	}
-
-	used := UsedCredentialAliases((*h.Config()))
-	for _, row := range f.Rows {
-		if row.Alias != "" {
-			used[row.Alias] = struct{}{}
-		}
-	}
-	seen := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		row := prior[accountRoleKey(registrationID, item.AccountID, item.RoleName)]
-		row.RegistrationID = registrationID
-		row.RegistrationAlias = credentialAlias(c, h, registrationID)
-		row.Item = item
-		key := row.Key()
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		if alias, ok := ExistingSSORoleCredentialAlias((*h.Config()), registrationID, item.AccountID, item.RoleName); ok {
-			row.Alias = alias
-			row.Exists = true
-		} else {
-			row.Exists = false
-			if strings.TrimSpace(row.Alias) == "" {
-				row.Alias = UniqueCredentialAlias(DefaultSSORoleCredentialAlias(item), used)
-			} else {
-				used[row.Alias] = struct{}{}
-			}
-		}
-		if idx := f.rowIndex(key); idx >= 0 {
-			f.Rows[idx] = row
-		} else {
-			f.Rows = append(f.Rows, row)
-		}
-	}
-	sortA1SSOAccountRoleRows(f.Rows)
-	f.RebuildRows(s)
-}
-
-func sortA1SSOAccountRoleRows(rows []AccountRoleRow) {
-	sort.SliceStable(rows, func(i, j int) bool {
-		left := rows[i]
-		right := rows[j]
-		if cmp := strings.Compare(left.RegistrationAlias, right.RegistrationAlias); cmp != 0 {
-			return cmp < 0
-		}
-		if cmp := strings.Compare(firstNonEmpty(left.Item.AccountName, left.Item.AccountID), firstNonEmpty(right.Item.AccountName, right.Item.AccountID)); cmp != 0 {
-			return cmp < 0
-		}
-		if cmp := strings.Compare(left.Item.AccountID, right.Item.AccountID); cmp != 0 {
-			return cmp < 0
-		}
-		return strings.Compare(left.Item.RoleName, right.Item.RoleName) < 0
-	})
-}
-
-func (f *SSORoleFlow) rowIndex(key string) int {
-	for i, row := range f.Rows {
-		if row.Key() == key {
-			return i
-		}
-	}
-	return -1
-}
-
-// RebuildRows re-renders the picker's table rows (tests call it after
-// injecting Rows directly).
-func (f *SSORoleFlow) RebuildRows(s *TableScreen) {
-	rows := make([]table.Row, 0, len(f.Rows))
-	keys := make([]string, 0, len(f.Rows))
-	for _, row := range f.Rows {
-		key := row.Key()
-		mark := ""
-		if f.Tbl.Marked(key) {
-			mark = "*"
-		}
-		state := ""
-		if row.Exists {
-			state = "exists"
-		}
-		rows = append(rows, table.Row{
-			mark,
-			row.Alias,
-			row.RegistrationAlias,
-			firstNonEmpty(row.Item.AccountName, row.Item.AccountID),
-			row.Item.AccountID,
-			row.Item.RoleName,
-			state,
-		})
-		keys = append(keys, key)
-	}
-	f.Tbl.SetData(s.a1sAccountRoleColumns(), rows, keys)
-}
-
-func (f *SSORoleFlow) toggleCurrentMark(s *TableScreen) {
-	if f.Tbl.ToggleMark(f.selectableRow) {
-		f.RebuildRows(s)
-	}
-}
-
-func (f *SSORoleFlow) markRangeToCursor(s *TableScreen) {
-	if f.Tbl.MarkRange(f.selectableRow) {
-		f.RebuildRows(s)
-	}
-}
-
-func (f *SSORoleFlow) clearMarks(s *TableScreen) {
-	if f.Tbl.ClearMarks() {
-		f.RebuildRows(s)
-	}
-}
-
-func (f *SSORoleFlow) selectableRow(_ int, key string) bool {
-	idx := f.rowIndex(key)
-	return idx >= 0 && !f.Rows[idx].Exists
-}
-
-func (f *SSORoleFlow) selectedIndex() (int, bool) {
-	key, ok := f.Tbl.SelectedKey()
-	if !ok {
-		return -1, false
-	}
-	idx := f.rowIndex(key)
-	return idx, idx >= 0
-}
-
-func (f *SSORoleFlow) selectedKeys() []string {
-	return f.Tbl.MarkedOrSelected(f.selectableRow)
 }
 
 func (f *SSORoleFlow) submit(c *Component, h Host) tea.Cmd {
