@@ -46,6 +46,13 @@ var sampleResources = []sampleResource{
 	{id: "bucket-gamma", props: `{"BucketName":"bucket-gamma"}`},
 }
 
+// sampleEncodedPolicyRoleProps is an IAM-Role-shaped Properties document whose
+// AssumeRolePolicyDocument is the RFC 3986 URL-encoding of the minified policy
+// {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":
+// {"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]} — the form the
+// IAM API returns. The detail render must expand it; export must not.
+const sampleEncodedPolicyRoleProps = `{"RoleName":"app-role","Path":"/","AssumeRolePolicyDocument":"%7B%22Version%22%3A%222012-10-17%22%2C%22Statement%22%3A%5B%7B%22Effect%22%3A%22Allow%22%2C%22Principal%22%3A%7B%22Service%22%3A%22ec2.amazonaws.com%22%7D%2C%22Action%22%3A%22sts%3AAssumeRole%22%7D%5D%7D"}`
+
 // sampleIDs / sampleProps mirror a ListResources page: the screen derives cells
 // from these + the selected columns, exactly as loadResourcesCmd feeds it. (Note
 // that ListResources only returns the primary identifier in real life; these
@@ -331,6 +338,16 @@ var viewCases = []viewCase{
 		m := withSession(newTestModel(t))
 		m.state = screenResourceDetail
 		m.browse.Detail.Reset("i-0abc123")
+		return m
+	}},
+	{"detail", "policy_document", func(t *testing.T) model {
+		// An IAM role whose AssumeRolePolicyDocument arrives URL-encoded
+		// minified JSON: the display render expands it into an indented YAML
+		// block (render-time only — the raw cached JSON stays encoded).
+		m := withSession(newTestModel(t))
+		m.state = screenResourceDetail
+		m.browse.Detail.Reset("app-role")
+		m.browse.Detail.ShowJSON("app-role", sampleEncodedPolicyRoleProps)
 		return m
 	}},
 	{"detail", "no_properties", func(t *testing.T) model {

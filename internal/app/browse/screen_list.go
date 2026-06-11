@@ -10,7 +10,6 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
-	"github.com/chucklehead-dev/a1s/internal/props"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
@@ -150,7 +149,7 @@ func (c *Component) OpenDetail(h Host, ref Ref) tea.Cmd {
 	sess := h.Session()
 	if sess.Fetch != nil {
 		if raw, ok := sess.Fetch.Cached(ref.Scope.CacheKey(), snap.TypeName, ref.Identifier); ok {
-			c.Detail.ShowRef(ref, props.PropertiesToYAML(raw))
+			c.Detail.ShowJSONRef(ref, raw)
 			return nil
 		}
 		req, err := h.DetailRequest(ref, true)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
@@ -379,6 +380,39 @@ func TestSaveExportWritesAllPropertiesJSONLFromCache(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("all-properties export missing %s:\n%s", want, got)
 		}
+	}
+}
+
+func TestSaveExportAllPropertiesKeepsPolicyDocumentsRaw(t *testing.T) {
+	// Regression for the render-time policy expansion: the detail VIEW expands
+	// URL-encoded policy documents, but export reads the raw fetch cache —
+	// saved JSON must carry the original encoded string byte-for-byte.
+	m := browsing(t)
+	m = step(m, pageMsg(m, []string{"app-role"}, []string{`{"RoleName":"app-role"}`}))
+	m.fetch.Store(m.browseScopeKey(), m.aws.typeName, "app-role", sampleEncodedPolicyRoleProps)
+	path := filepath.Join(t.TempDir(), "export.jsonl")
+
+	if cmd := m.mutate.StartAllPropertiesExportJob(&m, path); m.mutate.ExportJobActive() || cmd != nil {
+		t.Fatalf("fully-cached export should finish synchronously (active=%v cmd=%v)", m.mutate.ExportJobActive(), cmd)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row map[string]any
+	if err := json.Unmarshal(data, &row); err != nil {
+		t.Fatalf("export line is not JSON: %v\n%s", err, data)
+	}
+	var src map[string]any
+	if err := json.Unmarshal([]byte(sampleEncodedPolicyRoleProps), &src); err != nil {
+		t.Fatal(err)
+	}
+	want := src["AssumeRolePolicyDocument"].(string)
+	if got, _ := row["AssumeRolePolicyDocument"].(string); got != want {
+		t.Fatalf("exported policy document was transformed:\n  want %q\n  got  %q", want, got)
+	}
+	if strings.Contains(string(data), "sts:AssumeRole") {
+		t.Fatalf("exported JSONL carries decoded policy text:\n%s", data)
 	}
 }
 

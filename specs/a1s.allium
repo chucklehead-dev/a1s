@@ -2218,6 +2218,16 @@ surface ResourceDetail {
 
     related:
         RelatedReferences(resource)
+
+    @guidance
+        -- Properties render as YAML. String values embedding IAM policy
+        -- documents expand into indented blocks at render time only —
+        -- conservatively: URL-decode and/or JSON-parse must fully succeed
+        -- and the result must be a JSON object with a Statement member;
+        -- anything else renders unchanged. The shown (and searched) text is
+        -- the expanded form; the stored raw document — what edit, export,
+        -- and peek chaining consume — keeps the original encoded string
+        -- byte-for-byte. Peeks share the same render seam.
 }
 
 -- The related-references table for one resource: the embedded relationship

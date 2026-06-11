@@ -10,8 +10,6 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-
-	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -222,7 +220,7 @@ func (m *model) handleResourceDetailReady(msg browse.DetailReadyMsg) tea.Cmd {
 		// Detail opened before its fetch landed (cache miss / single-resource
 		// refresh): render it from the freshly-cached JSON.
 		if renderDetail {
-			m.browse.Detail.ShowRef(ref, props.PropertiesToYAML(msg.JSON))
+			m.browse.Detail.ShowJSONRef(ref, msg.JSON)
 		}
 		// The related-references overlay opened before its priority fetch
 		// landed: extract rows from the freshly-cached JSON.
