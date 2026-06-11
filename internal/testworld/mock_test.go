@@ -184,7 +184,7 @@ func TestMockServerModelsSSODeviceAuthAndPortal(t *testing.T) {
 	})
 
 	reg, err := oidc.RegisterClient(ctx, &ssooidc.RegisterClientInput{
-		ClientName: aws.String("a1s"),
+		ClientName: aws.String("A1s CLI"),
 		ClientType: aws.String("public"),
 		GrantTypes: []string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"},
 	})

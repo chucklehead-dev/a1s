@@ -168,6 +168,11 @@ entity ApplicationState {
     active_group_scope: GroupScope?
     active_resource_type: ResourceType?
 
+    -- The accent color override applied to the live theme while a target is
+    -- active: the active scope's accent, else (for region scopes) its
+    -- credential's, else null — the theme's own accent.
+    accent_override: String?
+
     has_active_scope:
         active_region_scope != null
         or active_group_scope != null
@@ -233,6 +238,12 @@ entity Credential {
     source_credential: Credential?
     assume_role_options: AssumeRoleOptions?
 
+    -- Optional accent color shown while a scope backed by this credential is
+    -- the active target (a visual guard rail, e.g. red for production). A
+    -- scope's own accent wins over its credential's. Invalid values are
+    -- ignored, falling back to the theme accent.
+    accent: String?
+
     valid: credential_definition_is_valid(this)
 }
 
@@ -243,6 +254,10 @@ entity RegionScope {
     credential: Credential
     region: Region
 
+    -- Optional accent color shown while this scope is the active target;
+    -- wins over the credential's accent.
+    accent: String?
+
     credential_identity: resolved_credential_identity(credential)
 }
 
@@ -252,6 +267,10 @@ entity GroupScope {
     id: String
     alias: String
     region_scopes: List<RegionScope>
+
+    -- Optional accent color shown while this group is the active target;
+    -- member scope/credential accents do not apply to the group as a whole.
+    accent: String?
 }
 
 -- RegionScope and GroupScope aliases share one first-come-first-served
@@ -889,12 +908,13 @@ rule ConfirmScopeDeletion {
             app.active_region_scope = null
             app.active_group_scope = null
             app.active_resource_type = null
+            app.accent_override = null
 
     @guidance
         -- Confirmation is explicit and irreversible. If the active target is
-        -- deleted, browsing returns to command/scope selection. If the active
-        -- group is merely pruned, the visible resource listing is refreshed under
-        -- the remaining member scopes.
+        -- deleted, browsing returns to command/scope selection (restoring the
+        -- theme accent). If the active group is merely pruned, the visible
+        -- resource listing is refreshed under the remaining member scopes.
 }
 
 rule CancelScopeDeletion {
@@ -939,6 +959,7 @@ rule RunResourceCommandForRegionScope {
         app.active_region_scope = region_scope
         app.active_group_scope = null
         app.active_resource_type = resource_type
+        app.accent_override = region_scope_accent_override(region_scope)
         ResourceListingChanged(
             region_scope: region_scope,
             group_scope: null,
@@ -948,6 +969,10 @@ rule RunResourceCommandForRegionScope {
     @guidance
         -- After completing a resource type or alias and typing a space, the next
         -- token may select a RegionScope alias.
+        -- Activation applies the target's accent override to the live theme:
+        -- the scope's own accent wins over its credential's; invalid colors
+        -- are ignored. Deactivation (active-context teardown) restores the
+        -- theme accent.
 }
 
 rule RunResourceCommandForGroup {
@@ -956,6 +981,7 @@ rule RunResourceCommandForGroup {
         app.active_region_scope = null
         app.active_group_scope = group_scope
         app.active_resource_type = resource_type
+        app.accent_override = group_scope.accent
         ResourceListingChanged(
             region_scope: null,
             group_scope: group_scope,
@@ -965,6 +991,9 @@ rule RunResourceCommandForGroup {
     @guidance
         -- After completing a resource type or alias and typing a space, the next
         -- token may select a GroupScope alias.
+        -- Group activation applies only the group's own accent; member
+        -- scope/credential accents do not bleed through. Invalid colors are
+        -- ignored.
 }
 
 -- ---- Browsing ---------------------------------------------------------------

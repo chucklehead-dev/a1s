@@ -3,13 +3,13 @@ Credential: sdk                                     <esc>    cancel
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌──────────────────────────────────────────── columns ─────────────────────────────────────────────┐
-│    COLUMN                      ORDER NOTES                                                       │
-│  * Identifier                  1     required resource identifier                                │
-│  * State                       2     selected display column                                     │
-│> * Arn                         3     selected display column                                     │
-│    InstanceType                -     available                                                   │
-│    PrivateIpAddress            -     available                                                   │
-│    SubnetId                    -     available                                                   │
+│    COLUMN                      ORDER                                                             │
+│  * Identifier                  1                                                                 │
+│  * State                       2                                                                 │
+│> * Arn                         3                                                                 │
+│    InstanceType                -                                                                 │
+│    PrivateIpAddress            -                                                                 │
+│    SubnetId                    -                                                                 │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

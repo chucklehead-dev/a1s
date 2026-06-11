@@ -153,6 +153,8 @@ func (s *resourceTypeScreen) confirmCommandText(m *model, text string) (tea.Cmd,
 		return s.runBuiltInCommand(m, intent.command), true
 	case commandPaletteCreateAliasIntent:
 		return s.createResourceTypeAlias(m, intent.alias, intent.typeName), true
+	case commandPaletteThemeIntent:
+		return s.applyThemeCommand(m, intent.skin), true
 	case commandPaletteTargetIntent:
 		cmd, ok := m.activateTarget(intent.target, intent.typeName, true)
 		if !ok {
@@ -171,6 +173,23 @@ func (s *resourceTypeScreen) runBuiltInCommand(m *model, command string) tea.Cmd
 	if cmd, ok := builtinCommandByAlias(command); ok && cmd.run != nil {
 		return cmd.run(m)
 	}
+	return nil
+}
+
+// applyThemeCommand switches the live skin (:theme <name> / :skin <name>):
+// switch, persist, and close the prompt overlay so the new colors are
+// immediately visible. An unknown name reports the available set.
+func (s *resourceTypeScreen) applyThemeCommand(m *model, name string) tea.Cmd {
+	if !m.switchSkin(name) {
+		m.status = "⚠ unknown theme: " + name + " — available: " + strings.Join(availableSkinNames(themesDirForStore(m.store)), ", ")
+		return nil
+	}
+	if m.overlay != overlayNone {
+		m.closeOverlay()
+	}
+	s.prompt.SetValue("")
+	s.refreshPromptCompletions(m)
+	m.status = "theme set to " + name
 	return nil
 }
 

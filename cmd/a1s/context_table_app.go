@@ -49,6 +49,7 @@ func (m *model) clearActiveContextAfterDelete() {
 	m.aws = nil
 	m.groupBrowse.listingErrors = nil
 	m.groupBrowse.pageLoads = 0
+	m.setScopeAccent("") // deactivation restores the theme accent
 	m.setScreen(screenResourceType)
 	m.spinnerActive = false
 }

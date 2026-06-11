@@ -57,11 +57,19 @@ type Config struct {
 	// names and empty key lists, so a partial or stale config can only widen, not
 	// break, the defaults. yaml.v3 (not viper) preserves action-name key case.
 	Keybindings map[string][]string `yaml:"keybindings,omitempty"`
-	// Theme is an optional override of the TUI color palette. Unset (or any unset
-	// field within it) keeps the built-in defaults, so a config with no theme:
-	// section renders byte-identically to one before this field existed. The
-	// caller (cmd/a1s paletteForTheme) overrides only the non-empty ANSI16
-	// fields, so a partial theme widens, not breaks, the defaults.
+	// Skin selects a named color skin (k9s parity): a built-in name or a
+	// <config-dir>/themes/<name>.yaml document. Resolution layers in the
+	// caller (cmd/a1s) are built-in defaults ← skin ← the inline Theme block
+	// below. Empty, unknown, or unreadable names keep the layer below, so a
+	// stale skin reference widens, not breaks, the defaults — and an absent
+	// skin renders byte-identically to one before this field existed.
+	Skin string `yaml:"skin,omitempty"`
+	// Theme is an optional inline override of the TUI color palette — the
+	// final layer over the skin. Unset (or any unset field within it) keeps
+	// the layer below, so a config with no theme: section renders
+	// byte-identically to one before this field existed. The caller (cmd/a1s
+	// paletteForTheme) overrides only the non-empty valid fields, so a
+	// partial theme widens, not breaks, the defaults.
 	Theme Theme `yaml:"theme,omitempty"`
 	// Fetch tunes the paged-prefetch + detail fan-out behaviour of the resource
 	// browser. Zero fields fall back to defaultFetchConfig via FetchConfig().
@@ -96,6 +104,11 @@ type Credential struct {
 	SSORegistration *SSORegistrationCredentialProvider `yaml:"ssoRegistration,omitempty"`
 	SSORole         *SSORoleCredentialProvider         `yaml:"ssoRole,omitempty"`
 	AssumeRole      *AssumeRoleCredentialProvider      `yaml:"assumeRole,omitempty"`
+	// Accent optionally overrides the theme accent color while a scope backed
+	// by this credential is the active target (a visual guard rail, e.g. red
+	// for production credentials). A scope's own accent wins over its
+	// credential's. Empty or invalid values are ignored (theme.ValidColor).
+	Accent string `yaml:"accent,omitempty"`
 }
 
 type SDKProfileCredentialProvider struct {
@@ -137,12 +150,20 @@ type RegionScope struct {
 	Alias        string        `yaml:"alias,omitempty"`
 	CredentialID CredentialID  `yaml:"credentialId"`
 	Region       string        `yaml:"region"`
+	// Accent optionally overrides the theme accent color while this scope is
+	// the active target; it wins over the credential's accent. Empty or
+	// invalid values are ignored (theme.ValidColor).
+	Accent string `yaml:"accent,omitempty"`
 }
 
 type GroupScope struct {
 	ID             GroupScopeID    `yaml:"id"`
 	Alias          string          `yaml:"alias,omitempty"`
 	RegionScopeIDs []RegionScopeID `yaml:"regionScopeIds"`
+	// Accent optionally overrides the theme accent color while this group is
+	// the active target. Member scope/credential accents do not apply to the
+	// group as a whole.
+	Accent string `yaml:"accent,omitempty"`
 }
 
 type AliasOwnerKind string
@@ -193,13 +214,14 @@ type DeleteConfig struct {
 	IgnoreFurtherErrorsDefault bool
 }
 
-// Theme is the optional, persisted override of the TUI color palette. Each field
-// is a Lip Gloss ANSI16 color index ("0" through "15"); an empty field keeps
-// the built-in default. The fields map onto the theme.Palette fields of the
-// same name: Accent (the primary/highlight color), Dim (muted text and
-// separators), Err (error status), and Crumb (the breadcrumb scope segments).
-// Validation is the caller's job (cmd/a1s paletteForTheme ignores values
-// outside the ANSI16 palette).
+// Theme is the optional, persisted inline override of the TUI color palette —
+// the final layer over the selected skin. Each field is a color token (an
+// ANSI index "0"-"255", hex "#rrggbb"/"#rgb", or "default" for the terminal
+// default); an empty field keeps the layer below. The fields map onto the
+// theme.Palette fields of the same name: Accent (the primary/highlight
+// color), Dim (muted text and separators), Err (error status), and Crumb (the
+// breadcrumb scope segments). Validation is the caller's job (cmd/a1s
+// paletteForTheme ignores invalid values field-wise).
 type Theme struct {
 	Accent string `yaml:"accent,omitempty"`
 	Dim    string `yaml:"dim,omitempty"`

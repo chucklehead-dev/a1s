@@ -49,6 +49,11 @@ func NewStore(dir string) (*Store, error) {
 // configPath is the non-sensitive config file path.
 func (s *Store) configPath() string { return filepath.Join(s.dir, "config.yaml") }
 
+// ThemesDir is the directory holding user skin files, one
+// <name>.yaml per skin (the Config.Skin namespace alongside the built-ins).
+// The directory is optional and never created by the store.
+func (s *Store) ThemesDir() string { return filepath.Join(s.dir, "themes") }
+
 // LoadConfig reads config.yaml into a Config via yaml.v3. A missing file is not
 // an error; it yields a materialized current-default config. Existing files must
 // use the current v3 schema. yaml.v3 (not viper) is used so map keys — notably

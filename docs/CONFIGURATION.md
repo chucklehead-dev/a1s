@@ -54,12 +54,16 @@ Configuration is split by sensitivity.
   keys to delete aliases.
 - `bulkWarnings`: defaults for each prefetch/export batch prompt.
 - `delete`: defaults for marked-delete batches.
+- `skin`: the selected color skin (see Theme).
 - `columns`, `fetch`, `theme`, and `keybindings`.
 - `readOnly`: gate the AWS-mutating entry points (resource create, edit,
   delete) behind a "read-only mode" status notice. Browsing, export, and
   prefetch stay available — they never mutate AWS — and credential/scope/alias
   management is unaffected. The shell header shows an `[RO]` indicator next to
   the scope while active. `--readonly` overrides this key per session.
+
+An optional `themes/` directory next to these files holds user color skins,
+one `<name>.yaml` per skin (see Theme).
 
 `credentials.yaml` stores sensitive SSO material:
 
@@ -116,7 +120,8 @@ The cache directory contains:
 
 `resourceTypeAliases` maps a command-palette token to a CloudFormation resource
 type. Aliases are lower-case, single-token strings and cannot shadow built-in
-commands such as `credentials`, `scope`, `aliases`, `alias`, or `q!`.
+commands such as `credentials`, `scope`, `aliases`, `alias`, `theme`, `skin`,
+or `q!`.
 
 New and reset configs start with these aliases:
 
@@ -207,20 +212,102 @@ The delete-error checkbox applies to the current delete batch only.
 
 ## Theme
 
-Theme is configured in `config.yaml` under `theme`.
+Colors resolve in three layers, each overriding the previous one field-wise:
 
-Supported color fields:
+1. Built-in defaults (exactly the `default` skin).
+2. The skin selected by the top-level `skin:` field.
+3. The inline `theme:` block.
 
-- `accent`
-- `dim`
-- `err`
-- `crumb`
+Color values anywhere in the stack accept:
 
-Values must be Lip Gloss ANSI16 color indexes as strings: `"0"` through `"15"`.
-Unset or invalid theme fields keep the built-in defaults so golden tests remain
-stable.
+- ANSI16 index strings `"0"`–`"15"` (the terminal's own 4-bit palette),
+- ANSI256 index strings `"16"`–`"255"`,
+- hex `"#rrggbb"` or `"#rgb"`,
+- `"default"` — the terminal default foreground/background (Lip Gloss
+  `NoColor`: foregrounds use the terminal text color, backgrounds are not
+  drawn).
 
-Theme is applied before `tea.NewProgram`.
+Lip Gloss degrades hex/256-color values per terminal profile, so wider values
+cannot break ANSI-only terminals. Unset or invalid color fields keep the
+layer below — a partial or stale theme can only widen, never break, the
+defaults, and golden tests remain stable.
+
+Theme resolution happens at model construction, before `tea.NewProgram`; the
+`:theme` command rebuilds it live (below).
+
+### Skins
+
+`skin: <name>` selects a named skin, k9s-style: a
+`<config-dir>/themes/<name>.yaml` document, else a built-in of that name. A
+user file shadows a same-named built-in; a malformed user file disables the
+skin layer rather than silently falling back. Unknown names are ignored at
+startup. Built-ins: `default` (today's palette, byte-identical to no skin at
+all), `catppuccin-latte` (light), and `catppuccin-mocha` (dark).
+
+A skin file may set any of the full role set (every key optional):
+
+```yaml
+# <config-dir>/themes/corp.yaml
+accent: "#cba6f7"      # primary highlight: selected scope, prompts, titles
+dim: "240"             # muted text, separators, footers
+err: "9"               # error text
+crumb: "8"             # breadcrumb text...
+crumbBg: "11"          # ...over this background
+headerLabel: "12"      # header field labels
+headerValue: "15"      # header field values
+hotkeyLabel: "12"      # hotkey help: the key
+hotkeyDesc: "15"       # hotkey help: the description
+titlePunct: "14"       # body title punctuation ( ) [ ]
+titleScope: "13"       # body title scope name
+titleCount: "15"       # body title row count
+filterFrame: "15"      # filter prompt border + filter badge background
+logo: "11"             # the header logo
+tableBorder: "4"       # body/table/modal borders
+paletteBorder: "14"    # command prompt border
+diffAdd: "10"          # added lines in the update diff
+diffDel: "9"           # removed lines in the update diff
+progressFill: "13"     # export progress bar fill
+```
+
+### Inline theme block
+
+`theme:` in `config.yaml` is the final override layer over the skin and
+supports the same four fields it always has — `accent`, `dim`, `err`,
+`crumb` — now in the full color vocabulary above. Existing ANSI16 configs
+render byte-identically.
+
+```yaml
+skin: catppuccin-mocha
+theme:
+  accent: "#ff8800" # everything else stays mocha
+```
+
+### Per-scope accents
+
+`accent:` on a credential, region scope, or group scope overrides the theme
+accent while that scope is the active target — a visual guard rail, e.g. red
+for production. A region scope's own accent wins over its credential's; a
+group scope applies only its own. Deactivation restores the theme accent.
+Invalid values are ignored.
+
+```yaml
+credentials:
+  - id: prod-admin
+    accent: "#d20f39" # any scope over this credential goes red
+regionScopes:
+  - id: prod-west
+    credentialId: prod-admin
+    accent: "208" # ...except this one, which goes orange
+```
+
+### Live switching
+
+`:theme <name>` (alias `:skin`) switches the skin live from the command
+palette and persists the choice to the `skin:` field. The bare command lists
+the available skins — built-ins plus the `themes/` directory — and the name
+argument tab-completes from the same set. An unknown name reports the
+available skins and changes nothing. The inline `theme:` block and an active
+per-scope accent keep overriding the newly selected skin.
 
 ## Keybindings
 

@@ -47,7 +47,7 @@ Useful extracted cells:
   shell footer tokens such as `<columns>` or visible body titles.
 - `screen`: inferred from stable visible text such as `Authorize a1s`, the
   command prompt (`│🥩>` plus `tab complete`), credential/scope/alias table
-  headers, the columns table (`COLUMN`, `ORDER`, `NOTES`), and `Identifier`.
+  headers, the columns table (`COLUMN`, `ORDER`), and `Identifier`.
 - `footerHelp`: the bottom help/status rows.
 - `listState`: visible resource identifiers, loading/fetching-more states,
   `N loaded`, and empty-resource status.
@@ -65,8 +65,8 @@ Extractor rules that have proven load-bearing:
 - Treat `overlay` as the parsed header badge and `screen` as the visible body
   surface. Do not let a header badge alone prove the body has switched; a stale
   terminal suffix can leave `[columns]` visible after the app has returned to
-  the resource list. Require body markers such as the `COLUMN`, `ORDER`,
-  `NOTES` table header before asserting column-picker body properties. When the
+  the resource list. Require body markers such as the `COLUMN`, `ORDER`
+  table header before asserting column-picker body properties. When the
   header says an overlay is active but the body markers and footer agree on
   another surface, keep `overlay` as the raw header fact and infer `screen` from
   the body.

@@ -1,0 +1,23 @@
+# Catppuccin Latte — the light companion to Mocha, for light terminals.
+# Color values from the Catppuccin project (https://catppuccin.com, MIT
+# licensed); the role mapping onto a1s is ours. Palettes themselves are not
+# copyrightable; this attribution is a courtesy.
+accent: "#8839ef" # mauve
+dim: "#8c8fa1" # overlay1
+err: "#d20f39" # red
+crumb: "#eff1f5" # base
+crumbBg: "#df8e1d" # yellow
+headerLabel: "#1e66f5" # blue
+headerValue: "#4c4f69" # text
+hotkeyLabel: "#1e66f5" # blue
+hotkeyDesc: "#6c6f85" # subtext0
+titlePunct: "#179299" # teal
+titleScope: "#8839ef" # mauve
+titleCount: "#4c4f69" # text
+filterFrame: "#7287fd" # lavender
+logo: "#df8e1d" # yellow
+tableBorder: "#acb0be" # surface2
+paletteBorder: "#179299" # teal
+diffAdd: "#40a02b" # green
+diffDel: "#d20f39" # red
+progressFill: "#8839ef" # mauve
