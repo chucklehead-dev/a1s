@@ -87,6 +87,10 @@ type model struct {
 	gen                 int       // current browse generation, for stale-result rejection
 	providers           providers // test seam for AWS loader construction; zero value = production wiring
 	styles              Styles
+	// readOnly gates the AWS-mutating entry points (create/edit/delete) behind
+	// a status notice. Resolved at startup from --readonly / the readOnly:
+	// config key (flag wins); never written back to cfg.
+	readOnly bool
 	// basePalette is the scope-independent resolved palette (defaults ← skin
 	// ← inline theme); scopeAccent is the active target's accent override
 	// ("" = none). refreshStyles derives m.styles from the pair and
@@ -145,6 +149,7 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		spinner:     sp,
 		styles:      theme.FromPalette(basePalette),
 		basePalette: basePalette,
+		readOnly:    rt.ReadOnly,
 	}
 	m.help.Styles.ShortKey = m.styles.HotkeyLabel
 	m.help.Styles.FullKey = m.styles.HotkeyLabel

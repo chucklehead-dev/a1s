@@ -177,6 +177,12 @@ func (m *model) updatePeek(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	if km, ok := msg.(tea.KeyPressMsg); ok {
+		// The peeked detail's inline `/` search input owns every key while
+		// focused (the overlayPeek filterActive entry gates global hotkeys
+		// the same way the main detail view's textEntryFocused arm does).
+		if top.detail.SearchFocused() {
+			return top.detail.Update(m, msg)
+		}
 		// Refresh is swallowed: DetailScreen.Refresh would re-fetch through
 		// the ACTIVE browse type, which a peeked resource is not (v1).
 		if key.Matches(km, m.browse.Session.Keys.Refresh) {
@@ -184,6 +190,11 @@ func (m *model) updatePeek(msg tea.Msg) tea.Cmd {
 		}
 		switch {
 		case km.String() == "esc":
+			// Mirror the main detail view: esc clears a committed search
+			// first; the next esc pops the peek level.
+			if top.detail.SearchActive() {
+				return top.detail.Update(m, msg)
+			}
 			m.popPeek()
 			return nil
 		case relatedKey(km):

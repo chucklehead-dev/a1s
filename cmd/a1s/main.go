@@ -63,6 +63,7 @@ func rootCmd() *cobra.Command {
 		configDirFlag string
 		cacheDirFlag  string
 		resetConfig   bool
+		readOnlyFlag  bool
 
 		pageSizeFlag       int
 		prefetchPagesFlag  int
@@ -154,6 +155,12 @@ func rootCmd() *cobra.Command {
 					fmt.Fprintf(os.Stderr, format+"\n", args...)
 				},
 			})
+			// Read-only mode: the flag wins over the persisted readOnly: key, but
+			// only when explicitly set (so `--readonly=false` can override a
+			// read-only config for one session). The resolved value rides the
+			// Runtime, never cfg, so a flag-forced session can't persist it.
+			rt.ReadOnly = resolveReadOnly(cfg.ReadOnly, readOnlyFlag, cmd.Flags().Changed)
+
 			m := newModelWithRuntime(rt)
 			if _, err := tea.NewProgram(m).Run(); err != nil {
 				return err
@@ -174,6 +181,7 @@ func rootCmd() *cobra.Command {
 	cmd.Flags().StringVar(&configDirFlag, "config-dir", "", "config directory (default: the user config dir, e.g. ~/.config/a1s)")
 	cmd.Flags().StringVar(&cacheDirFlag, "cache-dir", "", "cache directory for type/scope caches + prefetch state (default: the user cache dir, e.g. ~/.cache/a1s)")
 	cmd.Flags().BoolVar(&resetConfig, "reset-config", false, "clear config, credentials, and cache files, write current defaults, then exit")
+	cmd.Flags().BoolVar(&readOnlyFlag, "readonly", false, "disable resource create/edit/delete for this session (overrides the readOnly config key)")
 	cmd.Flags().IntVar(&pageSizeFlag, "page-size", 0, "resources fetched per page (overrides config)")
 	cmd.Flags().IntVar(&prefetchPagesFlag, "prefetch-pages", 0, "detail-prefetch window in pages around the cursor (overrides config)")
 	cmd.Flags().IntVar(&prefetchAheadFlag, "prefetch-ahead", 0, "list rows to eagerly page in beyond the cursor (overrides config)")
@@ -223,6 +231,17 @@ func readTerminalPassphrase(prompt io.Writer, label string) (string, error) {
 		return "", err
 	}
 	return string(passphrase), nil
+}
+
+// resolveReadOnly layers the --readonly flag over the persisted readOnly:
+// config key. Presence is keyed on `changed`, not the value, so an explicit
+// `--readonly=false` overrides a read-only config for the session while an
+// unset flag preserves the config value.
+func resolveReadOnly(configValue, flagValue bool, changed func(string) bool) bool {
+	if changed("readonly") {
+		return flagValue
+	}
+	return configValue
 }
 
 // fetchFlags bundles the raw fetch-tuning flag values for resolveFetchOverrides.

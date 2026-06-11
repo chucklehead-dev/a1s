@@ -225,7 +225,11 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 	overlayPeek: {
 		get:   func(m *model) screenController { return peekAdapter{m} },
 		label: "peek",
-		// filterActive nil: read-only YAML viewport with no text entry.
+		// The peeked detail screen carries the inline `/` search input.
+		filterActive: func(m *model) bool {
+			top := m.peekTop()
+			return top != nil && top.detail.SearchFocused()
+		},
 	},
 }
 

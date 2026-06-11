@@ -27,4 +27,4 @@ Region:     us-east-1
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  <AWS::EC2::Instance>    <yaml>                                                                     
-↑/k up • ↓/j down • esc back • : command • ? help                                                   
+↑/k up • ↓/j down • esc back • : command • / search • ? help                                        

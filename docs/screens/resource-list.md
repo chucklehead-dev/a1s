@@ -73,6 +73,22 @@ and the horizontally active selected columns participate. Changing the
 horizontal column window re-applies the committed filter to the new visible
 column set.
 
+The filter query carries a small mode grammar (`browse/filter_match.go`,
+single parse site). A leading `!` inverts the row match — `!X` shows exactly
+the complement of `X` over the same rows. The remainder selects the mode:
+`re:` is a case-insensitive regex (chosen over a k9s-style leading `/` so the
+mode marker cannot collide with the overlay's own open key); `~` is a fuzzy
+subsequence match (pattern runes must appear in a cell in order, not
+necessarily adjacent); everything else is the original case-insensitive
+substring. While a `re:` pattern does not compile, the filter is inert — all
+rows stay visible — and the compile error shows in the global status until
+the pattern becomes valid.
+
+Submitted filter queries are recorded into a per-session history (consecutive
+duplicates dropped, capped at 50, never persisted) and recalled with up/down
+while the filter input is empty; a recalled query previews live through the
+same debounce as typing.
+
 The shell title for the table includes the short resource type, optional scope,
 and a bracketed loaded-row count. Selected rows use the shared app table style
 with reverse video, so row highlighting stays consistent with the credential,

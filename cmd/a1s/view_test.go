@@ -175,6 +175,14 @@ var viewCases = []viewCase{
 		m.browse.List.Reset()
 		return step(m, samplePageMsg(m))
 	}},
+	{"list", "readonly", func(t *testing.T) model {
+		// Read-only mode: the header scope shows the subtle [RO] indicator.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.browse.List.Reset()
+		m.readOnly = true
+		return step(m, samplePageMsg(m))
+	}},
 	{"list", "empty", func(t *testing.T) model {
 		// A type that returned no resources.
 		m := withSession(newTestModel(t))
@@ -280,6 +288,32 @@ var viewCases = []viewCase{
 		m.state = screenResourceDetail
 		m.browse.Detail.Reset("i-0abc123")
 		m.browse.Detail.Show("i-0abc123", "")
+		return m
+	}},
+	{"detail", "search", func(t *testing.T) model {
+		// Inline `/` search committed over the detail text: search bar with the
+		// match counter, viewport highlighting the matches.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceDetail
+		m.browse.Detail.Reset("i-0abc123")
+		m.browse.Detail.Show("i-0abc123", props.PropertiesToYAML(`{"InstanceId":"i-0abc123","State":"running","InstanceType":"t3.micro","Tags":[{"Key":"Name","Value":"running-web"}]}`))
+		m = drive(m, hotkey('/'))
+		for _, r := range "running" {
+			m = drive(m, hotkey(r))
+		}
+		return drive(m, keyName(tea.KeyEnter))
+	}},
+	{"detail", "search_no_match", func(t *testing.T) model {
+		// A query with no occurrences: the bar reports "no matches" and the
+		// viewport keeps every line visible (the search never hides content).
+		m := withSession(newTestModel(t))
+		m.state = screenResourceDetail
+		m.browse.Detail.Reset("i-0abc123")
+		m.browse.Detail.Show("i-0abc123", props.PropertiesToYAML(`{"InstanceId":"i-0abc123","State":"running"}`))
+		m = drive(m, hotkey('/'))
+		for _, r := range "zzz" {
+			m = drive(m, hotkey(r))
+		}
 		return m
 	}},
 
