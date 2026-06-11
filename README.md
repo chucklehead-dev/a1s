@@ -16,6 +16,25 @@ The interface is intentionally close to k9s: browse tables, mark rows, view and 
 details as YAML, filter resource rows, prefetch details for selected columns,
 and export filtered or full resource data.
 
+## Demo
+
+Browsing: row marks, live filtering, the column picker, and YAML detail.
+
+![Browsing resources](docs/demo/browse.gif)
+
+First run: create an SDK credential, region scopes (grouped automatically),
+and land in the browser.
+
+![Credentials and scopes](docs/demo/scopes.gif)
+
+Writes go through CloudControl: `+` opens a schema-derived skeleton in
+`$EDITOR`, the create is confirmed, and the status polls to success.
+
+![Creating a resource](docs/demo/mutate.gif)
+
+More flows — SSO device authorization and the edit/diff loop — are in
+[`docs/demo/`](docs/demo/).
+
 ## Install
 
 Download a release archive from GitHub Releases and put the `a1s` binary on your
