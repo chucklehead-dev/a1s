@@ -81,7 +81,10 @@ func Generate(opts GenerateOptions) (World, error) {
 		},
 		AWSMock: AWSMock{
 			RequireSignedRequests: true,
-			AllowedServices:       []string{"sts", "cloudformation", "cloudcontrol"},
+			// ssooidc and sso are modeled for credential-creation demo flows
+			// (device auth, account/role listing); browse-only runs simply
+			// never call them.
+			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},

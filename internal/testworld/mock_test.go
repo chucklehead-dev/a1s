@@ -13,6 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
+	"github.com/aws/aws-sdk-go-v2/service/sso"
+	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
@@ -146,6 +148,148 @@ func TestMockServerModelsAssumeRole(t *testing.T) {
 	}
 	if report.Observed["sts.AssumeRole"] != 2 {
 		t.Errorf("observed sts.AssumeRole = %d, want 2", report.Observed["sts.AssumeRole"])
+	}
+}
+
+// TestMockServerModelsSSODeviceAuthAndPortal walks the full SSO credential
+// flow through the REAL generated clients — RegisterClient, device
+// authorization, the device_code and refresh_token CreateToken grants, then
+// the portal's account/role listing — so the restJson1 wire shapes
+// (camelCase keys, path routing, bearer-token header) are proven against
+// the SDK's own serializers and deserializers.
+func TestMockServerModelsSSODeviceAuthAndPortal(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+	server := httptest.NewServer(NewMockHandler(world, callsPath))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+
+	// OIDC calls are anonymous, exactly as the app constructs its client.
+	oidc := ssooidc.New(ssooidc.Options{
+		Region:       "us-east-1",
+		Credentials:  aws.AnonymousCredentials{},
+		BaseEndpoint: aws.String(server.URL),
+	})
+
+	reg, err := oidc.RegisterClient(ctx, &ssooidc.RegisterClientInput{
+		ClientName: aws.String("a1s"),
+		ClientType: aws.String("public"),
+		GrantTypes: []string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"},
+	})
+	if err != nil {
+		t.Fatalf("RegisterClient: %v", err)
+	}
+	if aws.ToString(reg.ClientId) == "" || aws.ToString(reg.ClientSecret) == "" {
+		t.Fatalf("registration missing client material: %#v", reg)
+	}
+	if reg.ClientSecretExpiresAt <= time.Now().Unix() {
+		t.Errorf("clientSecretExpiresAt = %d, want a future epoch", reg.ClientSecretExpiresAt)
+	}
+
+	device, err := oidc.StartDeviceAuthorization(ctx, &ssooidc.StartDeviceAuthorizationInput{
+		ClientId:     reg.ClientId,
+		ClientSecret: reg.ClientSecret,
+		StartUrl:     aws.String("https://mock.awsapps.com/start"),
+	})
+	if err != nil {
+		t.Fatalf("StartDeviceAuthorization: %v", err)
+	}
+	if aws.ToString(device.DeviceCode) == "" || aws.ToString(device.UserCode) == "" {
+		t.Fatalf("device authorization missing codes: %#v", device)
+	}
+	if !strings.Contains(aws.ToString(device.VerificationUriComplete), aws.ToString(device.UserCode)) {
+		t.Errorf("verificationUriComplete %q does not embed user code %q",
+			aws.ToString(device.VerificationUriComplete), aws.ToString(device.UserCode))
+	}
+	if device.Interval <= 0 || device.ExpiresIn <= 0 {
+		t.Errorf("interval/expiresIn = %d/%d, want positive seconds", device.Interval, device.ExpiresIn)
+	}
+
+	token, err := oidc.CreateToken(ctx, &ssooidc.CreateTokenInput{
+		ClientId:     reg.ClientId,
+		ClientSecret: reg.ClientSecret,
+		GrantType:    aws.String("urn:ietf:params:oauth:grant-type:device_code"),
+		DeviceCode:   device.DeviceCode,
+	})
+	if err != nil {
+		t.Fatalf("CreateToken (device_code): %v", err)
+	}
+	if aws.ToString(token.AccessToken) == "" || aws.ToString(token.RefreshToken) == "" {
+		t.Fatalf("token output missing material: %#v", token)
+	}
+	if aws.ToString(token.TokenType) != "Bearer" || token.ExpiresIn <= 0 {
+		t.Errorf("tokenType/expiresIn = %q/%d, want Bearer with positive seconds",
+			aws.ToString(token.TokenType), token.ExpiresIn)
+	}
+
+	refreshed, err := oidc.CreateToken(ctx, &ssooidc.CreateTokenInput{
+		ClientId:     reg.ClientId,
+		ClientSecret: reg.ClientSecret,
+		GrantType:    aws.String("refresh_token"),
+		RefreshToken: token.RefreshToken,
+	})
+	if err != nil {
+		t.Fatalf("CreateToken (refresh_token): %v", err)
+	}
+	if aws.ToString(refreshed.AccessToken) == "" {
+		t.Fatalf("refresh grant returned no access token: %#v", refreshed)
+	}
+
+	// Portal calls authenticate with the bearer token, as the app does.
+	portal := sso.New(sso.Options{
+		Region:       "us-east-1",
+		Credentials:  aws.AnonymousCredentials{},
+		BaseEndpoint: aws.String(server.URL),
+	})
+	accounts, err := portal.ListAccounts(ctx, &sso.ListAccountsInput{AccessToken: token.AccessToken})
+	if err != nil {
+		t.Fatalf("ListAccounts: %v", err)
+	}
+	if len(accounts.AccountList) != len(world.Accounts) {
+		t.Fatalf("account list = %d entries, want %d", len(accounts.AccountList), len(world.Accounts))
+	}
+	first := accounts.AccountList[0]
+	if aws.ToString(first.AccountId) != world.Accounts[0].ID || aws.ToString(first.AccountName) == "" {
+		t.Errorf("account info = %#v, want world account %s", first, world.Accounts[0].ID)
+	}
+
+	roles, err := portal.ListAccountRoles(ctx, &sso.ListAccountRolesInput{
+		AccessToken: token.AccessToken,
+		AccountId:   first.AccountId,
+	})
+	if err != nil {
+		t.Fatalf("ListAccountRoles: %v", err)
+	}
+	if len(roles.RoleList) == 0 {
+		t.Fatal("role list is empty")
+	}
+	for _, role := range roles.RoleList {
+		if aws.ToString(role.RoleName) == "" || aws.ToString(role.AccountId) != world.Accounts[0].ID {
+			t.Errorf("role info = %#v, want a named role in account %s", role, world.Accounts[0].ID)
+		}
+	}
+
+	calls, err := LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := CheckCalls(world, calls)
+	if len(report.Unmatched) != 0 || len(report.UnexpectedServices) != 0 {
+		t.Fatalf("SSO calls must be matched and allowed: %#v", report)
+	}
+	for _, key := range []string{
+		"ssooidc.RegisterClient",
+		"ssooidc.StartDeviceAuthorization",
+		"ssooidc.CreateToken",
+		"sso.ListAccounts",
+		"sso.ListAccountRoles",
+	} {
+		if report.Observed[key] == 0 {
+			t.Errorf("call report did not observe %s: %#v", key, report.Observed)
+		}
 	}
 }
 

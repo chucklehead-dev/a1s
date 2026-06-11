@@ -35,6 +35,14 @@ func (s *MockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	operation, params := operationForRequest(r, body)
 	service, signingName, region := serviceForRequest(r, operation)
+	if restService, restOperation, ok := restRouteForRequest(r); ok {
+		// restJson1 services (sso-oidc, sso portal) are identified by URL
+		// path: OIDC calls are anonymous and portal calls carry a bearer
+		// header, so neither X-Amz-Target nor a SigV4 credential scope
+		// exists to route on.
+		service, operation = restService, restOperation
+		params = restParams(r, body)
+	}
 	if region == "" {
 		region = firstRegion(s.world)
 	}
@@ -149,6 +157,16 @@ func (s *MockServer) dispatch(w http.ResponseWriter, service, operation, region 
 		return s.listResources(w, region, valueString(params, "TypeName"), valueString(params, "NextToken"))
 	case "cloudcontrol.GetResource":
 		return s.getResource(w, region, valueString(params, "TypeName"), valueString(params, "Identifier"))
+	case "ssooidc.RegisterClient":
+		return s.oidcRegisterClient(w, params)
+	case "ssooidc.StartDeviceAuthorization":
+		return s.oidcStartDeviceAuthorization(w, params)
+	case "ssooidc.CreateToken":
+		return s.oidcCreateToken(w, params)
+	case "sso.ListAccounts":
+		return s.ssoListAccounts(w, params)
+	case "sso.ListAccountRoles":
+		return s.ssoListAccountRoles(w, params)
 	default:
 		writeAWSJSONError(w, http.StatusBadRequest, "UnknownOperationException", "operation is not modeled by this harness")
 		return http.StatusBadRequest, "unexpected operation " + service + "." + operation
