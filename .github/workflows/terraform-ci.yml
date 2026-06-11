@@ -47,6 +47,7 @@ on:
     paths:
       - "terraform/**"
       - ".github/workflows/terraform-ci.yml"
+  workflow_dispatch: {} # manual trigger (also recovers from branch-creation push path-filter skip)
 
 permissions:
   contents: read
