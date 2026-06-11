@@ -42,6 +42,7 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - [`overlayTagEditor`](tag-editor.md)
 - [`overlaySession`](session.md)
 - `overlayInvoke` (ownership doc pending with the invoke flow's docs)
+- [`overlayKinesisShards`](kinesis.md)
 - [`overlayHelp`](help.md)
 
 ## Maintenance Rules

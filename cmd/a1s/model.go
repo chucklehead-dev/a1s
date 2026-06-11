@@ -9,6 +9,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	svckinesiscomp "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
@@ -64,6 +65,7 @@ const (
 	overlayTagEditor
 	overlaySession
 	overlayInvoke
+	overlayKinesisShards
 	overlayHelp
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
@@ -88,15 +90,17 @@ type model struct {
 	store               *config.Store
 	cfg                 config.Config
 	typeCache           map[string][]list.Item
-	browse              browse.Component   // the browse cluster (internal/app/browse): session caches + deps
-	mutate              mutate.Component   // the mutate cluster (internal/app/mutate): write-flow state + deps
-	contexts            contexts.Component // the contexts cluster (internal/app/contexts): scope index/creds/runtime
-	streams             streams.Component  // the streams cluster (internal/app/streams): event pane + trail limiter
-	metrics             metrics.Component  // the metrics cluster (internal/app/metrics): CloudWatch metrics pane
-	sessions            sessions.Component // the sessions cluster (internal/app/sessions): SSM session modal + plugin handoff
-	lambdaInvoke        invoke.Component   // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
-	typeStore           *typecache.Cache   // persistent (user cache dir) type-description cache; nil = disabled (tests)
-	scopeStore          *scopecache.Cache  // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
+	browse              browse.Component         // the browse cluster (internal/app/browse): session caches + deps
+	mutate              mutate.Component         // the mutate cluster (internal/app/mutate): write-flow state + deps
+	contexts            contexts.Component       // the contexts cluster (internal/app/contexts): scope index/creds/runtime
+	streams             streams.Component        // the streams cluster (internal/app/streams): event pane + trail limiter
+	metrics             metrics.Component        // the metrics cluster (internal/app/metrics): CloudWatch metrics pane
+	sessions            sessions.Component       // the sessions cluster (internal/app/sessions): SSM session modal + plugin handoff
+	lambdaInvoke        invoke.Component         // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
+	kinesisTable        svckinesiscomp.Component // the kinesis cluster (internal/app/svc/kinesis): shard table + tail
+	kinesisProduce      kinesisProduce           // produce flow state (p from Kinesis stream pane)
+	typeStore           *typecache.Cache         // persistent (user cache dir) type-description cache; nil = disabled (tests)
+	scopeStore          *scopecache.Cache        // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
 	gen                 int       // current browse generation, for stale-result rejection
 	providers           providers // test seam for AWS loader construction; zero value = production wiring
@@ -202,6 +206,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.lambdaInvoke = invoke.New(invoke.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.kinesisTable = svckinesiscomp.New(svckinesiscomp.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

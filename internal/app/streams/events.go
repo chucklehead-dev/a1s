@@ -21,13 +21,18 @@ type Kind int
 const (
 	KindLogs Kind = iota
 	KindTrail
+	KindKinesis
 )
 
 func (k Kind) String() string {
-	if k == KindTrail {
+	switch k {
+	case KindTrail:
 		return "history"
+	case KindKinesis:
+		return "kinesis"
+	default:
+		return "logs"
 	}
-	return "logs"
 }
 
 // EventResource is one resource reference attached to a CloudTrail event,
