@@ -247,6 +247,22 @@ cost). The stack is not meant to idle.
 | Lambda    | nothing durable                 | none needed — invoke returns a payload; function destroy |
 | CloudWatch| nothing — reads only            | n/a                                        |
 
+### Concurrency — all AWS-interfacing workflows MUST use `group: aws-live`
+
+All GitHub Actions workflows that touch AWS (cleanup, Terraform apply, live
+tests, future service/SSM live lanes) use the shared concurrency group:
+
+```yaml
+concurrency:
+  group: aws-live
+  cancel-in-progress: false
+```
+
+`cancel-in-progress: false` means QUEUE, not cancel — a running cleanup waits
+for an active test to finish before proceeding, and vice versa. Never use a
+narrower group (e.g. `terraform-apply`) for an AWS-touching workflow; it would
+allow a cleanup and a live test to race on the same account resources.
+
 ---
 
 ## 5. Cost notes and destroy-when-idle

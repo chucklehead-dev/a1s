@@ -168,7 +168,13 @@ jobs:
     # To re-enable: add repo:ORG/REPO:environment:terraform-apply to
     # terraform_lane_subjects in ci-foundation and re-apply, then restore the
     # `environment:` line below and create the protected environment.
-    concurrency: terraform-apply
+    #
+    # aws-live serializes all AWS-touching runs (apply, live tests, cleanup).
+    # cancel-in-progress: false = queue, not cancel — an apply must never be
+    # silently dropped because a live test is running.
+    concurrency:
+      group: aws-live
+      cancel-in-progress: false
 
     steps:
       - name: Check out
