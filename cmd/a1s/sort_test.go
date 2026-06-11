@@ -81,13 +81,13 @@ func TestListSortDigit_ReordersDisplayedRows(t *testing.T) {
 func TestStartResourceList_RestoresSavedSort(t *testing.T) {
 	m := browsing(t)
 
-	m.cfg.SetView(m.aws.typeName, config.View{SortColumn: "Arn:desc"})
+	m.cfg.SetView(m.aws.typeName, config.View{Columns: []string{"Arn"}, SortColumn: "Arn:desc"})
 	_ = m.startResourceList()
 	if m.browse.List.SortColumn != "Arn" || !m.browse.List.SortDesc {
 		t.Fatalf("restored sort = (%q, desc=%v), want (Arn, desc)", m.browse.List.SortColumn, m.browse.List.SortDesc)
 	}
 
-	m.cfg.SetView(m.aws.typeName, config.View{SortColumn: "NotSelected:asc"})
+	m.cfg.SetView(m.aws.typeName, config.View{Columns: []string{"Arn"}, SortColumn: "NotSelected:asc"})
 	_ = m.startResourceList()
 	if m.browse.List.SortColumn != "" {
 		t.Fatalf("unselected saved sort should be ignored, got %q", m.browse.List.SortColumn)
