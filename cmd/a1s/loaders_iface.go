@@ -24,6 +24,7 @@ type liveTailStarter = awsclient.LiveTailStarter
 type metricsGetter = awsclient.MetricsGetter
 type ssmSessionAPI = awsclient.SSMSessionAPI
 type lambdaInvokerAPI = awsclient.LambdaInvoker
+type s3ObjectAPI = awsclient.S3Client
 
 // --- SQS (service wave) ---
 type sqsPollerAPI = awsclient.SQSPoller
@@ -109,6 +110,7 @@ type providers struct {
 	sqsSender   func(*awsSession) sqsSenderAPI
 	sqsRedriver func(*awsSession) sqsRedriverAPI
 	// --- end SQS ---
+	s3 func(*awsSession) s3ObjectAPI
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -228,6 +230,10 @@ func (m *model) sqsRedriverActive() sqsRedriverAPI {
 }
 
 // --- end SQS ---
+
+func (m *model) s3ObjectClient() s3ObjectAPI {
+	return resolveActive(m, m.providers.s3, (*contexts.RegionRuntime).S3ObjectClient, (*awsSession).s3ObjectClient, false)
+}
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {
 	if len(m.activeGroupMembers) == 0 {

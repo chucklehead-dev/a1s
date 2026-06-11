@@ -24,6 +24,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svckinesis "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
+	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 )
 
@@ -79,6 +80,18 @@ var serviceActions = []ServiceAction{
 		Section:  "Lambda",
 		HelpNote: "Lambda function rows only",
 		ReadOnly: true,
+	},
+	{
+		// S3 bucket drill: enter on an AWS::S3::Bucket list row opens the svc/s3
+		// object browser. handled=false off a bucket row, so enter keeps its
+		// open-detail meaning everywhere else (the registry walk only reaches the
+		// Factory when Applies passes the type gate). It precedes copy-identifier
+		// so the type-specific drill resolves first.
+		KeyFor:   func(km keyMap) key.Binding { return km.Select },
+		Applies:  func(m *model, typeName string) bool { return typeName == svcs3.TargetTypeName },
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchS3Drill() },
+		Section:  "S3",
+		HelpNote: "drill into bucket objects",
 	},
 	{
 		KeyFor:  func(km keyMap) key.Binding { return km.Copy },

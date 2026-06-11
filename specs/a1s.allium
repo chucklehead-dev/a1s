@@ -4069,4 +4069,359 @@ surface SqsIntegration {
         SqsPollEmpty(poll)
         SqsRequestSucceeded(request)
         SqsRequestFailed(request, reason)
+
+
+-- ==== S3 ====
+------------------------------------------------------------
+-- S3 prefix-aware object browser
+--
+-- Integrated from specs/drafts/s3-browser.allium (service wave). Drilling
+-- `enter` on an AWS::S3::Bucket row opens the object browser: a prefix-scoped
+-- listing (CommonPrefixes folders + objects), a derived breadcrumb, and the
+-- object row actions (props, open/view, presigned-URL copy, new-via-editor,
+-- upload, batch delete, single-object export, prefix filter). This section
+-- reuses the externals already declared above (Operator, Account, Region,
+-- RegionScope) and the `config.read_only` gate; only the S3-specific types are
+-- introduced here.
+------------------------------------------------------------
+
+-- The S3 service integration boundary (the contract counterparty).
+external entity S3 {}
+
+-- An S3 bucket observed through one RegionScope. origin_scope carries the row's
+-- region so a bucket browsed in one region is serviced by that region's client
+-- (origin-scope discipline), exactly like Resource.origin_scope.
+external entity Bucket {
+    name: String
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- S3 value types
+------------------------------------------------------------
+
+-- An object or a common-prefix "folder" within a listing. is_prefix
+-- distinguishes a CommonPrefixes folder row from an object row.
+value S3Entry {
+    key: String
+    is_prefix: Boolean
+    size: Integer?
+    last_modified: Timestamp?
+    storage_class: String?
+}
+
+value S3ObjectMetadata {
+    content_type: String?
+    etag: String?
+    server_side_encryption: String?
+    user_metadata_keys: List<String>
+}
+
+value S3Page {
+    bucket: Bucket
+    prefix: String
+    entries: List<S3Entry>
+    next_page_token: String?
+}
+
+enum S3OpenRender { text | json | hex_head | refused_too_large }
+
+------------------------------------------------------------
+-- S3 contract
+------------------------------------------------------------
+
+contract S3Api {
+    list_objects: (bucket: Bucket, prefix: String, delimiter: String, page_token: String?) -> S3Page
+    head_object: (bucket: Bucket, key: String) -> S3ObjectMetadata
+    get_object_range: (bucket: Bucket, key: String, max_bytes: Integer) -> String
+    put_object: (bucket: Bucket, key: String, body: String) -> Boolean
+    delete_objects: (bucket: Bucket, keys: List<String>) -> Boolean
+    upload_multipart: (bucket: Bucket, key: String, local_path: String) -> Boolean
+    presign_get: (bucket: Bucket, key: String) -> String
+
+    @invariant ListingIsPrefixScoped
+        -- list_objects with a "/" delimiter returns CommonPrefixes as
+        -- is_prefix entries plus the objects directly under the prefix.
+
+    @invariant RenderTimeMetadataOnly
+        -- Detail-backed columns (content_type, etag, …) come from head_object
+        -- and are display-only; they never alter the object's stored bytes.
+
+    @invariant PresignIsLocal
+        -- presign_get signs a URL client-side and creates no AWS state; it is
+        -- safe off the read-only gate.
+}
+
+------------------------------------------------------------
+-- S3 entities
+------------------------------------------------------------
+
+-- The browser's live state. The prefix stack is the breadcrumb; the active
+-- prefix is the last segment joined. generation guards async results.
+entity S3Browser {
+    operator: Operator
+    bucket: Bucket
+    prefix_stack: List<String>
+    active_prefix: String
+    marked_keys: List<String>
+    generation: Integer
+}
+
+entity S3ObjectView {
+    operator: Operator
+    bucket: Bucket
+    key: String
+    render: S3OpenRender
+    generation: Integer
+}
+
+enum S3WriteOp { put_object | upload | delete_marked }
+
+entity S3WriteRequest {
+    operator: Operator
+    bucket: Bucket
+    operation: S3WriteOp
+    keys: List<String>
+    status: confirming | in_progress | succeeded | failed
+
+    transitions status {
+        confirming -> in_progress
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
+------------------------------------------------------------
+-- S3 rules
+------------------------------------------------------------
+
+rule OpenS3Browser {
+    when: OpenS3Browser(operator, bucket)
+    ensures:
+        S3Browser.created(
+            operator: operator,
+            bucket: bucket,
+            active_prefix: ""
+        )
+        S3ListingChanged(bucket: bucket, prefix: "")
+}
+
+rule DrillIntoPrefix {
+    when: DrillIntoPrefix(operator, browser, entry)
+    requires: entry.is_prefix
+    ensures:
+        browser.active_prefix = entry.key
+        S3ListingChanged(bucket: browser.bucket, prefix: entry.key)
+
+    @guidance
+        -- Pushes the segment onto the breadcrumb stack; Back pops one segment
+        -- and closes the surface at root. Crumb semantics mirror peek crumbs:
+        -- derive from the prefix stack, never store.
+}
+
+rule PopPrefix {
+    when: PopPrefix(operator, browser)
+    ensures: S3ListingChanged(bucket: browser.bucket, prefix: browser.active_prefix)
+}
+
+rule S3PageLoaded {
+    when: S3PageLoaded(bucket, prefix, page)
+    requires: page.bucket = bucket
+    ensures: S3ListingChanged(bucket: bucket, prefix: prefix)
+}
+
+rule OpenS3Object {
+    when: OpenS3Object(operator, browser, entry)
+    requires: not entry.is_prefix
+    ensures:
+        S3ObjectView.created(
+            operator: operator,
+            bucket: browser.bucket,
+            key: entry.key
+        )
+
+    @guidance
+        -- Size-guarded: objects above the configured cap (s3.maxViewBytes,
+        -- default 5 MiB) render as refused_too_large with a status hint to
+        -- export instead. Below it, a content-type sniff selects text, json
+        -- (shape-detector expansion), or a hex head of the first bytes for
+        -- binary.
+}
+
+rule CopyPresignedUrl {
+    when: CopyPresignedUrl(operator, browser, entry)
+    requires: not entry.is_prefix
+    ensures: ClipboardSet(operator)
+
+    @guidance
+        -- Y-sibling to copy-identifier: copies a presigned GET URL to the
+        -- clipboard via OSC 52 using the origin scope's signer. Creates no AWS
+        -- state, so it is available even in read-only mode.
+}
+
+rule MarkS3Entry {
+    when: MarkS3Entry(operator, browser, entry)
+    requires: not entry.is_prefix
+    ensures: S3MarksChanged(browser: browser)
+}
+
+rule BeginNewS3Object {
+    when: BeginNewS3Object(operator, browser)
+    requires: not config.read_only
+    ensures:
+        S3WriteRequest.created(
+            operator: operator,
+            bucket: browser.bucket,
+            operation: put_object,
+            status: confirming
+        )
+
+    @guidance
+        -- Opens $EDITOR for the body, then prompts for the key. The editor has
+        -- key-precedent priority: a "# key:" sentinel in the buffer pre-fills
+        -- the key prompt.
+}
+
+rule UploadS3File {
+    when: UploadS3File(operator, browser, local_path)
+    requires: not config.read_only
+    ensures:
+        S3WriteRequest.created(
+            operator: operator,
+            bucket: browser.bucket,
+            operation: upload,
+            status: confirming
+        )
+
+    @guidance
+        -- Chooses a local file via the file-mode filepicker; large files use
+        -- multipart upload (aborted on a part failure). Bound to the shared
+        -- upload hotkey U.
+}
+
+rule DeleteMarkedS3Objects {
+    when: DeleteMarkedS3Objects(operator, browser)
+    requires:
+        not config.read_only
+        browser.marked_keys.count > 0
+    ensures:
+        S3WriteRequest.created(
+            operator: operator,
+            bucket: browser.bucket,
+            operation: delete_marked,
+            keys: browser.marked_keys,
+            status: confirming
+        )
+}
+
+rule ConfirmS3Write {
+    when: ConfirmS3Write(operator, request)
+    requires: request.status = confirming
+    ensures: request.status = in_progress
+
+    @guidance
+        -- Write actions route through the shared confirm overlay; on confirm
+        -- the request is submitted and monitored to a terminal state.
+}
+
+rule S3WriteSucceeded {
+    when: S3WriteSucceeded(request)
+    requires: request.status = in_progress
+    ensures:
+        request.status = succeeded
+        S3ListingChanged(bucket: request.bucket, prefix: "")
+}
+
+rule S3WriteFailed {
+    when: S3WriteFailed(request, reason)
+    requires: request.status = in_progress
+    ensures: request.status = failed
+}
+
+------------------------------------------------------------
+-- S3 invariants
+------------------------------------------------------------
+
+invariant S3WritesRespectReadOnly {
+    for w in S3WriteRequests:
+        not config.read_only
+}
+
+invariant S3WritesIdentifyBucket {
+    for w in S3WriteRequests:
+        w.bucket != null
+}
+
+invariant S3DeletesCarryKeys {
+    for w in S3WriteRequests:
+        w.operation = delete_marked implies w.keys.count > 0
+}
+
+invariant S3MarksAreObjects {
+    for b in S3Browsers:
+        b.marked_keys.count >= 0
+}
+
+------------------------------------------------------------
+-- S3 surfaces
+------------------------------------------------------------
+
+surface S3ObjectBrowser {
+    facing operator: Operator
+    context browser: S3Browser
+
+    exposes:
+        browser.bucket.name
+        browser.bucket.origin_scope.alias
+        browser.bucket.origin_scope.region
+        browser.active_prefix
+        for entry in S3Page.entries:
+            entry.key
+            entry.is_prefix
+            entry.size
+            entry.last_modified
+            entry.storage_class
+
+    provides:
+        DrillIntoPrefix(operator, browser, entry)
+        PopPrefix(operator, browser)
+        OpenS3Object(operator, browser, entry)
+        CopyPresignedUrl(operator, browser, entry)
+        MarkS3Entry(operator, browser, entry)
+        BeginNewS3Object(operator, browser) when not config.read_only
+        UploadS3File(operator, browser, local_path) when not config.read_only
+        DeleteMarkedS3Objects(operator, browser) when browser.marked_keys.count > 0
+        ConfirmS3Write(operator, request)
+
+    @guidance
+        -- Reuses the resource-list pagination, column-picker (detail-backed
+        -- metadata columns via head_object), export machinery, and batch
+        -- delete engine. Folders sort above objects; the Key column and mark
+        -- state stay pinned.
+}
+
+surface S3ObjectDetail {
+    facing operator: Operator
+    context view: S3ObjectView
+
+    exposes:
+        view.key
+        view.render
+
+    @guidance
+        -- Read-only object view: text, JSON (shape-detector expanded), or a
+        -- hex head for binary. Refused above the size cap.
+}
+
+surface S3Integration {
+    facing _: S3
+
+    contracts:
+        demands S3Api
+
+    provides:
+        S3PageLoaded(bucket, prefix, page)
+        S3WriteSucceeded(request)
+        S3WriteFailed(request, reason)
 }

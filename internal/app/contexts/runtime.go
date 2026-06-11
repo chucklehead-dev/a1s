@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
 	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
@@ -150,6 +151,8 @@ type RegionRuntime struct {
 	sqsSvc *sqssdk.Client
 	sqsKey awsclient.ClientKey
 	// --- end SQS ---
+	s3    *s3sdk.Client
+	s3Key awsclient.ClientKey
 }
 
 func (r *RegionRuntime) ID() config.RegionScopeID {
@@ -378,6 +381,32 @@ func (r *RegionRuntime) SQSRedriver() awsclient.SQSRedriver {
 }
 
 // --- end SQS ---
+
+// s3Client builds (and memoizes) the origin-scope S3 client for this runtime's
+// region, mirroring lambdaClient. UsePathStyle matches the endpoint-override
+// mock (path-style bucket addressing).
+func (r *RegionRuntime) s3Client() *s3sdk.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.s3 == nil || r.s3Key != key {
+		opts := s3sdk.Options{
+			Region:       r.Context.Region,
+			Credentials:  r.creds,
+			RetryMode:    aws.RetryModeAdaptive,
+			UsePathStyle: true,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "S3")
+		r.s3 = s3sdk.New(opts)
+		r.s3Key = key
+	}
+	return r.s3
+}
+
+// S3ObjectClient returns the origin-scope S3 client surface for this runtime so
+// a bucket browsed under a group scope is serviced by its own region's client.
+func (r *RegionRuntime) S3ObjectClient() awsclient.S3Client {
+	c := r.s3Client()
+	return awsclient.S3Adapter{Client: c, Presign: s3sdk.NewPresignClient(c)}
+}
 
 func describeScopeRef(ref config.ScopeRef) string {
 	if ref.Kind == "" && ref.ID == "" {

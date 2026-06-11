@@ -171,6 +171,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"CloudWatch & CloudTrail", 2}, // logs, history (follow/:changes are spliced in by helpServiceSections, not here)
 		{"EC2", 1},                     // session
 		{"Lambda", 1},                  // invoke
+		{"S3", 1},                      // bucket drill (enter on bucket row)
 		{"Kinesis", 1},                 // shard table (enter on stream row)
 		{"DynamoDB", 1},                // table viewer (enter on table row)
 		{"SQS", 1},                     // poll
@@ -194,7 +195,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 	if note := sections[2].rows[0].note; note != "Lambda function rows only" {
 		t.Fatalf("Lambda note = %q, want the Lambda constraint", note)
 	}
-	if note := sections[5].rows[0].note; note != "SQS queue rows only" {
+	if note := sections[6].rows[0].note; note != "SQS queue rows only" {
 		t.Fatalf("SQS note = %q, want the SQS constraint", note)
 	}
 }

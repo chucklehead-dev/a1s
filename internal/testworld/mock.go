@@ -77,6 +77,33 @@ func (s *MockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// S3 is restXml routed by HTTP verb/path/query, not X-Amz-Target. Like
+	// Lambda it is intercepted before the generic body-consuming dispatch.
+	if bucket, key, ok := routeS3(r); ok {
+		auth := r.Header.Get("Authorization")
+		_, region := parseCredentialScope(auth)
+		world := s.worldSnapshot()
+		if region == "" {
+			region = firstRegion(world)
+		}
+		s3body, _ := io.ReadAll(r.Body)
+		operation, status, errText := s.serveS3(w, world, region, r, bucket, key, s3body)
+		s.recordCall(CallRecord{
+			Timestamp:            time.Now().UTC().Format(time.RFC3339Nano),
+			Method:               r.Method,
+			Path:                 r.URL.Path,
+			Service:              "s3",
+			Operation:            operation,
+			Region:               region,
+			SigningName:          "s3",
+			AuthorizationPresent: auth != "",
+			Status:               status,
+			Matched:              errText == "",
+			Error:                errText,
+		})
+		return
+	}
+
 	body, _ := io.ReadAll(r.Body)
 	operation, params := operationForRequest(r, body)
 	service, signingName, region := serviceForRequest(r, operation)

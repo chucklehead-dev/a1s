@@ -116,7 +116,7 @@ func Generate(opts GenerateOptions) (World, error) {
 			// event-stream pane and the scope change watch; cloudwatch for the
 			// metrics pane; lambda for Lambda invoke; browse-only runs simply
 			// never call them.
-			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch", "lambda", "kinesis"},
+			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch", "lambda", "kinesis", "s3"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},
@@ -246,6 +246,9 @@ func Generate(opts GenerateOptions) (World, error) {
 		// Append a minimal Kinesis stream type to demo worlds so the shard
 		// tailer tape can browse streams and tail seeded records.
 		addDemoKinesisType(&world)
+		// Append a minimal AWS::S3::Bucket type with bucket rows + a seeded
+		// object tree so the demo world can drill the svc/s3 object browser.
+		addDemoS3Type(&world)
 	}
 	// Seed DynamoDB table fixtures whenever the world includes
 	// AWS::DynamoDB::Table — the DynamoDB viewer's integration test needs
@@ -600,6 +603,83 @@ func sqsNameFromURL(u string) string {
 		return parts[1]
 	}
 	return ""
+}
+
+// demoS3Schema is a minimal inline schema for AWS::S3::Bucket carrying only the
+// BucketName identifier the object browser needs.
+const demoS3Schema = `{
+  "typeName": "AWS::S3::Bucket",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/BucketName"],
+  "properties": {
+    "BucketName": {"type": "string"}
+  },
+  "handlers": {"read": {}, "list": {}, "create": {}, "update": {}, "delete": {}}
+}`
+
+// demoS3Alias is the command-palette alias for the demo S3 type.
+const demoS3Alias = "s3-bucket"
+
+// addDemoS3Type appends a minimal AWS::S3::Bucket type to a demo world: a couple
+// of bucket rows (CloudControl list + detail) plus the seeded S3BucketFixture
+// object trees (nested prefixes + objects of varied content types) the svc/s3
+// object browser drills into. The bucket identifiers double as the fixture
+// names, so an `enter` drill resolves the right object set.
+func addDemoS3Type(world *World) {
+	const typeName = "AWS::S3::Bucket"
+	region := world.Regions[0]
+	scope := scopeID(region)
+	accountID := world.Accounts[0].ID
+
+	buckets := []string{"a1s-demo-assets", "a1s-demo-logs"}
+	objectsByBucket := map[string][]S3ObjectFixture{
+		"a1s-demo-assets": {
+			{Key: "README.md", Body: "# a1s demo assets\n", ContentType: "text/markdown"},
+			{Key: "config/app.json", Body: `{"name":"a1s","replicas":3}`, ContentType: "application/json"},
+			{Key: "config/policy.json", Body: `{"Statement":[{"Effect":"Allow","Action":"s3:GetObject"}]}`, ContentType: "application/json"},
+			{Key: "images/logo.bin", Body: "\x89PNG\r\n\x1a\n\x00binary-bytes", ContentType: "application/octet-stream"},
+		},
+		"a1s-demo-logs": {
+			{Key: "2024/01/app.log", Body: "INFO booted\nINFO ready\n", ContentType: "text/plain"},
+			{Key: "2024/02/app.log", Body: "WARN slow request\n", ContentType: "text/plain"},
+			{Key: "latest.txt", Body: "2024/02/app.log", ContentType: "text/plain"},
+		},
+	}
+
+	var pageResources []Resource
+	for _, name := range buckets {
+		props := `{"BucketName":"` + name + `"}`
+		pageResources = append(pageResources, Resource{Identifier: name, Properties: props})
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  accountID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: name,
+			Properties: props,
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, name)
+		world.S3Buckets = append(world.S3Buckets, S3BucketFixture{
+			Region:  region,
+			Name:    name,
+			Objects: objectsByBucket[name],
+		})
+	}
+
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoS3Alias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoS3Schema,
+	})
+	world.Oracle.Aliases[demoS3Alias] = typeName
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: accountID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
 }
 
 // SchemalessTypeName is the synthetic registry type ProvisioningVariants

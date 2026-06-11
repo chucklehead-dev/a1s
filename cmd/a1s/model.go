@@ -11,6 +11,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svckinesiscomp "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
+	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
@@ -36,6 +37,9 @@ const (
 	screenResourceList
 	screenResourceDetail
 	screenContextTable
+	// screenS3Browser is the S3 prefix-aware object browser opened by drilling
+	// (enter) into an AWS::S3::Bucket row (service-wave slice 2, svc/s3 cluster).
+	screenS3Browser
 
 	// screenEnd marks the end of the enum for registry-completeness tests; keep
 	// it last when adding screens.
@@ -68,6 +72,11 @@ const (
 	overlaySession
 	overlayInvoke
 	overlayKinesisShards
+	// overlayS3Object is the read-only S3 object viewer (o) / props detail (y)
+	// layered over the S3 browser (service-wave slice 2, svc/s3 cluster).
+	overlayS3Object
+	// overlayS3FilePicker is the local-file picker for the S3 upload (U) flow.
+	overlayS3FilePicker
 	overlayHelp
 	overlayDynamo
 	overlaySQSPoll // SQS bounded-poll form + results modal
@@ -105,6 +114,8 @@ type model struct {
 	kinesisProduce      kinesisProduce           // produce flow state (p from Kinesis stream pane)
 	dynamoViewer        svcdynamo.Component      // the DynamoDB cluster (internal/app/svc/dynamodb): table viewer + item editor
 	sqsPoll             sqs.Component            // the SQS cluster (internal/app/svc/sqs): poll form + results + produce + redrive
+	s3                  svcs3.Component          // the svc/s3 cluster (internal/app/svc/s3): prefix-aware object browser + viewer
+	s3Write             s3WriteFlow              // app-side state for the S3 editor/upload write flows (key prompt, picked path)
 	typeStore           *typecache.Cache         // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache        // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
@@ -226,6 +237,11 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	m.sqsPoll = sqs.New(sqs.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
+	})
+	m.s3 = svcs3.New(svcs3.Options{
+		Keys:         appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles:       m.styles,
+		MaxViewBytes: cfg.S3Config().MaxViewBytes,
 	})
 	m.contexts.Init(cfg, rt.Creds)
 	m.resourceType = newResourceTypeScreen()

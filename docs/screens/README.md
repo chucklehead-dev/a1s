@@ -18,6 +18,7 @@ Full-screen states:
 - [`screenResourceList`](resource-list.md)
 - [`screenResourceDetail`](resource-detail.md)
 - [`screenContextTable`](context-table.md)
+- [`screenS3Browser`](s3.md)
 
 Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 `overlayKind` declaration order — keep both in sync when adding a surface):
@@ -43,6 +44,8 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - [`overlaySession`](session.md)
 - `overlayInvoke` (ownership doc pending with the invoke flow's docs)
 - [`overlayKinesisShards`](kinesis.md)
+- [`overlayS3Object`](s3.md) (object viewer / props detail)
+- [`overlayS3FilePicker`](s3.md) (upload file picker)
 - [`overlayHelp`](help.md)
 
 ## Maintenance Rules

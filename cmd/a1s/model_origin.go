@@ -151,6 +151,13 @@ func (m *model) sqsRedriverForScope(scope browseScope) (sqsRedriverAPI, error) {
 
 // --- end SQS ---
 
+// s3ObjectClientForScope resolves the S3 object-browser client through the row's
+// origin scope (group rows browse through their member region, never the group),
+// so a bucket from one region is always serviced by that region's client.
+func (m *model) s3ObjectClientForScope(scope browseScope) (s3ObjectAPI, error) {
+	return resolveForScope(m, scope, m.providers.s3, (*contexts.RegionRuntime).S3ObjectClient, m.s3ObjectClient)
+}
+
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
 	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {

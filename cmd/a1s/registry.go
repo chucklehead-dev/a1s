@@ -115,7 +115,24 @@ func init() {
 			get:  func(m *model) screenController { return contextTableAdapter{m} },
 			back: backFromContextTable,
 		},
+		screenS3Browser: {
+			get:  func(m *model) screenController { return s3BrowserAdapter{m} },
+			back: backFromS3Browser,
+		},
 	}
+}
+
+// backFromS3Browser is the S3 browser screen's esc target: the cluster pops one
+// prefix segment (re-listing) or, at root, closes back to the bucket resource
+// list. The browser owns the prefix-stack/crumb logic, so esc routes through it
+// rather than unconditionally returning to the list.
+func backFromS3Browser(m *model) tea.Cmd {
+	return m.s3.UpdateBrowser(m, escKeyMsg())
+}
+
+// escKeyMsg builds the esc KeyPressMsg the back handler feeds the browser.
+func escKeyMsg() tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: tea.KeyEscape}
 }
 
 // overlayRenderMode declares how an open overlay composes into the shell frame.
@@ -267,6 +284,20 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		get:   func(m *model) screenController { return kinesisShardAdapter{m} },
 		label: "shards",
 		// filterActive nil: no text-entry inputs in the shard table.
+	},
+	overlayS3Object: {
+		get:    func(m *model) screenController { return s3ObjectAdapter{m} },
+		label:  "object",
+		render: overlayRenderCenteredModal,
+		// filterActive nil: the object viewer has no text entry.
+	},
+	overlayS3FilePicker: {
+		get:    func(m *model) screenController { return s3FilePickerAdapter{m} },
+		label:  "upload",
+		render: overlayRenderCenteredModal,
+		// filterActive: the filepicker navigates with single chars; suppress
+		// global hotkeys while it is open.
+		filterActive: func(m *model) bool { return m.s3Write.picker != nil },
 	},
 	overlayHelp: {
 		get:    func(m *model) screenController { return &m.helpOverlay },

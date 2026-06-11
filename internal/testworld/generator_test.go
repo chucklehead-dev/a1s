@@ -58,31 +58,21 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if len(world.Regions) != 1 {
 		t.Errorf("regions = %v, want a single region", world.Regions)
 	}
-	// Demo worlds carry three types: one primary photogenic type (the active
-	// type) plus AWS::Lambda::Function (invoke demo) and AWS::Kinesis::Stream
-	// (shard tailer demo).
-	if len(world.ResourceTypes) != 3 {
-		t.Errorf("types = %d, want 3 (primary + Lambda + Kinesis)", len(world.ResourceTypes))
+	// Demo worlds carry four types: one primary photogenic type (the active
+	// type) plus the synthetic AWS::Lambda::Function (invoke demo),
+	// AWS::Kinesis::Stream (shard tailer demo), and AWS::S3::Bucket
+	// (object-browser drill) secondaries.
+	if len(world.ResourceTypes) != 4 {
+		t.Errorf("types = %d, want 4 (primary + Lambda + Kinesis + S3)", len(world.ResourceTypes))
 	}
-	typeNames := make([]string, len(world.ResourceTypes))
-	for i, rt := range world.ResourceTypes {
-		typeNames[i] = rt.TypeName
+	if !hasType(world, "AWS::Lambda::Function") {
+		t.Errorf("demo world missing AWS::Lambda::Function secondary type")
 	}
-	wantLambda := false
-	wantKinesis := false
-	for _, tn := range typeNames {
-		if tn == "AWS::Lambda::Function" {
-			wantLambda = true
-		}
-		if tn == "AWS::Kinesis::Stream" {
-			wantKinesis = true
-		}
+	if !hasType(world, "AWS::Kinesis::Stream") {
+		t.Errorf("demo world missing AWS::Kinesis::Stream secondary type")
 	}
-	if !wantLambda {
-		t.Errorf("demo world missing AWS::Lambda::Function; types = %v", typeNames)
-	}
-	if !wantKinesis {
-		t.Errorf("demo world missing AWS::Kinesis::Stream; types = %v", typeNames)
+	if !hasType(world, "AWS::S3::Bucket") {
+		t.Errorf("demo world missing AWS::S3::Bucket secondary type")
 	}
 	if got := len(world.Oracle.Identifiers); got != 8 {
 		t.Errorf("rows = %d, want 8", got)
@@ -219,6 +209,16 @@ func TestMaterializeWritesScenarioConfigAndOracle(t *testing.T) {
 	if roundTrip.Seed != world.Seed || roundTrip.Oracle.ActiveType != world.Oracle.ActiveType {
 		t.Fatalf("round trip mismatch: got %#v want %#v", roundTrip.Oracle, world.Oracle)
 	}
+}
+
+// hasType reports whether the world registers the given CloudFormation type.
+func hasType(world World, typeName string) bool {
+	for _, rt := range world.ResourceTypes {
+		if rt.TypeName == typeName {
+			return true
+		}
+	}
+	return false
 }
 
 func assertWorldWellFormed(t interface{ Fatalf(string, ...any) }, world World) {
