@@ -2,6 +2,9 @@
 /a1s
 /main
 
+# goreleaser output
+/dist/
+
 # a1s local runtime artifacts
 /a1s-debug.log
 /a1s-aws-*.jsonl

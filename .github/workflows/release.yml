@@ -93,6 +93,7 @@ jobs:
           args: release --snapshot --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASER_GITHUB_TOKEN: ${{ secrets.RELEASER_GITHUB_TOKEN }}
 
       - name: Upload dry-run snapshot artifacts
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
@@ -114,6 +115,7 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASER_GITHUB_TOKEN: ${{ secrets.RELEASER_GITHUB_TOKEN }}
 
       - name: Mark prerelease
         if: ${{ github.event_name == 'workflow_dispatch' && ! inputs.dry_run && inputs.force_prerelease }}
