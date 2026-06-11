@@ -42,70 +42,18 @@ func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			// unreachable from this browser-only block.
 			return m.openRelated(), true
 		default:
-			// Row-action panes (logs/history/metrics), the SSM session and
-			// Lambda invoke modals, and copy-identifier. Extracted so this
-			// switch stays inside its complexity budget.
-			return m.handleRowActionKeys(msg)
+			// Resource-row action hotkeys — the read-only logs/history/metrics
+			// panes, the SSM session and Lambda invoke modals, and
+			// copy-identifier — are now registered ServiceAction entries
+			// (service_actions.go, model_service_actions.go). dispatchServiceAction
+			// finds the matching action for the current row's type and runs it;
+			// unmatched keys fall through (handled false) so overloads like
+			// l = logs / column-pan keep working. New service features append a
+			// registry entry, never a new case here.
+			return m.dispatchServiceAction(msg)
 		}
 	}
 
-	return nil, false
-}
-
-// handleRowActionKeys dispatches the resource-row action hotkeys that open a
-// pane or modal over the browser: the read-only logs/history/metrics panes,
-// the SSM session modal and Lambda invoke modal (both AWS-mutating, so
-// gated), and copy-identifier. Each is type-gated and falls through (handled
-// false) when its gate is closed, so overloaded keys keep their list
-// behaviour.
-func (m *model) handleRowActionKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch {
-	case key.Matches(msg, m.browse.Session.Keys.Logs):
-		// Logs are gated to log-capable types; everywhere else the key
-		// falls through so the list's h/l column panning keeps working.
-		if m.logStreamAvailable() {
-			return m.openLogStream(), true
-		}
-	case key.Matches(msg, m.browse.Session.Keys.History):
-		// CloudTrail history is available on any selected list row.
-		if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
-			return m.openTrailStream(), true
-		}
-	case key.Matches(msg, m.browse.Session.Keys.Metrics):
-		// The metrics pane is gated to catalogued types; on an
-		// uncatalogued type openMetrics is a no-op with a status note, so
-		// `M` is handled either way (no fall-through to a list binding —
-		// `M` is unbound on the table).
-		if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
-			return m.openMetrics(), true
-		}
-	case key.Matches(msg, m.browse.Session.Keys.Session):
-		// SSM sessions are gated to AWS::EC2::Instance rows; elsewhere
-		// the key falls through. Both session kinds (shell AND port
-		// forward) sit behind the read-only gate: each hands the
-		// operator a live channel into the instance.
-		if m.sessionAvailable() {
-			if m.readOnlyGate() {
-				return nil, true
-			}
-			return m.openSessionModal(), true
-		}
-	case key.Matches(msg, m.browse.Session.Keys.Copy):
-		// Copy the selected row's identifier to the system clipboard via
-		// OSC 52. Works from the list (selected row) and the detail view
-		// (open resource). A no-op when there is no identifier.
-		return m.copyActiveIdentifier(), true
-	case key.Matches(msg, m.browse.Session.Keys.Invoke):
-		// Lambda invoke is gated to AWS::Lambda::Function rows; elsewhere
-		// the key falls through. Invoke is behind the read-only gate:
-		// it calls lambda:Invoke which runs the function (side effects).
-		if m.invokeAvailable() {
-			if m.readOnlyGate() {
-				return nil, true
-			}
-			return m.openInvokeModal(), true
-		}
-	}
 	return nil, false
 }
 
