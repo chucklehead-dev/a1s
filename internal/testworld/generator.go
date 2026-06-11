@@ -89,10 +89,12 @@ func Generate(opts GenerateOptions) (World, error) {
 			},
 		},
 	}
-	if profile != ProfileSwarm {
+	if profile != ProfileSwarm && profile != ProfileDemo {
 		// ListTypes fires only when the resource-type picker opens. Curated
 		// profiles always drive it; a swarm action subset may never reach
-		// the picker (that omission is the point), so it cannot be required.
+		// the picker (that omission is the point), and a demo recording
+		// scripts one specific flow that may never open it either, so
+		// neither can require it.
 		world.AWSMock.ExpectedCalls = append(world.AWSMock.ExpectedCalls,
 			ExpectedCall{Service: "cloudformation", Operation: "ListTypes", Min: 1})
 	}
@@ -147,7 +149,7 @@ func Generate(opts GenerateOptions) (World, error) {
 				})
 				continue
 			}
-			pageResources, detailResources := generatedResources(doc, rng, scope, region, rowsPerType)
+			pageResources, detailResources := generatedResources(doc, rng, scope, region, rowsPerType, profile)
 			world.ListResources = append(world.ListResources,
 				listPagesFor(scope, world.Accounts[0].ID, region, doc.TypeName, pageResources, features)...)
 			for _, detail := range detailResources {
@@ -350,12 +352,17 @@ func rowsForProfile(profile string) int {
 	switch profile {
 	case ProfileDetailHeavy, ProfileExportPrefetch:
 		return 5
+	case ProfileDemo:
+		return 8
 	default:
 		return 3
 	}
 }
 
 func pickTypes(corpus []CorpusType, rng *rand.Rand, profile string, count int) []CorpusType {
+	if profile == ProfileDemo {
+		return demoTypes(corpus, count)
+	}
 	filtered := make([]CorpusType, 0, len(corpus))
 	for _, doc := range corpus {
 		if profile == ProfileColumnsSchema && len(doc.Properties) < 6 {
@@ -384,13 +391,125 @@ func pickTypes(corpus []CorpusType, rng *rand.Rand, profile string, count int) [
 	return out
 }
 
-func generatedResources(doc CorpusType, rng *rand.Rand, scope, region string, n int) ([]Resource, []Resource) {
+// demoPreferredTypes is the photogenic shortlist, in preference order.
+// AWS::S3::Bucket leads, but it currently fails safeForBombadil (121KB
+// schema, 30 properties, 84 $refs); the preference stays so it activates
+// automatically if the published schema ever slims down. The rest are
+// instantly recognizable services whose schemas DO pass the corpus filter.
+var demoPreferredTypes = []string{
+	"AWS::S3::Bucket",
+	"AWS::Logs::LogGroup",
+	"AWS::ECR::Repository",
+	"AWS::DynamoDB::Table",
+	"AWS::ECS::Cluster",
+	"AWS::SQS::Queue",
+}
+
+// demoTypes picks demo-world types deterministically — never from the rng —
+// so every demo recording shows the same world regardless of seed-dependent
+// draws elsewhere: first preferred shortlist hits, then the friendliness
+// rank over whatever the corpus offers.
+func demoTypes(corpus []CorpusType, count int) []CorpusType {
+	byName := map[string]CorpusType{}
+	for _, doc := range corpus {
+		byName[doc.TypeName] = doc
+	}
+	out := make([]CorpusType, 0, count)
+	seen := map[string]bool{}
+	for _, name := range demoPreferredTypes {
+		doc, ok := byName[name]
+		if !ok || seen[name] {
+			continue
+		}
+		out = append(out, doc)
+		seen[name] = true
+		if len(out) >= count {
+			return out
+		}
+	}
+	ranked := append([]CorpusType(nil), corpus...)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		ri, rj := demoTypeRank(ranked[i]), demoTypeRank(ranked[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return ranked[i].TypeName < ranked[j].TypeName
+	})
+	for _, doc := range ranked {
+		if seen[doc.TypeName] {
+			continue
+		}
+		out = append(out, doc)
+		seen[doc.TypeName] = true
+		if len(out) >= count {
+			break
+		}
+	}
+	return out
+}
+
+// demoTypeRank scores a type's GIF-friendliness (lower is better): a
+// "…Name" primary identifier renders the friendly demo identifiers
+// naturally (Arn/Url/Id identifiers read as machine noise), and a property
+// count near eight fills the table and detail views without overwhelming
+// them.
+func demoTypeRank(doc CorpusType) int {
+	rank := 0
+	if !strings.HasSuffix(primaryIdentifierName(doc), "Name") {
+		rank += 100
+	}
+	delta := len(doc.Properties) - 8
+	if delta < 0 {
+		delta = -delta
+	}
+	return rank + delta
+}
+
+// demoIdentifierWords feed demo resource names: an environment-ish prefix
+// paired with an asset-ish suffix (prod-assets, staging-logs, …) so README
+// recordings read like real infrastructure. Pairing is by seeded
+// permutation — deterministic from the world seed, never random hex.
+var (
+	demoEnvWords = []string{
+		"prod", "staging", "dev", "media", "internal", "archive",
+		"shared", "analytics", "billing", "backup", "edge", "platform",
+	}
+	demoAssetWords = []string{
+		"assets", "logs", "uploads", "reports", "metrics", "snapshots",
+		"cache", "events", "exports", "audit", "images", "queue",
+	}
+)
+
+func demoIdentifiers(rng *rand.Rand, n int) []string {
+	envs := rng.Perm(len(demoEnvWords))
+	assets := rng.Perm(len(demoAssetWords))
+	out := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		name := demoEnvWords[envs[i%len(envs)]] + "-" + demoAssetWords[assets[i%len(assets)]]
+		// Past one full cycle the env/asset pairing repeats exactly; a
+		// numeric suffix keeps oversized demo worlds collision-free.
+		if i >= len(demoEnvWords) {
+			name = fmt.Sprintf("%s-%02d", name, i+1)
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+func generatedResources(doc CorpusType, rng *rand.Rand, scope, region string, n int, profile string) ([]Resource, []Resource) {
 	listRows := make([]Resource, 0, n)
 	details := make([]Resource, 0, n)
 	idName := primaryIdentifierName(doc)
 	columns := preferredColumns(doc, 3)
+	var demoNames []string
+	if profile == ProfileDemo {
+		demoNames = demoIdentifiers(rng, n)
+	}
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("%s-%s-%02d", shortTypeName(doc.TypeName), strings.ReplaceAll(region, "-", ""), i+1)
+		if demoNames != nil {
+			id = demoNames[i]
+		}
 		full := generatedProperties(doc, rng, idName, id, region, true)
 		sparse := map[string]any{idName: id}
 		for _, col := range columns {
