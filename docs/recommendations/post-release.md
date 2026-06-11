@@ -49,7 +49,13 @@ Maintainer-approved queue, ordered. Each item names its prerequisite machinery
    `docs/testing/bombadil/upstream-resize-race.md`.
 12. **Deep CloudTrail history (trail/Lake discovery)** — opt-in stream source
    behind `DescribeTrails`; v1 uses the free 90-day event history only.
-13. **Type-picker stale palette text** — cosmetic wart found during demo
+13. **List-scan resolution for true secondary keys** — for related-jump
+    references that ARN derivation cannot recover (e.g. `GroupId` vs PI
+    `Id`): on enter, list the target type in the row's scope, match the
+    secondary value, fetch by the found primary identifier. Bounded pages,
+    cancellable, status-visible ("searching <type>…"); stays dimmed-by-default
+    behavior otherwise. Consumes: peek machinery, fetch pool.
+14. **Type-picker stale palette text** — cosmetic wart found during demo
    recording: the picker opened by scope activation inherits prior input.
 
 ## v1.2 — first designed feature (decisions recorded 2026-06-11)

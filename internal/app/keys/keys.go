@@ -29,6 +29,8 @@ type Map struct {
 	Edit     key.Binding // 'e' edit/update the active resource (list or detail)
 	Delete   key.Binding // 'ctrl+d' delete the selected resource (list or detail)
 	Save     key.Binding // 'ctrl+s' save/export current resource list
+	Logs     key.Binding // 'l' event-stream logs pane (log-capable types only)
+	History  key.Binding // 'H' CloudTrail history pane
 	Help     key.Binding // '?' toggle full help
 	Quit     key.Binding // retained for stale config validation; no default binding
 }
@@ -87,6 +89,14 @@ func Default() Map {
 			key.WithKeys("ctrl+s"),
 			key.WithHelp("ctrl+s", "save"),
 		),
+		Logs: key.NewBinding(
+			key.WithKeys("l"),
+			key.WithHelp("l", "logs"),
+		),
+		History: key.NewBinding(
+			key.WithKeys("H"),
+			key.WithHelp("shift+h", "history"),
+		),
 		Help: key.NewBinding(
 			key.WithKeys("?"),
 			key.WithHelp("?", "help"),
@@ -106,7 +116,7 @@ func Default() Map {
 // entangled with the list's filter handling). Listing those would rebind only the
 // help hint, not the behaviour — a misleading no-op — so they are not overridable.
 var RebindableActions = []string{
-	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "save", "help",
+	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "save", "logs", "history", "help",
 }
 
 // BindingFor returns a pointer to the Map field an action name rebinds, or
@@ -133,6 +143,10 @@ func (k *Map) BindingFor(action string) (*key.Binding, bool) {
 		return &k.Delete, true
 	case "save":
 		return &k.Save, true
+	case "logs":
+		return &k.Logs, true
+	case "history":
+		return &k.History, true
 	case "help":
 		return &k.Help, true
 	}
@@ -232,6 +246,7 @@ func (k Map) FullHelp() [][]key.Binding {
 		{k.Up, k.Down, k.Select, k.Back},
 		{k.Filter, k.Refresh, k.Columns},
 		{k.Errors, k.Prefetch, k.Save},
+		{k.Logs, k.History},
 		{k.Create, k.Edit, k.Delete, k.Help},
 	}
 }

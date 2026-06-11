@@ -35,9 +35,16 @@ func (a listScreenAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 func (a listScreenAdapter) view(m *model) string { return m.browse.List.View(m) }
 func (a listScreenAdapter) setSize(w, h int)     { a.m.browse.List.SetSize(w, h) }
 func (a listScreenAdapter) helpBindings(m *model) []key.Binding {
-	return m.browse.List.HelpBindings(m)
+	return append(m.browse.List.HelpBindings(m), m.streamHelpBindings()...)
 }
-func (a listScreenAdapter) helpLayout(m *model) helpLayout { return m.browse.List.HelpLayout(m) }
+
+// helpLayout appends the event-stream hotkeys app-side: the streams cluster
+// owns the type gate, so the browse package stays unaware of it.
+func (a listScreenAdapter) helpLayout(m *model) helpLayout {
+	layout := m.browse.List.HelpLayout(m)
+	layout.Header = append(layout.Header, m.streamHelpBindings()...)
+	return layout
+}
 
 type columnPickerAdapter struct{ m *model }
 

@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <r> refresh                                     
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌───────────────────────────────────────────── events ─────────────────────────────────────────────┐
+│history(bucket-alpha)[1d] 2 events                                                                │
+│ Timestamp            Actor               Summary                                                 │
+│ 2026-06-10 09:30:00  alice               RunInstances                                            │
+│ 2026-06-10 11:30:00  deploy-bot          TerminateInstances                                      │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <events>    <AWS::EC2::Instance>                                                                   
+↑/k up • ↓/j down • enter peek • esc back • ? help                                                  

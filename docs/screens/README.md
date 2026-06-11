@@ -37,6 +37,7 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - [`overlayCredentialEncryption`](credential-encryption.md)
 - [`overlayRelated`](related.md)
 - [`overlayPeek`](peek.md)
+- [`overlayEventStream`](streams.md)
 
 ## Maintenance Rules
 

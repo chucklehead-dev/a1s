@@ -90,6 +90,11 @@ func (m model) breadcrumbBox(label string) string {
 func (m model) shellActivity() string {
 	status := m.loadingStatusText()
 	if status == "" {
+		// Quiet shell: the scope change watch's badge takes the activity
+		// slot ("● N changes" — see :changes). Loading text always wins.
+		if badge := m.streams.WatchBadge(); badge != "" {
+			return m.styles.Dim.Render(badge)
+		}
 		return ""
 	}
 	if m.spinnerActive {

@@ -4,6 +4,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
+	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -66,6 +67,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case browse.FilterDebouncedMsg:
 		return m, m.handleResourceFilterDebounced(msg)
+
+	case streams.EventsMsg:
+		// Handled at the top level like other async results; the pane's own
+		// generation (bumped on open/refresh/close) is the stale-guard.
+		return m, m.streams.HandleEvents(&m, msg)
+
+	case streams.FollowTickMsg:
+		return m, m.streams.HandleFollowTick(msg)
+
+	case streams.TailStartedMsg:
+		return m, m.streams.HandleTailStarted(&m, msg)
+
+	case streams.TailEventsMsg:
+		return m, m.streams.HandleTailEvents(&m, msg)
+
+	case streams.WatchTickMsg:
+		return m, m.streams.HandleWatchTick(msg)
+
+	case streams.WatchEventsMsg:
+		// Badge-only v1; fast-follow: a row matcher consumes this message
+		// (events + scope key + region) to flag stale loaded rows.
+		m.streams.HandleWatchEvents(msg)
+		return m, nil
 
 	case mutate.CreateSchemaLoadedMsg:
 		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
@@ -267,7 +291,14 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.openTypePalette(), true
 	}
 
-	// Browser-only navigation hotkeys (no overlay already open).
+	return m.handleBrowserKeys(msg)
+}
+
+// handleBrowserKeys dispatches the browser-only navigation hotkeys (list and
+// detail screens, no overlay open). Unhandled keys fall through to the
+// screens so overloads like l (logs on log-capable types, column panning
+// otherwise) keep working.
+func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.overlay == overlayNone && (m.state == screenResourceList || m.state == screenResourceDetail) {
 		switch {
 		case key.Matches(msg, m.browse.Session.Keys.Columns):
@@ -283,41 +314,66 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			if m.state == screenResourceList {
 				return m.beginPrefetchAll(), true
 			}
-		case key.Matches(msg, m.browse.Session.Keys.Create):
-			// Create is list-only: it seeds a new resource of the current type.
-			if m.state == screenResourceList {
-				if m.readOnlyGate() {
-					return nil, true
-				}
-				return m.mutate.OpenCreate(m), true
-			}
-		case key.Matches(msg, m.browse.Session.Keys.Edit):
-			// Edit works from the list (selected row) AND the detail view (the open
-			// resource), like Delete. A no-op with no target (openEdit returns nil).
-			if m.readOnlyGate() {
-				return nil, true
-			}
-			return m.mutate.OpenEdit(m), true
-		case key.Matches(msg, m.browse.Session.Keys.Delete):
-			// Delete works from the list (selected row) AND the detail view (the open
-			// resource). A no-op with no target (openDeleteOverlay returns nil).
-			if m.readOnlyGate() {
-				return nil, true
-			}
-			return m.openDeleteOverlay(), true
-		case key.Matches(msg, m.browse.Session.Keys.Save):
-			if m.state == screenResourceList {
-				return m.mutate.OpenSaveExport(m), true
-			}
+		case key.Matches(msg, m.browse.Session.Keys.Create),
+			key.Matches(msg, m.browse.Session.Keys.Edit),
+			key.Matches(msg, m.browse.Session.Keys.Delete),
+			key.Matches(msg, m.browse.Session.Keys.Save):
+			return m.handleMutationEntryKeys(msg)
 		case relatedKey(msg):
 			// Related references work from the list (selected row) AND the
 			// detail view (the open resource). A no-op with no target. The
 			// contexts table's 'o' (sso-role/new) is a different screen and
 			// unreachable from this browser-only block.
 			return m.openRelated(), true
+		case key.Matches(msg, m.browse.Session.Keys.Logs):
+			// Logs are gated to log-capable types; everywhere else the key
+			// falls through so the list's h/l column panning keeps working.
+			if m.logStreamAvailable() {
+				return m.openLogStream(), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.History):
+			// CloudTrail history is available on any selected list row.
+			if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
+				return m.openTrailStream(), true
+			}
 		}
 	}
 
+	return nil, false
+}
+
+// handleMutationEntryKeys dispatches the write-surface entry hotkeys
+// (create/edit/delete/save-export), each behind the read-only gate where it
+// mutates AWS.
+func (m *model) handleMutationEntryKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	switch {
+	case key.Matches(msg, m.browse.Session.Keys.Create):
+		// Create is list-only: it seeds a new resource of the current type.
+		if m.state == screenResourceList {
+			if m.readOnlyGate() {
+				return nil, true
+			}
+			return m.mutate.OpenCreate(m), true
+		}
+	case key.Matches(msg, m.browse.Session.Keys.Edit):
+		// Edit works from the list (selected row) AND the detail view (the open
+		// resource), like Delete. A no-op with no target (openEdit returns nil).
+		if m.readOnlyGate() {
+			return nil, true
+		}
+		return m.mutate.OpenEdit(m), true
+	case key.Matches(msg, m.browse.Session.Keys.Delete):
+		// Delete works from the list (selected row) AND the detail view (the open
+		// resource). A no-op with no target (openDeleteOverlay returns nil).
+		if m.readOnlyGate() {
+			return nil, true
+		}
+		return m.openDeleteOverlay(), true
+	case key.Matches(msg, m.browse.Session.Keys.Save):
+		if m.state == screenResourceList {
+			return m.mutate.OpenSaveExport(m), true
+		}
+	}
 	return nil, false
 }
 

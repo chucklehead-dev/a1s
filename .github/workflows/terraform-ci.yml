@@ -10,7 +10,10 @@
 #   A1S_CI_TERRAFORM_ROLE_ARN     lane A role ARN (central account)
 #   A1S_CI_REGION                 OIDC session + state backend region
 #   A1S_CI_TFSTATE_BUCKET         central state bucket name
-#   A1S_CI_ACCOUNT_IDS            comma-separated four sandbox account IDs
+#   A1S_CI_ACCOUNT_IDS            comma-separated four TARGET account IDs
+#                                 (the central account is separate; the
+#                                 workflow never needs its ID — central is
+#                                 reached only through the two role ARNs)
 #   A1S_CI_FIXTURE_REGIONS        comma-separated four fixture regions
 #                                 (must satisfy the OU region-allowlist SCP)
 #   A1S_CI_PROVISIONER_ROLE_ARNS  comma-separated four provisioner role ARNs

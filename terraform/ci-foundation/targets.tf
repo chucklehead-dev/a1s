@@ -1,5 +1,6 @@
-# Every sandbox account — including the central one — gets the per-account
-# role set so all four can host fixtures and live-test targets.
+# The four TARGET accounts get the per-account role set and host fixtures.
+# The central account is not a target: it carries only the OIDC provider,
+# the two lane roles, and the state bucket (central.tf).
 # (Module blocks cannot for_each over providers, hence four static blocks,
 # matching the live-bombadil-fixtures pattern.)
 
