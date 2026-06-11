@@ -12,12 +12,12 @@ Region:     us-east-1
 │                                                                                                  │
 │       ┌─────────────────────────────── Related references ───────────────────────────────┐       │
 │       │ Field                 Target Type                     Identifier                 │       │
+│       │ HostResourceGroupArn  AWS::ResourceGroups::Group      web-group                  │       │
 │       │ IamInstanceProfile    AWS::IAM::InstanceProfile       web-profile (secondary key)│       │
 │       │ SecurityGroupIds[0]   AWS::EC2::SecurityGroup         sg-1                       │       │
 │       │ SecurityGroupIds[1]   AWS::EC2::SecurityGroup         sg-2                       │       │
 │       │ SubnetId              AWS::EC2::Subnet                subnet-12345               │       │
 │       └──────────────────────────────────────────────────────────────────────────────────┘       │
-│                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

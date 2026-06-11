@@ -87,3 +87,23 @@ func TestExtractNilCatalog(t *testing.T) {
 		t.Fatalf("got %+v, want nil", got)
 	}
 }
+
+func TestExtractDerivesArnReference(t *testing.T) {
+	deriveCatalog := []Ref{
+		{Path: "/properties/RoleArn", Target: "AWS::IAM::Role",
+			TargetPath: "/properties/RoleName", Jumpable: true, Derive: DeriveARNFinalSegment},
+	}
+	got := Extract(deriveCatalog, `{"RoleArn": "arn:aws:iam::111111111111:role/service-role/AdminRole"}`)
+	exp := []Populated{{Field: "RoleArn", Target: "AWS::IAM::Role", Value: "AdminRole", Jumpable: true}}
+	if !reflect.DeepEqual(got, exp) {
+		t.Fatalf("got %+v\nwant %+v", got, exp)
+	}
+
+	// An underivable (non-ARN) value keeps the raw value and demotes to a
+	// secondary key.
+	got = Extract(deriveCatalog, `{"RoleArn": "just-a-name"}`)
+	exp = []Populated{{Field: "RoleArn", Target: "AWS::IAM::Role", Value: "just-a-name", Jumpable: false}}
+	if !reflect.DeepEqual(got, exp) {
+		t.Fatalf("underivable: got %+v\nwant %+v", got, exp)
+	}
+}

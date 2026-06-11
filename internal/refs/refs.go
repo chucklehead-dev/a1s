@@ -13,6 +13,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 //go:embed catalog.json
@@ -33,8 +34,46 @@ type Ref struct {
 	// to match, else empty (unknown).
 	TargetPath string `json:"targetPath,omitempty"`
 	// Jumpable reports that the value is usable as the Target's CloudControl
-	// GetResource identifier (TargetPath is the single primaryIdentifier).
+	// GetResource identifier (TargetPath is the single primaryIdentifier) —
+	// directly, or through the Derive recipe when one is set.
 	Jumpable bool `json:"jumpable,omitempty"`
+	// Derive names the deterministic recipe that turns the raw value into
+	// the Target's primary identifier ("" when the value is the identifier
+	// already). The only recipe is DeriveARNFinalSegment; Extract applies it
+	// per value, and values it cannot derive stay secondary keys.
+	Derive string `json:"derive,omitempty"`
+}
+
+// DeriveARNFinalSegment derives the identifier from an ARN value as the
+// final resource segment — the substring after the last '/' or ':' of the
+// ARN's resource part. Granted by the generator only for target types whose
+// verified ARN format puts the (Name/Id-shaped, single) primary identifier
+// there; for IAM's "type/path/name" ARNs this strips the path, matching the
+// path-less Name primary identifiers.
+const DeriveARNFinalSegment = "arn-final-segment"
+
+// DeriveIdentifier applies a derivation recipe to a raw reference value.
+// ok=false when the recipe is unknown or the value does not parse (not an
+// "arn:" value with all six ARN fields, or an empty final segment) — such
+// values are not usable identifiers and render as secondary keys.
+func DeriveIdentifier(recipe, value string) (string, bool) {
+	if recipe != DeriveARNFinalSegment {
+		return "", false
+	}
+	if !strings.HasPrefix(value, "arn:") {
+		return "", false
+	}
+	parts := strings.SplitN(value, ":", 6)
+	if len(parts) != 6 || parts[5] == "" {
+		return "", false
+	}
+	resource := parts[5]
+	cut := max(strings.LastIndexByte(resource, '/'), strings.LastIndexByte(resource, ':'))
+	segment := resource[cut+1:]
+	if segment == "" {
+		return "", false
+	}
+	return segment, true
 }
 
 // catalog is the parsed lookup, populated once at package init. The embedded

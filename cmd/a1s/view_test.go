@@ -475,7 +475,7 @@ var viewCases = []viewCase{
 		m = cacheActiveDetail(m, "bucket-alpha", instanceDetailJSON)
 		m.fetch.Store(m.browseScope().CacheKey(), "AWS::EC2::Subnet", "subnet-12345", subnetDetailJSON)
 		m = drive(m, hotkey('o'))
-		m.related.tbl.SetCursor(3) // SubnetId row
+		m.related.tbl.SetCursor(4) // SubnetId row
 		return drive(m, keyName(tea.KeyEnter))
 	}},
 }

@@ -12,6 +12,7 @@ import (
 	"hegel.dev/go/hegel"
 
 	"github.com/chucklehead-dev/a1s/internal/props"
+	"github.com/chucklehead-dev/a1s/internal/refs"
 )
 
 func TestLoadCorpusFiltersBombadilSafeTypes(t *testing.T) {
@@ -358,5 +359,49 @@ func TestGenerateRelationPair(t *testing.T) {
 	}
 	if sources == 0 {
 		t.Fatal("no source details generated")
+	}
+}
+
+// TestGenerateRelationPairWithDerivation: when the first eligible pair's
+// reference carries an ARN derivation recipe (here the real-catalog
+// InvestigationGroup.RoleArn -> IAM::Role entry, granted because IAM ARNs
+// embed the role name), the seeded value is a mock ARN EMBEDDING the target
+// identifier, so extraction derives back exactly that identifier.
+func TestGenerateRelationPairWithDerivation(t *testing.T) {
+	dir := t.TempDir()
+	writeSchema(t, dir, "AWS::AIOps::InvestigationGroup", "Arn", []string{"RoleArn", "Retention"})
+	writeSchema(t, dir, "AWS::IAM::Role", "RoleName", []string{"Description", "Path"})
+
+	world, err := Generate(GenerateOptions{Seed: 5, CorpusDir: dir, RelationPair: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := world.Relation
+	if rel == nil || rel.SourceType != "AWS::AIOps::InvestigationGroup" || rel.TargetType != "AWS::IAM::Role" {
+		t.Fatalf("relation = %+v, want InvestigationGroup.RoleArn -> IAM::Role", rel)
+	}
+	for _, d := range world.Details {
+		if d.TypeName != rel.SourceType {
+			continue
+		}
+		var props map[string]any
+		if err := json.Unmarshal([]byte(d.Properties), &props); err != nil {
+			t.Fatal(err)
+		}
+		seeded, _ := props[rel.Property].(string)
+		want := rel.TargetIdentifierByScope[d.Scope]
+		if !strings.HasPrefix(seeded, "arn:") || !strings.HasSuffix(seeded, "/"+want) {
+			t.Fatalf("seeded %q, want a mock ARN embedding %q", seeded, want)
+		}
+		rows := refs.Extract(refs.ForType(rel.SourceType), d.Properties)
+		found := false
+		for _, row := range rows {
+			if row.Target == rel.TargetType && row.Value == want && row.Jumpable {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("extraction rows %+v missing a jumpable derived row for %q", rows, want)
+		}
 	}
 }

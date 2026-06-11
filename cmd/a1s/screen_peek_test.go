@@ -24,9 +24,9 @@ func relatedOpenOnInstance(t *testing.T) model {
 	if m.overlay != overlayRelated {
 		t.Fatalf("overlay = %v, want overlayRelated", m.overlay)
 	}
-	// rows (catalog path order): IamInstanceProfile, SecurityGroupIds[0],
-	// SecurityGroupIds[1], SubnetId
-	m.related.tbl.SetCursor(3)
+	// rows (catalog path order): HostResourceGroupArn, IamInstanceProfile,
+	// SecurityGroupIds[0], SecurityGroupIds[1], SubnetId
+	m.related.tbl.SetCursor(4)
 	return m
 }
 
@@ -80,7 +80,7 @@ func TestPeekDoesNotMutateBrowseTarget(t *testing.T) {
 
 func TestPeekSecondaryKeyRowIsNotJumpable(t *testing.T) {
 	m := relatedOpenOnInstance(t)
-	m.related.tbl.SetCursor(0) // IamInstanceProfile: secondary key
+	m.related.tbl.SetCursor(1) // IamInstanceProfile: secondary key
 
 	m = drive(m, keyName(tea.KeyEnter))
 
@@ -275,5 +275,32 @@ func TestBreadcrumbsPeekUsesConfiguredAlias(t *testing.T) {
 
 	if got := flatFrame(m); !strings.Contains(got, "<peek> <subnet>") {
 		t.Fatalf("peeked-type crumb should use the configured alias:\n%s", got)
+	}
+}
+
+// TestPeekFromDerivedArnReference covers the arn-derivation jump: the modal
+// row for HostResourceGroupArn shows the DERIVED identifier ("web-group",
+// not the raw ARN), and enter peeks AWS::ResourceGroups::Group BY that
+// derived identifier in the row's origin scope.
+func TestPeekFromDerivedArnReference(t *testing.T) {
+	m := relatedOpenOnInstance(t)
+	m.related.tbl.SetCursor(0) // HostResourceGroupArn: jumpable via derivation
+	m.fetch.Store(m.browseScope().CacheKey(), "AWS::ResourceGroups::Group", "web-group", `{"Name":"web-group"}`)
+
+	if got := flatFrame(m); !strings.Contains(got, "web-group") || strings.Contains(got, "arn:aws:resource-groups") {
+		t.Fatalf("modal should show the derived identifier, not the raw ARN:\n%s", got)
+	}
+
+	m = drive(m, keyName(tea.KeyEnter))
+
+	if m.overlay != overlayPeek || len(m.peeks) != 1 {
+		t.Fatalf("overlay = %v peeks = %d, want one peek", m.overlay, len(m.peeks))
+	}
+	top := m.peekTop()
+	if top.typeName != "AWS::ResourceGroups::Group" || top.ref.Identifier != "web-group" {
+		t.Fatalf("peek target = %s %q, want the DERIVED group identifier", top.typeName, top.ref.Identifier)
+	}
+	if !top.detail.Loaded() {
+		t.Fatal("peek should load from the cache keyed by the derived identifier")
 	}
 }

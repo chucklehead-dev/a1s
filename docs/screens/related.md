@@ -37,10 +37,15 @@ list/detail browser block — the context table's credentials-mode `o`
 ## Jumpability
 
 Rows whose catalogued reference is the target type's CloudControl primary
-identifier are jumpable. Rows referencing a secondary key (an ARN for a
-name-keyed type, an annotated non-primary path, a compound primary
-identifier) render dimmed with a `(secondary key)` marker and are not
-jumpable — CloudControl fetches by primary identifier only (v1 rule).
+identifier are jumpable. Rows whose ARN value provably EMBEDS the primary
+identifier are jumpable via derivation: the catalog's `arn-final-segment`
+recipe (granted per verified target ARN format, see `tools/refs/README.md`)
+is applied at modal-population time, so the row shows the DERIVED identifier
+— `role/path/AdminRole` becomes `AdminRole` — and the peek fetches by it.
+Everything else — an annotated non-primary path, a compound primary
+identifier, an ARN for a non-allowlisted target, or a value the recipe
+cannot parse — renders dimmed with a `(secondary key)` marker and is not
+jumpable: CloudControl fetches by primary identifier only.
 
 Empty state: `no populated references`.
 
