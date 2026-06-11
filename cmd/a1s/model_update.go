@@ -352,6 +352,10 @@ func (m *model) textEntryFocused() bool {
 	switch m.state {
 	case screenResourceType:
 		return m.resourceType.prompt.Focused()
+	case screenResourceDetail:
+		// The detail view's inline search input: typed characters belong to the
+		// query, not to single-char hotkeys like 'e'.
+		return m.browse.Detail.SearchFocused()
 	case screenContextTable:
 		return m.contexts.TableTextEntryFocused()
 	}
