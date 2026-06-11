@@ -1,13 +1,15 @@
-// Package theme owns the color palette and style-set types: the ANSI16
-// Palette every style derives from, the Styles bundle screens render with,
-// and the shared table/list style constructors. This package is pure values
-// and constructors; cmd/a1s derives one Styles value per model from the
-// config theme (stylesForTheme) and wires it into the model and the cluster
-// Sessions — there are no style globals anywhere.
+// Package theme owns the color palette and style-set types: the Palette
+// every style derives from, the Styles bundle screens render with, the Skin
+// color-document schema (with the embedded built-in skins), and the shared
+// table/list style constructors. This package is pure values and
+// constructors; cmd/a1s derives one Styles value per model from the config
+// (defaults ← skin ← inline theme) and wires it into the model and the
+// cluster Sessions — there are no style globals anywhere.
 package theme
 
 import (
 	"strconv"
+	"strings"
 
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/table"
@@ -32,10 +34,10 @@ func CompactListStyles() list.Styles {
 	return s
 }
 
-// Palette is the set of ANSI16 theme colors every style is derived from;
-// FromPalette bakes it into the styles below via lipgloss.Color. ANSI strings
-// (not lipgloss.Color values) keep the Palette a plain, comparable config
-// value.
+// Palette is the set of theme colors every style is derived from; FromPalette
+// bakes it into the styles below via lipgloss.Color. Color strings (not
+// lipgloss.Color values) keep the Palette a plain, comparable config value.
+// Accepted color forms are documented on ValidColor.
 type Palette struct {
 	Accent        string
 	Dim           string
@@ -55,6 +57,7 @@ type Palette struct {
 	PaletteBorder string
 	DiffAdd       string // added lines in the update diff ('+')
 	DiffDel       string // removed lines in the update diff ('-')
+	ProgressFill  string // the export progress bar's filled cells
 }
 
 type Styles struct {
@@ -79,11 +82,10 @@ type Styles struct {
 	FilterFrame   string
 }
 
-// Default is the built-in theme. cmd/a1s' paletteForTheme overlays non-empty
-// config fields onto a copy of it, so an absent/partial theme renders
-// byte-identically to these defaults. DiffAdd/DiffDel are not (yet) exposed in
-// the user Theme - they default to the conventional git green/red and are
-// themeable later by adding them to config.Theme + paletteForTheme.
+// Default is the built-in theme. cmd/a1s overlays the selected skin and then
+// the non-empty inline config theme fields onto a copy of it, so an
+// absent/partial theme renders byte-identically to these defaults. The
+// embedded "default" skin mirrors these exact values; keep them in sync.
 var Default = Palette{
 	Accent:        "13",
 	Dim:           "8",
@@ -103,6 +105,7 @@ var Default = Palette{
 	PaletteBorder: "14",
 	DiffAdd:       "10",
 	DiffDel:       "9",
+	ProgressFill:  "13",
 }
 
 func FromPalette(p Palette) Styles {
@@ -123,25 +126,52 @@ func FromPalette(p Palette) Styles {
 		DiffAdd:       lipgloss.NewStyle().Foreground(lipgloss.Color(p.DiffAdd)),
 		DiffDel:       lipgloss.NewStyle().Foreground(lipgloss.Color(p.DiffDel)),
 		TableBorder:   p.TableBorder,
-		ProgressFill:  p.TitleScope,
+		ProgressFill:  p.ProgressFill,
 		PaletteBorder: p.PaletteBorder,
 		FilterFrame:   p.FilterFrame,
 	}
 }
 
-// ValidANSI16Color returns s if it is one of Lip Gloss' ANSI16 color indexes
-// ("0" through "15"), else "". Keeping the app Palette inside the 4-bit range
-// avoids terminal-profile-dependent hex/truecolor degradation.
-func ValidANSI16Color(s string) string {
-	if s == "" {
-		return ""
+// DefaultColor is the color keyword selecting the terminal's own default:
+// lipgloss parses it as NoColor, so foregrounds render with the terminal text
+// color and backgrounds are not drawn.
+const DefaultColor = "default"
+
+// ValidColor returns s if it is an accepted theme color token, else "".
+// Accepted forms:
+//   - an ANSI color index in canonical integer form: "0"–"15" (ANSI16) or
+//     "16"–"255" (the 256-color extension);
+//   - a hex color, "#rgb" or "#rrggbb";
+//   - the keyword "default" (see DefaultColor).
+//
+// lipgloss.Color handles per-profile degradation of hex/256-color values, so
+// accepting them cannot break ANSI-only terminals. Anything else is rejected
+// to "" so an invalid config value falls back field-wise to the layer below
+// (widen, not break).
+func ValidColor(s string) string {
+	if s == DefaultColor {
+		return s
+	}
+	if strings.HasPrefix(s, "#") {
+		return validHexColor(s)
 	}
 	n, err := strconv.Atoi(s)
-	if err != nil || n < 0 || n > 15 {
+	if err != nil || n < 0 || n > 255 || strconv.Itoa(n) != s {
 		return ""
 	}
-	if strconv.Itoa(n) != s {
+	return s
+}
+
+func validHexColor(s string) string {
+	digits := s[1:]
+	if len(digits) != 3 && len(digits) != 6 {
 		return ""
+	}
+	for _, r := range digits {
+		isHex := (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
+		if !isHex {
+			return ""
+		}
 	}
 	return s
 }

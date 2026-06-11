@@ -20,20 +20,25 @@ func stylesForTheme(t config.Theme) Styles {
 }
 
 // paletteForTheme overlays non-empty config color overrides onto a copy of
-// the default palette. Values outside the ANSI16 range are ignored, keeping
-// the palette inside the 4-bit range.
+// the default palette. Values outside the ValidColor vocabulary (ANSI
+// indexes, hex, "default") are ignored field-wise.
 func paletteForTheme(t config.Theme) theme.Palette {
-	p := theme.Default
-	if c := theme.ValidANSI16Color(t.Accent); c != "" {
+	return overlayInlineTheme(theme.Default, t)
+}
+
+// overlayInlineTheme applies the inline theme: block — the final override
+// layer — onto p.
+func overlayInlineTheme(p theme.Palette, t config.Theme) theme.Palette {
+	if c := theme.ValidColor(t.Accent); c != "" {
 		p.Accent = c
 	}
-	if c := theme.ValidANSI16Color(t.Dim); c != "" {
+	if c := theme.ValidColor(t.Dim); c != "" {
 		p.Dim = c
 	}
-	if c := theme.ValidANSI16Color(t.Err); c != "" {
+	if c := theme.ValidColor(t.Err); c != "" {
 		p.Err = c
 	}
-	if c := theme.ValidANSI16Color(t.Crumb); c != "" {
+	if c := theme.ValidColor(t.Crumb); c != "" {
 		p.Crumb = c
 	}
 	return p

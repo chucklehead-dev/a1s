@@ -24,12 +24,16 @@ func TestPaletteForThemeOverlaysDefaults(t *testing.T) {
 		t.Errorf("unset fields drifted: dim=%q err=%q", p.Dim, p.Err)
 	}
 
-	// Non-ANSI16 values are rejected by ValidANSI16Color, so the default survives.
+	// Invalid values are rejected by ValidColor, so the default survives;
+	// hex and ANSI256 are part of the accepted vocabulary.
 	if p := paletteForTheme(config.Theme{Accent: "purple"}); p.Accent != theme.Default.Accent {
-		t.Errorf("non-ANSI16 accent should fall back to default, got %q", p.Accent)
+		t.Errorf("invalid accent should fall back to default, got %q", p.Accent)
 	}
-	if p := paletteForTheme(config.Theme{Accent: "#010203"}); p.Accent != theme.Default.Accent {
-		t.Errorf("hex accent should fall back to default, got %q", p.Accent)
+	if p := paletteForTheme(config.Theme{Accent: "#010203"}); p.Accent != "#010203" {
+		t.Errorf("hex accent should be accepted, got %q", p.Accent)
+	}
+	if p := paletteForTheme(config.Theme{Dim: "240"}); p.Dim != "240" {
+		t.Errorf("ANSI256 dim should be accepted, got %q", p.Dim)
 	}
 
 	// An empty theme is identity onto the defaults.
