@@ -172,8 +172,8 @@ type SFNExecutionFixture struct {
 	StateMachineARN string `json:"stateMachineArn"`
 	ExecutionARN    string `json:"executionArn"`
 	Name            string `json:"name"`
-	Status          string `json:"status"` // RUNNING, SUCCEEDED, FAILED, TIMED_OUT, ABORTED
-	StartDate       int64  `json:"startDate"` // epoch millis
+	Status          string `json:"status"`             // RUNNING, SUCCEEDED, FAILED, TIMED_OUT, ABORTED
+	StartDate       int64  `json:"startDate"`          // epoch millis
 	StopDate        int64  `json:"stopDate,omitempty"` // epoch millis; 0 = still running
 	Input           string `json:"input,omitempty"`
 	Output          string `json:"output,omitempty"`

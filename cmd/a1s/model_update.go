@@ -212,7 +212,7 @@ func (m *model) handleServiceMessages(msg tea.Msg) (tea.Cmd, bool) {
 		return m.handleSFNStartEditorClosed(msg), true
 	case sfnStartResultMsg:
 		return m.handleSFNStartResult(msg), true
-	// --- end Step Functions ---
+		// --- end Step Functions ---
 	}
 	return nil, false
 }

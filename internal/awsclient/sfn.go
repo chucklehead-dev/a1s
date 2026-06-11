@@ -139,4 +139,3 @@ func (a SFNAdapter) StartExecution(ctx context.Context, stateMachineARN, name, i
 	}
 	return aws.ToString(out.ExecutionArn), nil
 }
-
