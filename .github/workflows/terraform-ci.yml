@@ -162,10 +162,12 @@ jobs:
     needs: fmt
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Optional but recommended: bind apply to a protected GitHub environment
-    # and pin the lane-A trust policy to its environment claim instead of the
-    # bare main ref.
-    environment: terraform-apply
+    # NOTE: environment-gated apply is deferred. Binding to a GitHub
+    # environment changes the OIDC sub to ...:environment:<name>, which the
+    # lane-A trust policy does not yet allow (it pins ...:ref:refs/heads/main).
+    # To re-enable: add repo:ORG/REPO:environment:terraform-apply to
+    # terraform_lane_subjects in ci-foundation and re-apply, then restore the
+    # `environment:` line below and create the protected environment.
     concurrency: terraform-apply
 
     steps:
