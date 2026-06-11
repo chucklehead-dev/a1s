@@ -77,6 +77,12 @@ Current examples:
   column-picker interaction invariants.
 - `cmd/a1s/column_picker_property_test.go`: focused column-picker state machine
   coverage.
+- `cmd/a1s/timing_metamorphic_test.go`: metamorphic fetch-order convergence —
+  a fixed set of page/detail messages delivered in random valid interleavings
+  must render identically to the canonical ordering. Use this metamorphic
+  shape (same input SET, permuted SCHEDULE, identical outcome) whenever a
+  handler's correctness claims order-independence; scrub genuinely transient
+  chrome (the activity gauge) before comparing frames.
 
 Use plain `hegel.Test` properties for pure functions and compact data laws:
 idempotence, monotonicity, boundary handling, injective keys, sorted/deduped
@@ -120,6 +126,18 @@ resize recovery, overlay routing under asynchronous loads, text-entry hotkey
 suppression, and read-only live AWS browser flows. Keep destructive or mutating
 AWS paths out of live Bombadil specs unless they are explicitly scoped to cancel
 paths.
+
+Assertion-layer principle, learned the hard way: Bombadil extractors are
+reverse-parsers of rendered text, so frame-scraped properties must tolerate
+transient frames (half-painted overlays, truncation) and data coincidences
+(resource cells legitimately containing words like `deleting`). Prefer
+model-state assertions for anything that is not literally about rendering —
+the integration tier and the Go property tests assert on ground truth and
+carry far higher signal. When a Bombadil violation appears, suspect the
+extractor or property calibration first and verify against the captured
+frame; see `docs/testing/bombadil/README.md` ("Spec Sandbox And Property
+Calibration") for the recurring failure modes and the swarm batch + mining
+loop.
 
 Use the npm wrappers rather than invoking Bombadil directly:
 
@@ -204,13 +222,20 @@ The integration tier is opt-in and build-tag gated:
 go test -tags integration -race ./cmd/a1s
 ```
 
-These tests live in `cmd/a1s/vt_test.go` behind `//go:build integration`.
-`startVT` drives a real `tea.Program` with `p.Run()` headlessly, so commands
-actually run.
+These tests live in `cmd/a1s/vt_test.go` and `cmd/a1s/vt_swarm_test.go` behind
+`//go:build integration`. `startVT` drives a real `tea.Program` with `p.Run()`
+headlessly, so commands actually run.
 
 Use this tier for behavior that cannot be tested by discarding commands, such as
 Init focus, resume flow that depends on command execution, and real event-loop
 interactions.
+
+`vt_swarm_test.go` is the oracle pattern: a pinned testworld swarm world
+served by an in-process `httptest` mock, real SDK clients resolved through
+env, and the FINAL MODEL validated against the generator's oracle (loaded
+identifiers must equal the oracle set exactly). Prefer this shape — model
+state against a generated oracle — over frame scraping for new end-to-end
+coverage; it survives UI evolution and its failures are almost always real.
 
 Keep the tier minimal. It should cover command-running regressions, not duplicate
 the default pure-state suite.
@@ -239,8 +264,13 @@ operator is comfortable mutating.
 - Pure function or package behavior: table test in the owning package.
 - Model state transition without command execution: default `cmd/a1s` test using
   `step` or `drive`.
+- Order-independence of async result handling: metamorphic test (permute the
+  message schedule, demand identical outcomes).
 - Visible frame change: golden test.
-- Real command execution: integration test.
+- Real command execution: integration test; end-to-end data correctness:
+  the testworld-oracle pattern (`vt_swarm_test.go`).
+- Unknown-unknowns hunting: the Bombadil swarm batch + `mine-swarm`
+  attribution loop (see `docs/testing/bombadil/README.md`).
 - Real terminal, AWS, editor, or mutation behavior: live smoke test.
 
 When adding a loader or async result, include a stale-result guard test where the
