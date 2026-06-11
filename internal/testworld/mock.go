@@ -269,7 +269,17 @@ func (s *MockServer) getResource(w http.ResponseWriter, region, typeName, identi
 		return http.StatusOK, ""
 	}
 	writeAWSJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "resource detail not found")
-	return http.StatusNotFound, "resource detail not found " + region + " " + typeName + " " + identifier
+	// A 404 for a type the world doesn't define at all is a MODELED response:
+	// related-jump peeks legitimately fetch catalog references whose target
+	// type was never materialized (e.g. ScalingPolicy -> AutoScalingGroup).
+	// An unknown identifier on a type the world DOES define stays unmatched —
+	// that shape still signals an app bug (a garbage or truncated fetch).
+	for _, rt := range s.world.ResourceTypes {
+		if rt.TypeName == typeName {
+			return http.StatusNotFound, "resource detail not found " + region + " " + typeName + " " + identifier
+		}
+	}
+	return http.StatusNotFound, ""
 }
 
 func (s *MockServer) mockError(service, operation, scope, region, typeName string) (MockError, bool) {
