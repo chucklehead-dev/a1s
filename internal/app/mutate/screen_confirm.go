@@ -20,6 +20,7 @@ const (
 	ConfirmDelete ConfirmKind = iota
 	ConfirmCreate
 	ConfirmUpdate
+	ConfirmTags
 )
 
 // ConfirmScreen is the shared y/n confirmation overlay for the write operations:
@@ -33,7 +34,8 @@ type ConfirmScreen struct {
 	TypeName   string
 	Identifier string // delete/update target; empty for create
 	DeleteRows []DeleteTarget
-	Summary    string // create: YAML of the populated properties to be created
+	Tag        TagSpec // the tag batch's edit (ConfirmTags; rows in DeleteRows)
+	Summary    string  // create: YAML of the populated properties to be created
 	// update fields:
 	Current   string // current-state YAML (diff "before")
 	Desired   string // desired-state YAML (diff "after")
@@ -50,6 +52,20 @@ func (s *ConfirmScreen) OpenDeleteBatch(typeName string, targets []DeleteTarget)
 		s.Identifier = targets[0].Ref.Identifier
 	}
 	s.DeleteRows = append(s.DeleteRows[:0], targets...)
+	s.Summary = ""
+}
+
+// OpenTagBatch arms the tag-batch confirmation (the bulk tag editor's stage
+// two): the spec plus the affected rows, listed like a marked delete.
+func (s *ConfirmScreen) OpenTagBatch(typeName string, spec TagSpec, targets []DeleteTarget) {
+	s.Kind = ConfirmTags
+	s.TypeName = typeName
+	s.Identifier = ""
+	if len(targets) == 1 {
+		s.Identifier = targets[0].Ref.Identifier
+	}
+	s.DeleteRows = append(s.DeleteRows[:0], targets...)
+	s.Tag = spec
 	s.Summary = ""
 }
 
@@ -84,6 +100,23 @@ func (s *ConfirmScreen) View(h Host) string {
 		lines = append(lines, s.deleteTargetLines(st)...)
 		lines = append(lines,
 			"This permanently deletes the resource and cannot be undone.",
+			"",
+			st.Dim.Render("y/enter confirm · n/esc cancel"),
+		)
+		if s.w > 0 {
+			for i, line := range lines {
+				lines[i] = theme.Truncate(line, s.w)
+			}
+		}
+		return lipgloss.JoinVertical(lipgloss.Left, lines...)
+	case ConfirmTags:
+		lines := []string{
+			st.Err.Render("⚠ Tag update — " + s.Tag.Describe()),
+			"",
+		}
+		lines = append(lines, s.deleteTargetLines(st)...)
+		lines = append(lines,
+			"This modifies the Tags property of "+Pluralize(len(s.DeleteRows), "resource")+" via UpdateResource.",
 			"",
 			st.Dim.Render("y/enter confirm · n/esc cancel"),
 		)

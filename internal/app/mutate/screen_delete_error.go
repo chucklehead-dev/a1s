@@ -19,8 +19,9 @@ const (
 	DeleteFailureAbort
 )
 
-// DeleteErrorScreen pauses a delete batch on a failure: abort, retry the
-// failed target, or continue, with an ignore-further-errors toggle.
+// DeleteErrorScreen pauses a row batch (delete or bulk tag update) on a
+// failure: abort, retry the failed target, or continue, with an
+// ignore-further-errors toggle. The title reads from the batch's op.
 type DeleteErrorScreen struct {
 	ignoreFurtherErrors bool
 	w, h                int
@@ -64,8 +65,12 @@ func (s *DeleteErrorScreen) View(h Host, batch DeleteBatchState) string {
 	if s.ignoreFurtherErrors {
 		check = "[x]"
 	}
+	title := "⚠ Delete failed"
+	if batch.Op == BatchTag {
+		title = "⚠ Tag update failed"
+	}
 	lines := []string{
-		st.Err.Render("⚠ Delete failed"),
+		st.Err.Render(title),
 		"",
 		st.Dim.Render("scope:   ") + target.ContextAlias,
 		st.Dim.Render("region:  ") + target.Region,
