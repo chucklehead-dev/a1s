@@ -121,6 +121,10 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "cloudcontrol", signingName, region
 	case "cloudformation", "sts", "cloudtrail", "logs", "ssm":
 		return signingName, signingName, region
+	case "monitoring":
+		// CloudWatch's signing name is "monitoring"; the app's service id is
+		// "cloudwatch".
+		return "cloudwatch", signingName, region
 	}
 	switch operation {
 	case "GetCallerIdentity", "AssumeRole":
@@ -134,6 +138,8 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "logs", signingName, region
 	case "LookupEvents":
 		return "cloudtrail", signingName, region
+	case "GetMetricData":
+		return "cloudwatch", signingName, region
 	case "DescribeInstanceInformation", "StartSession":
 		return "ssm", signingName, region
 	default:
@@ -197,6 +203,8 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.filterLogEvents(w, world, region, params)
 	case "cloudtrail.LookupEvents":
 		return s.lookupTrailEvents(w, world, region, params)
+	case "cloudwatch.GetMetricData":
+		return s.getMetricData(w, world, region, params)
 	case "ssm.DescribeInstanceInformation":
 		return s.describeInstanceInformation(w, world, region, params)
 	case "ssm.StartSession":

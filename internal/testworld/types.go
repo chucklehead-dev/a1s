@@ -307,6 +307,10 @@ type Oracle struct {
 	// resource identifier. Both exist only in worlds that carry events.
 	LogMessagesByGroup        map[string][]string `json:"logMessagesByGroup,omitempty"`
 	TrailEventNamesByResource map[string][]string `json:"trailEventNamesByResource,omitempty"`
+	// MetricChartLabels is the catalogued metrics-pane chart label set for the
+	// active type, in catalog order — the oracle for which charts the metrics
+	// pane shows. Present only when the active type is metrics-catalogued.
+	MetricChartLabels []string `json:"metricChartLabels,omitempty"`
 }
 
 type CallRecord struct {

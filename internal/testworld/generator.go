@@ -113,9 +113,9 @@ func Generate(opts GenerateOptions) (World, error) {
 			RequireSignedRequests: true,
 			// ssooidc and sso are modeled for credential-creation demo flows
 			// (device auth, account/role listing); logs and cloudtrail for the
-			// event-stream pane and the scope change watch; browse-only runs
-			// simply never call them.
-			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "logs", "cloudtrail"},
+			// event-stream pane and the scope change watch; cloudwatch for the
+			// metrics pane; browse-only runs simply never call them.
+			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "logs", "cloudtrail", "cloudwatch"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},
@@ -191,6 +191,7 @@ func Generate(opts GenerateOptions) (World, error) {
 				listPagesFor(scope, world.Accounts[0].ID, region, doc.TypeName, pageResources, features)...)
 			if (profile == ProfileDemo || profile == ProfileListBasic) && doc.TypeName == world.Oracle.ActiveType {
 				addStreamEvents(&world, doc.TypeName, scope, region, detailResources)
+				recordMetricChartLabels(&world, doc.TypeName)
 			}
 			for _, detail := range detailResources {
 				world.Details = append(world.Details, Detail{
