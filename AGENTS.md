@@ -84,3 +84,10 @@ Each of these is explained in `docs/ARCHITECTURE.md`; the short list:
   account IDs, SSO URLs, or org names in tests or fixtures.
 - The update dispatch order in `cmd/a1s/model_update.go` is load-bearing; do
   not reorder it without a focused test proving the new order.
+- Testing altitude: assert on MODEL STATE (package tests, hegel properties,
+  the testworld-oracle integration pattern) wherever the question is not
+  literally about rendering. Frame-scraped Bombadil properties must tolerate
+  transient frames and data coincidences — and the Bombadil spec sandbox
+  cannot read env vars or files; run config is injected via the generated
+  wrapper + `runconfig.ts`, read lazily in callbacks. See `docs/TESTING.md`
+  and `docs/testing/bombadil/README.md`.

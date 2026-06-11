@@ -90,7 +90,16 @@ export function visibleBrowserTypeMatchesOracle(): boolean {
   if (current.screen !== "resource-list" && current.screen !== "resource-detail") {
     return true;
   }
-  return current.typeName === "" || current.typeName === oracle.activeType;
+  if (current.typeName === "") return true;
+  // The action vocabulary includes the type palette, so multi-type worlds
+  // legitimately switch the browsed type mid-run. The invariant is that the
+  // visible type is one the WORLD defines — never something invented — not
+  // that it stays the startup type forever.
+  if (current.typeName === oracle.activeType) return true;
+  for (const typeName of Object.values(oracle.aliases)) {
+    if (current.typeName === typeName) return true;
+  }
+  return false;
 }
 
 export function columnPickerMentionsOracleColumns(): boolean {
@@ -100,5 +109,9 @@ export function columnPickerMentionsOracleColumns(): boolean {
     ...surface.current.columns.available,
     ...surface.current.columns.selected,
   ]);
+  // A half-painted picker (a single row extracted mid-transition) proves
+  // nothing about oracle mention; assert only once the picker shows at
+  // least two column rows.
+  if (visible.size < 2) return true;
   return oracle.expectedColumns.some((column) => visible.has(column));
 }

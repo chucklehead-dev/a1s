@@ -668,7 +668,7 @@ function columnItemCounts(row: string): { available: number | null; selected: nu
   };
 }
 
-function parseDanger(frame: string) {
+function parseDanger(frame: string, rows: string[]) {
   const l = lower(frame);
   return {
     deviceAuth:
@@ -681,7 +681,13 @@ function parseDanger(frame: string) {
       l.indexOf("json patch") >= 0,
     deleteConfirm: l.indexOf("permanently deletes") >= 0,
     submitPrompt: l.indexOf("y/enter submit") >= 0 || l.indexOf("y/enter confirm") >= 0,
-    mutationProgress: /\b(creating|updating|deleting)\b/.test(l),
+    // Scoped to the status/toast line: mutation progress is app chrome
+    // ("deleting my-bucket…" in the footer), while resource DATA freely
+    // contains these words — generated worlds render LifeCycleState cells
+    // like "deleting" in the body, which must never read as progress.
+    mutationProgress: /\b(creating|updating|deleting)\b/.test(
+      lower(parseStatus(rows)),
+    ),
     externalEditor:
       l.indexOf("a1s-edit-") >= 0 ||
       l.indexOf("a1s-create-") >= 0 ||
@@ -745,7 +751,7 @@ export const surface = extract<Surface>((state) => {
   const list = parseList(frame, rows);
   const detail = parseDetail(screen, rows, frame);
   const columns = parseColumns(rows);
-  const danger = parseDanger(frame);
+  const danger = parseDanger(frame, rows);
 
   return {
     size: state.size,

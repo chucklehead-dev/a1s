@@ -241,6 +241,66 @@ Current profiles:
 - `mutation-cancel`: permits create/edit/delete entrypoints only for cancel-flow
   coverage; generated properties still prohibit submitted confirmations and
   mutation progress.
+- `swarm`: swarm testing proper (Groce et al., ISSTA 2012). The world is
+  composed from independent seeded coin flips over a feature vector
+  (pagination with optional empty terminal page, transient throttles,
+  a permanent denial, multi-region grouping, many types/rows — recorded as
+  `swarmFeatures` in `scenario.json`), and each run enables a random SUBSET of
+  the action groups, derived from the same seed (override with
+  `A1S_BOMBADIL_ACTION_SEED`). Random feature OMISSION is the point: an
+  always-on feature or always-available action can suppress bugs in
+  everything else (frequent refresh masks stale-result bugs; esc masks
+  deep-stack bugs).
+
+### Swarm Run Identity And Mining
+
+Every swarm run is re-derivable from its seeds. `run-identity.json` records
+`{profile, seed, actionSeed, noResize}`; the action subset is a pure function
+of `actionSeed` (`tests/bombadil/lib/swarm.ts`, with a bit-exact Go twin in
+`internal/testworld/swarmvector.go` pinned by shared fixtures). After a batch:
+
+```bash
+A1S_BOMBADIL_NO_RESIZE=1 A1S_BOMBADIL_SWARM_PROFILES=swarm \
+A1S_BOMBADIL_SWARM_SEEDS=$(seq -s, 1 50) \
+npm run test:bombadil:sdk-mock:profiles
+
+go run ./internal/testworld/cmd/mine-swarm --runs .tmp/bombadil-sdk-mock-profiles.<run-id>
+```
+
+The miner ranks every world feature and action group by failing-vs-passing
+presence delta — likely triggers and suppressors — turning a batch of
+violations into minimal-repro hypotheses before anyone reads a trace. Small
+batches are noisy; attribution needs tens of failures, so prefer more seeds
+over longer runs. The opt-in `Bombadil Swarm` GitHub Actions workflow runs
+the same loop with artifacts.
+
+Keep `A1S_BOMBADIL_NO_RESIZE=1` for swarm batches until the upstream resize
+capture race is fixed; resize-enabled failures are otherwise dominated by
+emulator tearing rather than new signal.
+
+### Spec Sandbox And Property Calibration
+
+Two hard-won rules, both verified against the source-built binary:
+
+1. The spec sandbox exposes NEITHER `process.env` NOR `require`/`fs`, at load
+   or evaluation time. Environment variables never reach a spec. Run
+   configuration (profile, action seed, the oracle CONTENT) is injected by a
+   generated wrapper spec that calls `setRunConfig()`
+   (`tests/bombadil/lib/runconfig.ts`); consumers must read it lazily inside
+   action/property callbacks, never at module load (ESM hoisting runs the
+   real spec's modules before the wrapper body).
+2. Extractors are reverse-parsers of rendered text, and `always`-properties
+   over scraped frames must tolerate transient frames and data coincidences.
+   The recurring failure modes, each found by swarm runs: scanning past the
+   body box into footer chrome; clipped placeholder rows; ellipsis-truncated
+   cells failing exact matches; half-painted overlays; and resource DATA
+   matching chrome words (a `LifeCycleState` cell rendering `deleting` is not
+   mutation progress — anchor detectors on the status line or other
+   unambiguous chrome, and guard on settled frames before asserting).
+
+When a swarm violation appears, suspect the extractor or property calibration
+first, the app second — but verify against the captured frame either way; the
+frame decides.
 
 The mock intentionally implements only the calls `a1s` uses for browsing:
 `sts:GetCallerIdentity`, `cloudformation:ListTypes`,
