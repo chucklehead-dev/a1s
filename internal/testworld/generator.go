@@ -19,6 +19,9 @@ type GenerateOptions struct {
 	CorpusDir   string
 	TypeCount   int
 	RowsPerType int
+	// Features pins the swarm feature vector instead of drawing it from the
+	// seed. Only honored when Profile is ProfileSwarm.
+	Features *SwarmFeatures
 }
 
 func Generate(opts GenerateOptions) (World, error) {
@@ -33,20 +36,33 @@ func Generate(opts GenerateOptions) (World, error) {
 	if seed == 0 {
 		seed = 1
 	}
+	rng := rand.New(rand.NewSource(seed))
+	// The feature vector is drawn FIRST so it is a pure function of the seed
+	// regardless of later corpus-dependent draws.
+	var features *SwarmFeatures
+	if profile == ProfileSwarm {
+		f := rollSwarmFeatures(rng, opts.Features)
+		features = &f
+	}
 	typeCount := opts.TypeCount
 	if typeCount <= 0 {
 		typeCount = typeCountForProfile(profile)
+		if features != nil && features.ManyTypes {
+			typeCount = 3
+		}
 	}
 	rowsPerType := opts.RowsPerType
 	if rowsPerType <= 0 {
 		rowsPerType = rowsForProfile(profile)
+		if features != nil && features.ManyRows {
+			rowsPerType = 12
+		}
 	}
 
 	corpus, err := LoadCorpus(CorpusOptions{Dir: opts.CorpusDir})
 	if err != nil {
 		return World{}, err
 	}
-	rng := rand.New(rand.NewSource(seed))
 	selected := pickTypes(corpus, rng, profile, typeCount)
 	if len(selected) == 0 {
 		return World{}, fmt.Errorf("no types selected")
@@ -55,6 +71,7 @@ func Generate(opts GenerateOptions) (World, error) {
 	world := World{
 		Seed:         seed,
 		SwarmProfile: profile,
+		Features:     features,
 		Accounts:     []Account{{ID: "111111111111", Name: "Mock"}},
 		Regions:      []string{"us-east-1"},
 		Oracle: Oracle{
@@ -73,7 +90,7 @@ func Generate(opts GenerateOptions) (World, error) {
 			},
 		},
 	}
-	if profile == ProfileGroupErrors {
+	if profile == ProfileGroupErrors || (features != nil && features.MultiRegion) {
 		world.Regions = []string{"us-east-1", "us-west-2"}
 	}
 
@@ -111,15 +128,22 @@ func Generate(opts GenerateOptions) (World, error) {
 				})
 				continue
 			}
+			if swarmPermanentErrorVictim(features, world.Regions, selected, region, i) {
+				world.Errors = append(world.Errors, MockError{
+					Service:   "cloudcontrol",
+					Operation: "ListResources",
+					Scope:     scope,
+					Region:    region,
+					TypeName:  doc.TypeName,
+					Code:      "AccessDeniedException",
+					Message:   "mock listing denied by swarm feature",
+					Status:    403,
+				})
+				continue
+			}
 			pageResources, detailResources := generatedResources(doc, rng, scope, region, rowsPerType)
-			world.ListResources = append(world.ListResources, ListPage{
-				Scope:     scope,
-				AccountID: world.Accounts[0].ID,
-				Region:    region,
-				TypeName:  doc.TypeName,
-				PageToken: "",
-				Resources: pageResources,
-			})
+			world.ListResources = append(world.ListResources,
+				listPagesFor(scope, world.Accounts[0].ID, region, doc.TypeName, pageResources, features)...)
 			for _, detail := range detailResources {
 				world.Details = append(world.Details, Detail{
 					Scope:      scope,
@@ -141,8 +165,24 @@ func Generate(opts GenerateOptions) (World, error) {
 	if profile == ProfileDetailHeavy {
 		world.AWSMock.ExpectedCalls = append(world.AWSMock.ExpectedCalls, ExpectedCall{Service: "cloudcontrol", Operation: "GetResource", Min: 1})
 	}
+	if features != nil && features.TransientErrors {
+		// The SDK retryer should absorb a single throttle transparently; the
+		// call report records the extra attempts.
+		for _, operation := range []string{"ListResources", "GetResource"} {
+			world.Errors = append(world.Errors, MockError{
+				Service:   "cloudcontrol",
+				Operation: operation,
+				Region:    world.Regions[0],
+				TypeName:  world.Oracle.ActiveType,
+				Code:      "ThrottlingException",
+				Message:   "mock throttle: first " + operation + " call fails by swarm feature",
+				Status:    400,
+				Times:     1,
+			})
+		}
+	}
 	world.Config = buildConfig(world)
-	if profile == ProfileGroupErrors {
+	if len(world.Regions) > 1 {
 		world.Oracle.ActiveScope = "mock-group"
 		world.Oracle.ActiveScopeKind = "group"
 	} else {
@@ -150,6 +190,100 @@ func Generate(opts GenerateOptions) (World, error) {
 		world.Oracle.ActiveScopeKind = "region"
 	}
 	return world, nil
+}
+
+// rollSwarmFeatures draws each feature independently at ~50% (the swarm
+// testing default) unless an explicit vector pins it, then normalizes the
+// hard constraints: EmptyFinalPage implies Paginate, and PermanentError
+// needs a second browsable surface (MultiRegion or ManyTypes) so the active
+// type always stays listable in the first region.
+func rollSwarmFeatures(rng *rand.Rand, explicit *SwarmFeatures) SwarmFeatures {
+	var f SwarmFeatures
+	if explicit != nil {
+		f = *explicit
+	} else {
+		f = SwarmFeatures{
+			Paginate:        rng.Intn(2) == 0,
+			EmptyFinalPage:  rng.Intn(2) == 0,
+			TransientErrors: rng.Intn(2) == 0,
+			PermanentError:  rng.Intn(2) == 0,
+			MultiRegion:     rng.Intn(2) == 0,
+			ManyTypes:       rng.Intn(2) == 0,
+			ManyRows:        rng.Intn(2) == 0,
+		}
+	}
+	if f.EmptyFinalPage {
+		f.Paginate = true
+	}
+	if f.PermanentError && !f.MultiRegion && !f.ManyTypes {
+		f.PermanentError = false
+	}
+	return f
+}
+
+// swarmPermanentErrorVictim picks the one (region, type) listing the
+// PermanentError feature denies: the second region's first type when
+// multi-region (mirroring ProfileGroupErrors), else the last of several
+// types — never the active type in the first region, which the oracle and
+// the normalization in rollSwarmFeatures keep browsable.
+func swarmPermanentErrorVictim(features *SwarmFeatures, regions []string, selected []CorpusType, region string, typeIdx int) bool {
+	if features == nil || !features.PermanentError {
+		return false
+	}
+	if features.MultiRegion {
+		return len(regions) > 1 && region == regions[1] && typeIdx == 0
+	}
+	return typeIdx == len(selected)-1
+}
+
+// listPagesFor emits a type's listing: the single complete page every
+// curated profile uses, or — with the swarm Paginate feature — token-chained
+// pages of two rows (matching the scenario fetch PageSize so the app
+// genuinely pages), optionally terminated by an empty final page.
+func listPagesFor(scope, accountID, region, typeName string, rows []Resource, features *SwarmFeatures) []ListPage {
+	if features == nil || !features.Paginate {
+		return []ListPage{{
+			Scope:     scope,
+			AccountID: accountID,
+			Region:    region,
+			TypeName:  typeName,
+			PageToken: "",
+			Resources: rows,
+		}}
+	}
+	const pageSize = 2
+	chunks := make([][]Resource, 0, len(rows)/pageSize+2)
+	for start := 0; start < len(rows); start += pageSize {
+		end := min(start+pageSize, len(rows))
+		chunks = append(chunks, rows[start:end])
+	}
+	if len(chunks) == 0 {
+		chunks = append(chunks, nil)
+	}
+	if features.EmptyFinalPage {
+		chunks = append(chunks, nil)
+	}
+	pages := make([]ListPage, 0, len(chunks))
+	for i, chunk := range chunks {
+		token := ""
+		if i > 0 {
+			token = fmt.Sprintf("page-%d", i)
+		}
+		next := ""
+		if i < len(chunks)-1 {
+			next = fmt.Sprintf("page-%d", i+1)
+		}
+		pages = append(pages, ListPage{
+			Scope:         scope,
+			AccountID:     accountID,
+			Region:        region,
+			TypeName:      typeName,
+			PageToken:     token,
+			NextPageToken: next,
+			Resources:     chunk,
+		})
+	}
+	return pages
 }
 
 func Materialize(dir string, world World) error {
@@ -403,7 +537,7 @@ func buildConfig(world World) ConfigFiles {
 			OwnerID:   string(id),
 		})
 	}
-	if world.SwarmProfile == ProfileGroupErrors {
+	if len(world.Regions) > 1 {
 		cfg.GroupScopes = []config.GroupScope{{
 			ID:             "mock-group",
 			Alias:          "mock-group",
