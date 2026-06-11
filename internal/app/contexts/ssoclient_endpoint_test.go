@@ -71,15 +71,16 @@ func TestSSOClientHonorsEndpointEnvVarsEndToEnd(t *testing.T) {
 	c.SetToken(auth.AccessToken, auth.RefreshToken, auth.TokenExpires)
 
 	// The portal client honors AWS_ENDPOINT_URL_SSO too: account/role listing
-	// returns the mock world's account with its fixed role pair.
+	// returns the mock world's account with its fixed roles (three since the
+	// mock added a third so SSO pagination genuinely chains).
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	roles, err := c.AccountLister().ListAccountsAndRoles(ctx, auth.AccessToken)
 	if err != nil {
 		t.Fatalf("ListAccountsAndRoles against the mock endpoint: %v", err)
 	}
-	if len(roles) != 2 {
-		t.Fatalf("roles = %#v, want the mock account's two roles", roles)
+	if len(roles) != 3 {
+		t.Fatalf("roles = %#v, want the mock account's three roles", roles)
 	}
 	for _, role := range roles {
 		if role.AccountID != "111111111111" {
