@@ -47,7 +47,10 @@ Useful extracted cells:
   shell footer tokens such as `<columns>` or visible body titles.
 - `screen`: inferred from stable visible text such as `Authorize a1s`, the
   command prompt (`│🥩>` plus `tab complete`), credential/scope/alias table
-  headers, the columns table (`COLUMN`, `ORDER`), and `Identifier`.
+  headers, the columns table (`COLUMN`, `ORDER`), the event-stream pane's
+  header line (`logs(...)[1h] N events` / `history(...)[1d]`), the related
+  modal title (`Related references`), the peek depth line (`peek N · type`),
+  and `Identifier`.
 - `footerHelp`: the bottom help/status rows.
 - `listState`: visible resource identifiers, loading/fetching-more states,
   `N loaded`, and empty-resource status.
@@ -133,10 +136,18 @@ General actions:
 
 Resource browser actions:
 
-- List screen: `r`, `enter`, `:`, `c`, `P`, and `S`. Keep `E` out of
-  live read-only runs unless the terminal driver path has been proven not to
-  route it through edit handling.
-- Detail screen: scroll, `r`, `esc`, and `:`.
+- List screen: `ctrl+r` (refresh), `enter`, `:`, `c`, `P`, `ctrl+s`
+  (save/export), `/` (filter prompt, including the `!`/`re:`/`~` mode
+  grammar), digits `1`–`0` (local sort), `o` (related references), `l`/`H`
+  (event-stream pane), and `E`. Keep `E` out of live read-only runs unless
+  the terminal driver path has been proven not to route it through edit
+  handling.
+- Detail screen: scroll, `ctrl+r`, `/` (in-detail search), `o`, `esc`, and
+  `:`.
+- Event-stream pane: `r`, `[`/`]`, `f` (follow, logs only), `/` (server-side
+  filter), `enter` (event peek), and `esc`. Read-only by construction.
+- Related modal: navigate, `enter` (peek a jumpable row), `esc`. Peek
+  overlay: scroll, `o` (chain), `esc` (pop one level).
 - Command/resource prompt: type known fragments such as `credentials`,
   `scope`, `aliases`, `s3`, `iam`, `bucket`, or `instance`; include tab
   completion, up/down completion cycling, backspace, enter, and `esc`. Do not

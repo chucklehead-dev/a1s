@@ -14,11 +14,15 @@ export type ScreenName =
   | "delete-error"
   | "create-target"
   | "confirm"
+  | "event-stream"
+  | "related"
+  | "peek"
   | "unknown";
 
 export type OverlayName =
   | "none"
   | "command"
+  | "filter"
   | "columns"
   | "scope"
   | "save/export"
@@ -26,7 +30,13 @@ export type OverlayName =
   | "listing errors"
   | "delete error"
   | "create target"
-  | "confirm";
+  | "confirm"
+  | "error"
+  | "credential"
+  | "encryption"
+  | "related"
+  | "peek"
+  | "events";
 
 export type LastActionKey =
   | "none"
@@ -65,6 +75,8 @@ export type Surface = {
   // The ":" command prompt is open over the current body surface; footer help
   // shows the prompt's bindings while it is.
   commandPromptOpen: boolean;
+  // The "/" resource filter prompt is open over the list body (🍖/ line).
+  filterPromptOpen: boolean;
   crumbs: string[];
   roleAccount: string;
   region: string;
@@ -107,6 +119,10 @@ export type Surface = {
   };
 };
 
+// Priority-ordered: overlayFromFrame scans this list against the breadcrumb
+// tokens, so "related" must come BEFORE "peek" — a chained related modal over
+// a peek renders `<peek> <T> <related>` and the ACTIVE overlay is the related
+// modal, not the peek beneath it.
 const OVERLAYS: OverlayName[] = [
   "command",
   "columns",
@@ -117,6 +133,12 @@ const OVERLAYS: OverlayName[] = [
   "delete error",
   "create target",
   "confirm",
+  "error",
+  "credential",
+  "encryption",
+  "related",
+  "peek",
+  "events",
 ];
 
 const borderGlyphRE = /[|\+\-\u2500\u2502\u250c\u2510\u2514\u2518]/g;
@@ -159,11 +181,16 @@ function shellTokens(frame: string): string[] {
 function overlayFromFrame(header: string, frame: string): OverlayName {
   const legacy = overlayFromHeader(header);
   if (legacy !== "none") return legacy;
+  // The `/` resource filter renders as a prompt (no breadcrumb token); its
+  // meat-glyph prompt line is the only chrome that proves it is open.
+  if (hasFilterPrompt(frame)) return "filter";
   const tokens = shellTokens(frame);
   if (hasCommandPrompt(frame) && tokens.includes("command")) return "command";
-  for (const token of tokens) {
-    const label = token as OverlayName;
-    if (OVERLAYS.includes(label)) return label;
+  // Scan in OVERLAYS priority order (not token order): the chained
+  // related-over-peek breadcrumb is `<peek> <T> <related>` and must read as
+  // the related modal, the topmost layer.
+  for (const label of OVERLAYS) {
+    if (tokens.includes(label)) return label;
   }
   const l = lower(frame);
   if (l.indexOf(" columns ") >= 0 || l.indexOf(" columns-") >= 0) return "columns";
@@ -228,6 +255,15 @@ function hasCommandPrompt(frame: string): boolean {
   );
 }
 
+// The `/` resource-filter prompt line renders as "🍖/ <query>_" in the shell
+// prompt slot. The meat glyph is unambiguous chrome — it only ever renders in
+// the filter prompt (the command palette uses 🥩). Captures insert a
+// wide-cell spacing artifact after the emoji ("🍖 /"), same as the palette's
+// "🥩 >" — match both.
+function hasFilterPrompt(frame: string): boolean {
+  return rowIncludes(frame, "\u{1F356}/") || rowIncludes(frame, "\u{1F356} /");
+}
+
 function inferFilteredPicker(rows: string[], frame: string): ScreenName | null {
   if (frame.indexOf("Filter:") < 0 || frame.indexOf("/ filter") < 0) {
     return null;
@@ -255,6 +291,36 @@ function hasResourceListHelp(frame: string): boolean {
     l.indexOf("p prefetch") >= 0 ||
     l.indexOf("s save") >= 0
   );
+}
+
+// The event-stream pane's header line is unambiguous chrome the pane alone
+// draws: "logs(<target>)[1h] N events" / "history(<target>)[1d] N events" as
+// the first body row. While the pane's `/` filter prompt replaces that line,
+// fall back to the Timestamp|Summary table header corroborated by the
+// `<events>` breadcrumb token.
+function hasEventStreamBody(frame: string): boolean {
+  if (/^│\s*(logs|history)\([^)]*\)\[[^\]]*\]/m.test(frame)) return true;
+  if (rowIncludes(frame, "no events in window")) return true;
+  if (rowIncludes(frame, "could not load events")) return true;
+  return (
+    frameHasAll(frame, ["Timestamp", "Summary"]) &&
+    shellTokens(frame).includes("events")
+  );
+}
+
+// The related-references modal title is composited into its frame border;
+// the loading/empty placeholders are equally body-specific.
+function hasRelatedModalBody(frame: string): boolean {
+  return (
+    rowIncludes(frame, "Related references") ||
+    rowIncludes(frame, "no populated references")
+  );
+}
+
+// The peek overlay's own depth line ("peek N · <type>") is the body marker;
+// the `<peek>` crumb alone is a footer fact and must not decide the screen.
+function hasPeekBody(frame: string): boolean {
+  return /\bpeek \d+ · /.test(frame);
 }
 
 function hasColumnPickerBody(rows: string[], frame: string): boolean {
@@ -298,7 +364,12 @@ function inferScreen(frame: string, rows: string[]): ScreenName {
   }
   if (
     rowIncludes(frame, "Listing Errors") ||
-    (rowIncludes(frame, "Reason") && rowIncludes(frame, "Occurred"))
+    (rowIncludes(frame, "Reason") && rowIncludes(frame, "Occurred")) ||
+    // The grouped-errors table header at widths where "Occurred" truncates
+    // away ("…Reason  O│"). Row-anchored so resource lists whose property
+    // columns happen to include these names cannot match: their first
+    // column is always Identifier, never Group.
+    /│\s*Group\s+Scope\s+Region\s+Type\s+Reason/.test(frame)
   ) {
     return "listing-errors";
   }
@@ -308,6 +379,13 @@ function inferScreen(frame: string, rows: string[]): ScreenName {
   ) {
     return "create-target";
   }
+  // Ordering matters for the layered surfaces: the event-stream pane replaces
+  // the body; the related modal floats over list/detail/peek (so its check
+  // must beat the backdrop's "YAML("/"Identifier" markers); the peek replaces
+  // the body but a chained related modal renders over it.
+  if (hasEventStreamBody(frame)) return "event-stream";
+  if (hasRelatedModalBody(frame)) return "related";
+  if (hasPeekBody(frame)) return "peek";
   if (rowIncludes(frame, "YAML(")) return "resource-detail";
   if (
     rowIncludes(frame, "Create SDK Credential") ||
@@ -435,6 +513,11 @@ function parseList(frame: string, rows: string[]) {
         ? row.slice(identifierSpan.start, identifierSpan.end).trim()
         : cells[0] ?? "";
       if (isListNonRow(identifier)) continue;
+      // A centered modal (columns, related, save/export, error) composites
+      // over the list body: its frame rows slice into the Identifier span as
+      // border fragments ("┌────", "│ Field…"). Border glyphs never appear in
+      // real identifiers, so any hit means modal chrome, not a row.
+      if (/[│┌┐└┘─]/.test(identifier)) continue;
       if (identifier.length > 0 && identifier !== "Identifier") {
         identifiers.push(identifier);
       }
@@ -716,6 +799,12 @@ function parseStatus(rows: string[]): string {
   const nonBlank = compactRows(rows);
   for (let i = nonBlank.length - 1; i >= 0; i -= 1) {
     const row = nonBlank[i] ?? "";
+    // Skip the footer help row to land on the toast/breadcrumb line above it.
+    // Help rows join bindings with " • " and (unless truncated away) end with
+    // "? help"; the legacy " up …" + " quit" pair predates the quit binding's
+    // removal and is kept for older captures.
+    if (row.indexOf(" • ") >= 0) continue;
+    if (row.indexOf("? help") >= 0) continue;
     if (row.indexOf(" up ") >= 0 && row.indexOf(" quit") >= 0) continue;
     return row;
   }
@@ -763,6 +852,7 @@ export const surface = extract<Surface>((state) => {
     overlay,
     screen,
     commandPromptOpen: hasCommandPrompt(frame),
+    filterPromptOpen: hasFilterPrompt(frame),
     crumbs,
     roleAccount,
     region,

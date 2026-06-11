@@ -201,6 +201,7 @@ func Generate(opts GenerateOptions) (World, error) {
 					Identifier: detail.Identifier,
 					Properties: detail.Properties,
 				})
+				world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, detail.Identifier)
 				if doc.TypeName == world.Oracle.ActiveType {
 					key := scope + "|" + detail.Identifier
 					world.Oracle.IdentifiersByKey[scope] = append(world.Oracle.IdentifiersByKey[scope], detail.Identifier)

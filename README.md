@@ -12,9 +12,11 @@ It is organized around credentials, scopes, and resource types:
 - Resource type aliases let short commands such as `s3`, `ec2`, or `roles`
   resolve to CloudFormation resource type names.
 
-The interface is intentionally close to k9s: browse tables, mark rows, view and edit resource
-details as YAML, filter resource rows, prefetch details for selected columns,
-and export filtered or full resource data.
+The interface is intentionally close to k9s: browse tables, mark rows, sort
+and filter resource rows, view and edit resource details as YAML, jump
+between related resources, tail CloudWatch logs and CloudTrail history,
+prefetch details for selected columns, and export filtered or full resource
+data.
 
 ## Demo
 
@@ -93,12 +95,50 @@ Browse resources:
 - Open the command palette with `:`.
 - Enter a resource type such as `AWS::S3::Bucket`, or use an alias such as `s3`.
 - Use arrows or `h`/`j`/`k`/`l` to move through rows.
-- Press `y` to open the selected resource as YAML.
-- Press `/` to filter the active resource table.
-- Press `c` to choose columns.
+- Press `y` to open the selected resource as YAML; `/` inside the detail view
+  searches the YAML (`n`/`N` jump between matches).
+- Press `/` to filter the active resource table. Filters have modes: plain
+  text is a case-insensitive substring, `re:` is a regex, `~` is a fuzzy
+  subsequence match, and a leading `!` inverts any of them.
+- Press digits `1`–`9` (and `0` for the 10th column) to sort by the addressed
+  visible column; repeat to cycle ascending → descending → off. The sort
+  persists per resource type.
+- Press `o` to open the selected resource's related references; `enter` on a
+  jumpable row peeks the referenced resource read-only, and peeks chain.
+- Press `l` on a log-capable resource (log groups, Lambda functions) to tail
+  its CloudWatch logs — `f` follows live; press `H` on any resource for its
+  CloudTrail event history. `[`/`]` widen and narrow the time window.
+- Press `c` to choose columns, including `tag:Key` tag columns.
 - Press `shift+p` to prefetch resource details.
 - Press `ctrl+s` to save or export.
+- Recall earlier palette commands and filter queries with up/down — both
+  prompts keep a per-session history.
 - Run `q!` from the command palette to quit.
+
+While a scope is active, a1s watches its CloudTrail event history in the
+background and raises a `● N changes` badge when something in the scope
+changes; run `:changes` to open the scope-wide change feed.
+
+## Views
+
+Per-type table layout lives in a k9s-style `views:` section of `config.yaml`:
+an ordered `columns` list (property names, `AccountID`/`Region` origin
+columns, or `tag:Key` entries) plus a persisted `sortColumn: Name:asc`.
+Column-picker and digit-sort changes write back to the active type's view.
+
+## Read-Only Mode
+
+Start with `a1s --readonly` (or set `readOnly: true` in `config.yaml`) to
+disable resource create, edit, and delete for the session. The header shows
+an `[RO]` marker; `--readonly=false` lifts a read-only config for one run.
+
+## Theming
+
+`skin: <name>` in `config.yaml` selects a color skin, k9s-style: built-ins
+plus user skins from a `themes/` directory next to the config file. A
+`theme:` block overrides individual roles on top of the skin. Credentials
+and scopes accept an `accent:` color used while that scope is active — a
+visual guard rail for production accounts.
 
 ## Resource Type Aliases
 
@@ -134,7 +174,8 @@ the passphrase before launching the TUI.
 Configuration is split by sensitivity:
 
 - `config.yaml` stores non-sensitive settings, credentials definitions, scopes,
-  aliases, columns, fetch settings, keybindings, and theme values.
+  aliases, views (columns and sort), fetch settings, keybindings, read-only
+  mode, and skin/theme values.
 - `credentials.yaml` stores sensitive SSO registration material and is encrypted
   when it contains non-empty credentials.
 

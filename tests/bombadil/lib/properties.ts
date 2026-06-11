@@ -1,6 +1,6 @@
 import { always, eventually, now } from "@antithesishq/bombadil";
 
-import { surface } from "./extractors.ts";
+import { frameSettled, surface } from "./extractors.ts";
 import {
   columnPickerMentionsOracleColumns,
   visibleBrowserTypeMatchesOracle,
@@ -19,7 +19,10 @@ function isNonBrowserSurface(): boolean {
     screen === "listing-errors" ||
     screen === "delete-error" ||
     screen === "create-target" ||
-    screen === "confirm"
+    screen === "confirm" ||
+    screen === "event-stream" ||
+    screen === "related" ||
+    screen === "peek"
   );
 }
 
@@ -72,24 +75,37 @@ export const loadingEventuallySettles = always(
 );
 
 export const footerHelpMatchesSurface = always(() => {
+  // Footer-vs-surface consistency is a rendering-consistency claim about a
+  // FINISHED frame. Emulator composites (editor handoff, repaint tears)
+  // stitch one surface's footer under another's body — frames the app never
+  // drew (its lines all end with ESC[K); only settled frames prove anything.
+  if (!frameSettled()) return true;
   if (!isNonBrowserSurface()) return true;
   // ": command" is deliberately present on context-table footers: per
   // docs/ARCHITECTURE.md, table surfaces (including credentials/scopes/alias
   // tables) keep the command-palette binding in the footer — it is the way
-  // back into browsing. Only browser-only verbs belong in this blacklist.
+  // back into browsing. Only browser-only verbs belong in this blacklist,
+  // spelled exactly as the help bubble renders today's bindings (refresh,
+  // delete, and save are ctrl-chords; prefetch shows shift+p).
   return !footerHasAny([
-    "r refresh",
+    "ctrl+r refresh",
     "c columns",
     "E errors",
-    "P prefetch",
+    "shift+p prefetch",
     "+ create",
     "e edit",
-    "del delete",
-    "S save",
+    "ctrl+d delete",
+    "ctrl+s save",
+    "1-0 sort",
   ]);
 });
 
 export const detailFooterOmitsListOnlyActions = always(() => {
+  // Same settled-frame guard as footerHelpMatchesSurface: an emulator
+  // composite around the edit handoff stitched the LIST footer under a
+  // detail-fragment body (no Scope: header row, U+FFFD damage) and fired
+  // this falsely — swarm seed 24.
+  if (!frameSettled()) return true;
   if (surface.current.screen !== "resource-detail") return true;
   // The ":" prompt can open over the detail body; the footer then shows the
   // prompt's own bindings (including "enter select" = submit), legitimately.
@@ -103,9 +119,10 @@ export const detailFooterOmitsListOnlyActions = always(() => {
     "enter select",
     "c columns",
     "E errors",
-    "P prefetch",
+    "shift+p prefetch",
     "+ create",
-    "S save",
+    "ctrl+s save",
+    "1-0 sort",
   ]);
 });
 

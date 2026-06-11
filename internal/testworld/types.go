@@ -270,11 +270,18 @@ type ExpectedCall struct {
 }
 
 type Oracle struct {
-	ActiveScope      string              `json:"activeScope"`
-	ActiveScopeKind  string              `json:"activeScopeKind"`
-	ActiveType       string              `json:"activeType"`
-	ExpectedColumns  []string            `json:"expectedColumns"`
+	ActiveScope     string   `json:"activeScope"`
+	ActiveScopeKind string   `json:"activeScopeKind"`
+	ActiveType      string   `json:"activeType"`
+	ExpectedColumns []string `json:"expectedColumns"`
+	// Identifiers is the ACTIVE type's identifier set (all scopes) — the
+	// exact-match oracle for runs that never leave the startup type
+	// (vt_swarm_test.go). AllIdentifiers is the union across every generated
+	// type: the action vocabulary includes the type palette, so Bombadil runs
+	// legitimately switch the browsed type, and visible rows must come from
+	// the WORLD's identifier universe, not the startup type's slice.
 	Identifiers      []string            `json:"identifiers"`
+	AllIdentifiers   []string            `json:"allIdentifiers"`
 	IdentifiersByKey map[string][]string `json:"identifiersByKey"`
 	DetailKeys       map[string][]string `json:"detailKeys"`
 	Aliases          map[string]string   `json:"aliases"`
