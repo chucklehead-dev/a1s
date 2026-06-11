@@ -262,7 +262,7 @@ sourced from that one table and are closed for modification.
   `handled == false` lets the key reach the screens (e.g. `l` opens logs on a
   log group but pans columns elsewhere).
 
-Each service feature (S3, DynamoDB, Kinesis, SQS, …) lives in its own
+Each service feature (S3, DynamoDB, Kinesis, SQS, Step Functions, SNS, Secrets Manager, ECS) lives in its own
 `internal/app/svc/<name>` cluster behind a small compile-asserted Host, with its
 AWS client in `internal/awsclient/<svc>.go`, a lazy origin-scope accessor in
 `cmd/a1s/aws_<svc>.go`, and a Smithy-gated mock in
