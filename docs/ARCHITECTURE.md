@@ -254,7 +254,11 @@ context-sensitive and comes from the active controller. Controllers can implemen
 `helpLayoutController` to split help into header actions and footer navigation.
 Table surfaces keep movement, selection/back, command-palette, mark/range, and
 global help in the footer; contextual verbs such as create, edit, delete,
-refresh, save/export, YAML, SSO actions, and rename belong in the header.
+refresh, save/export, YAML, SSO actions, and rename belong in the header. The
+header action band shows at most 4 rows x 2 pairs (8 slots) in helpLayout
+order; lower-priority actions overflow into the fullscreen `?` help surface
+(`overlayHelp`, `docs/screens/help.md`), which closes back to the exact prior
+surface.
 
 `ctrl+c` remains a hard quit path but is not listed as footer help; the
 user-facing quit command is `q!` from the command prompt.

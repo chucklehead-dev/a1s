@@ -294,9 +294,7 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 
 	switch {
 	case key.Matches(msg, m.browse.Session.Keys.Help):
-		m.help.ShowAll = !m.help.ShowAll
-		m.propagateSize()
-		return nil, true
+		return m.openHelp(), true
 
 	case resourceFilterKey(msg) && m.resourceFilterAvailable():
 		return m.openResourceFilter(), true

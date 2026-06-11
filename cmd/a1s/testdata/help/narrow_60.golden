@@ -1,0 +1,44 @@
+Scope:      east [Region]                                   
+Credential: sdk                                             
+Account:    Production [111111111111]                       
+Region:     us-east-1                                       
+┌────────────────────────── Help ──────────────────────────┐
+│── General ───────────────────────────────────────────────│
+│<↑/↓/←/→ h/j/k/l> scroll                                  │
+│<pgup/pgdn>       page                                    │
+│<space>           mark                                    │
+│<ctrl+space>      range                                   │
+│<ctrl+\>          clear marks                             │
+│</>               filter (! excludes, re: regex, ~ fuzzy) │
+│<1-0>             sort                                    │
+│<:>               command                                 │
+│<↑/↓>             history (in : and / prompts)            │
+│<?>               help                                    │
+│<q!>              quit (from command prompt)              │
+│                                                          │
+│── Resource Table ────────────────────────────────────────│
+│<y>       YAML                                            │
+│<shift+y> copy id                                         │
+│<c>       columns (t adds a tag:<key> column)             │
+│<o>       related (enter peeks the target)                │
+│<ctrl+r>  refresh                                         │
+│<shift+p> prefetch                                        │
+│<ctrl+s>  save                                            │
+│<+>       create                                          │
+│<e>       edit                                            │
+│<ctrl+d>  delete                                          │
+│<shift+t> tags                                            │
+│<E>       errors (group browse listing failures)          │
+│                                                          │
+│── CloudWatch & CloudTrail ───────────────────────────────│
+│<l>        logs (log-capable types only)                  │
+│<f>        follow (in the logs pane)                      │
+│<shift+h>  history (any row)                              │
+│<:changes> watch feed (scope change events)               │
+│                                                          │
+│── EC2 ───────────────────────────────────────────────────│
+│<!> ssm session (SSM-managed instances only)              │
+│                                                          │
+└──────────────────────────────────────────────────────────┘
+ <help>    <AWS::EC2::Instance>                             
+↑/↓/←/→ h/j/k/l scroll • esc back • ? help                  

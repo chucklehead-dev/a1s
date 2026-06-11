@@ -38,7 +38,9 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - [`overlayRelated`](related.md)
 - [`overlayPeek`](peek.md)
 - [`overlayEventStream`](streams.md)
+- [`overlayTagEditor`](tag-editor.md)
 - [`overlaySession`](session.md)
+- [`overlayHelp`](help.md)
 
 ## Maintenance Rules
 
@@ -56,4 +58,3 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - When splitting a screen, split by ownership boundary: rows, workflow
   orchestration, mutation adapters, and reusable components should not keep the
   same implicit state machine hidden across files.
-- tag-editor.md — bulk tag editor form + confirm

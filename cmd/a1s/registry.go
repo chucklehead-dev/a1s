@@ -252,6 +252,12 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.sessions.Modal.TextEntryFocused() },
 		render:       overlayRenderCenteredModal,
 	},
+	overlayHelp: {
+		get:    func(m *model) screenController { return &m.helpOverlay },
+		label:  "help",
+		render: overlayRenderFullBody,
+		// filterActive nil: read-only viewport, no text entry.
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

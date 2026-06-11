@@ -1,0 +1,30 @@
+Scope:      east [Region] [RO]                                                                      
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌────────────────────────────────────────────── Help ──────────────────────────────────────────────┐
+│⚠ mutating actions disabled: read-only mode                                                       │
+│                                                                                                  │
+│── General ───────────────────────────────────────────────────────────────────────────────────────│
+│<↑/↓/←/→ h/j/k/l> scroll                                     <1-0> sort                           │
+│<pgup/pgdn>       page                                       <:>   command                        │
+│<space>           mark                                       <↑/↓> history (in : and / prompts)   │
+│<ctrl+space>      range                                      <?>   help                           │
+│<ctrl+\>          clear marks                                <q!>  quit (from command prompt)     │
+│</>               filter (! excludes, re: regex, ~ fuzzy)                                         │
+│                                                                                                  │
+│── Resource Table ────────────────────────────────────────────────────────────────────────────────│
+│<y>       YAML                                   <ctrl+s>  save                                   │
+│<shift+y> copy id                                <+>       create                                 │
+│<c>       columns (t adds a tag:<key> column)    <e>       edit                                   │
+│<o>       related (enter peeks the target)       <ctrl+d>  delete                                 │
+│<ctrl+r>  refresh                                <shift+t> tags                                   │
+│<shift+p> prefetch                               <E>       errors (group browse listing failures) │
+│                                                                                                  │
+│── CloudWatch & CloudTrail ───────────────────────────────────────────────────────────────────────│
+│<l> logs (log-capable types only)    <shift+h>  history (any row)                                 │
+│<f> follow (in the logs pane)        <:changes> watch feed (scope change events)                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <help>    <AWS::EC2::Instance>                                                                     
+↑/↓/←/→ h/j/k/l scroll • esc back • ? help                                                          
