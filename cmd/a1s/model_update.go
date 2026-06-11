@@ -360,6 +360,11 @@ func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 				}
 				return m.openSessionModal(), true
 			}
+		case key.Matches(msg, m.browse.Session.Keys.Copy):
+			// Copy the selected row's identifier to the system clipboard via
+			// OSC 52. Works from the list (selected row) and the detail view
+			// (open resource). A no-op when there is no identifier.
+			return m.copyActiveIdentifier(), true
 		}
 	}
 

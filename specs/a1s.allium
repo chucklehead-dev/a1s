@@ -2588,6 +2588,7 @@ surface ResourceDetail {
         BeginResourceEdit(operator, resource)
         ConfirmResourceUpdate(operator, edit_draft)
         BeginResourceDeletion(operator, resource)
+        CopyResourceIdentifier(operator, resource)
         ShowRelatedReferences(operator, resource)
 
     related:

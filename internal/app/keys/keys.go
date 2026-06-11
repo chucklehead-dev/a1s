@@ -35,6 +35,10 @@ type Map struct {
 	Session  key.Binding // '!' SSM instance session (AWS::EC2::Instance rows only)
 	Help     key.Binding // '?' toggle full help
 	Quit     key.Binding // retained for stale config validation; no default binding
+	// Copy copies the selected row's identifier to the system clipboard via
+	// OSC 52 (terminal-side, works over SSH). Capital Y is the sibling of
+	// lowercase y (open YAML/detail view on the list).
+	Copy key.Binding // 'Y' copy selected identifier
 }
 
 func Default() Map {
@@ -114,6 +118,12 @@ func Default() Map {
 			key.WithKeys("?"),
 			key.WithHelp("?", "help"),
 		),
+		// 'Y' (shift+y) is the keyboard sibling of 'y' (open YAML/detail):
+		// free on every browse surface and distinct from tag 'T' (shift+t).
+		Copy: key.NewBinding(
+			key.WithKeys("Y"),
+			key.WithHelp("shift+y", "copy id"),
+		),
 	}
 }
 
@@ -129,7 +139,7 @@ func Default() Map {
 // entangled with the list's filter handling). Listing those would rebind only the
 // help hint, not the behaviour — a misleading no-op — so they are not overridable.
 var RebindableActions = []string{
-	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "session", "help",
+	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "session", "copy", "help",
 }
 
 // BindingFor returns a pointer to the Map field an action name rebinds, or
@@ -164,6 +174,8 @@ func (k *Map) BindingFor(action string) (*key.Binding, bool) {
 		return &k.History, true
 	case "session":
 		return &k.Session, true
+	case "copy":
+		return &k.Copy, true
 	case "help":
 		return &k.Help, true
 	}
@@ -264,7 +276,7 @@ func (k Map) FullHelp() [][]key.Binding {
 		{k.Filter, k.Refresh, k.Columns},
 		{k.Errors, k.Prefetch, k.Save},
 		{k.Logs, k.History, k.Tag, k.Session},
-		{k.Create, k.Edit, k.Delete, k.Help},
+		{k.Create, k.Edit, k.Delete, k.Copy, k.Help},
 	}
 }
 

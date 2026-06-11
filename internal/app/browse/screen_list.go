@@ -321,6 +321,7 @@ func (s *ListScreen) HelpBindings(h Host) []key.Binding {
 		h.Session().Keys.Filter, h.Session().Keys.Refresh, h.Session().Keys.Columns, h.Session().Keys.Actions,
 		h.Session().Keys.Prefetch, h.Session().Keys.Save,
 		h.Session().Keys.Create, h.Session().Keys.Edit, h.Session().Keys.Delete,
+		h.Session().Keys.Copy,
 		keys.ResourceYAML, keys.RelatedRefs, keys.RowSort,
 	}
 	if h.GroupListingErrors() > 0 {
@@ -340,6 +341,7 @@ func (s *ListScreen) HelpLayout(h Host) keys.HelpLayout {
 		h.Session().Keys.Create,
 		h.Session().Keys.Edit,
 		h.Session().Keys.Delete,
+		h.Session().Keys.Copy,
 	)
 	if h.GroupListingErrors() == 0 {
 		header = append(header, keys.ResourceYAML)
