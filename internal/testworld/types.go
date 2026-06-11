@@ -134,6 +134,10 @@ type World struct {
 	// listing yields CommonPrefixes folders + objects. Presigning is client-side
 	// (no request reaches the mock).
 	S3Buckets []S3BucketFixture `json:"s3Buckets,omitempty"`
+	// SecretsManager backs the svc/secrets value-viewer: GetSecretValue and
+	// DescribeSecret. Each fixture carries a FAKE value (never a real secret).
+	// The mock round-trip in mock_secrets_test.go validates Smithy wire fidelity.
+	SecretsManager []SecretsManagerFixture `json:"secretsManager,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -364,6 +368,25 @@ type SQSMessageFixture struct {
 	MessageDeduplicationID string `json:"messageDeduplicationId,omitempty"`
 	// SentTimestamp is epoch milliseconds; if zero, the mock uses generation time.
 	SentTimestamp int64 `json:"sentTimestamp,omitempty"`
+}
+
+// SecretsManagerFixture seeds Secrets Manager secrets for the reveal flow.
+// The Value field contains a FAKE / REDACTED string — never a real credential.
+// Tests assert on structure and masking, not on the value content.
+//
+// SECURITY: These fixtures carry FAKE values only. The Smithy fidelity gate
+// (mock_secrets_test.go) round-trips through the real SDK client to confirm
+// wire compatibility, but must use the FAKE value (e.g., "REDACTED-DEMO"),
+// never a real secret.
+type SecretsManagerFixture struct {
+	Region    string `json:"region"`
+	SecretID  string `json:"secretId"`
+	VersionID string `json:"versionId"`
+	// Value is a FAKE secret string value for testing. Must not be a real credential.
+	// Leave empty to simulate a binary secret (BinaryLen will be used instead).
+	Value     string `json:"value,omitempty"`
+	IsBinary  bool   `json:"isBinary,omitempty"`
+	BinaryLen int    `json:"binaryLen,omitempty"`
 }
 
 // S3BucketFixture seeds one S3 bucket with objects for the object browser.

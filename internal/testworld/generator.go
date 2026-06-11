@@ -249,6 +249,9 @@ func Generate(opts GenerateOptions) (World, error) {
 		// Append a minimal AWS::S3::Bucket type with bucket rows + a seeded
 		// object tree so the demo world can drill the svc/s3 object browser.
 		addDemoS3Type(&world)
+		// Seed a Secrets Manager fixture with a FAKE value so the demo world
+		// can exercise the value-reveal flow.
+		addDemoSecretsFixture(&world)
 	}
 	// Seed DynamoDB table fixtures whenever the world includes
 	// AWS::DynamoDB::Table — the DynamoDB viewer's integration test needs
@@ -1330,4 +1333,34 @@ func shortTypeName(typeName string) string {
 
 func scopeID(region string) string {
 	return "mock-" + region
+}
+
+// addDemoSecretsFixture seeds a Secrets Manager fixture with a FAKE value
+// so demo and list worlds can exercise the value-reveal flow.
+//
+// SECURITY: the Value field is always FAKE ("REDACTED-DEMO"). Never seed a
+// real credential here.
+func addDemoSecretsFixture(world *World) {
+	if len(world.Regions) == 0 {
+		return
+	}
+	region := world.Regions[0]
+	world.SecretsManager = append(world.SecretsManager, SecretsManagerFixture{
+		Region:    region,
+		SecretID:  "demo/app-credentials",
+		VersionID: "v-demo-1",
+		// FAKE value — not a real credential. This is safe to commit.
+		Value: `{"username":"demo","password":"REDACTED-DEMO"}`,
+	})
+	// Ensure secretsmanager is in the allowed services list.
+	found := false
+	for _, s := range world.AWSMock.AllowedServices {
+		if s == "secretsmanager" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		world.AWSMock.AllowedServices = append(world.AWSMock.AllowedServices, "secretsmanager")
+	}
 }

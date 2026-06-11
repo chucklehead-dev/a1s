@@ -9,6 +9,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
+	"github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 	"log"
 
@@ -207,6 +208,9 @@ func (m *model) handleServiceMessages(msg tea.Msg) (tea.Cmd, bool) {
 		return m.dynamoViewer.HandlePutItemResult(m, msg), true
 	case svcdynamo.EditorClosedMsg:
 		return m.dynamoViewer.HandleEditorClosed(m, msg), true
+	// --- Secrets Manager (service wave: value viewer) ---
+	case secrets.RevealResultMsg:
+		return m.secretsReveal.HandleRevealResult(m, msg), true
 	}
 	return nil, false
 }

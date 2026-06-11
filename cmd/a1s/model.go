@@ -12,6 +12,7 @@ import (
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svckinesiscomp "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
+	svcsecrets "github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
@@ -80,6 +81,10 @@ const (
 	overlayHelp
 	overlayDynamo
 	overlaySQSPoll // SQS bounded-poll form + results modal
+	// overlaySecretsReveal is the Secrets Manager value-reveal overlay
+	// (confirm gate + fetch + display). The value is held in memory only
+	// while this overlay is open; it is cleared on CloseReveal.
+	overlaySecretsReveal
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -114,6 +119,7 @@ type model struct {
 	kinesisProduce      kinesisProduce           // produce flow state (p from Kinesis stream pane)
 	dynamoViewer        svcdynamo.Component      // the DynamoDB cluster (internal/app/svc/dynamodb): table viewer + item editor
 	sqsPoll             sqs.Component            // the SQS cluster (internal/app/svc/sqs): poll form + results + produce + redrive
+	secretsReveal       svcsecrets.Component     // the Secrets Manager cluster (internal/app/svc/secrets): value reveal
 	s3                  svcs3.Component          // the svc/s3 cluster (internal/app/svc/s3): prefix-aware object browser + viewer
 	s3Write             s3WriteFlow              // app-side state for the S3 editor/upload write flows (key prompt, picked path)
 	typeStore           *typecache.Cache         // persistent (user cache dir) type-description cache; nil = disabled (tests)
@@ -235,6 +241,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.sqsPoll = sqs.New(sqs.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.secretsReveal = svcsecrets.New(svcsecrets.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

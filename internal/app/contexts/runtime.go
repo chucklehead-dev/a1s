@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
+	smsdk "github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
@@ -153,6 +154,10 @@ type RegionRuntime struct {
 	// --- end SQS ---
 	s3    *s3sdk.Client
 	s3Key awsclient.ClientKey
+	// --- Secrets Manager (service wave: value viewer) ---
+	sm    *smsdk.Client
+	smKey awsclient.ClientKey
+	// --- end Secrets Manager ---
 }
 
 func (r *RegionRuntime) ID() config.RegionScopeID {
@@ -414,3 +419,31 @@ func describeScopeRef(ref config.ScopeRef) string {
 	}
 	return fmt.Sprintf("%s/%s", ref.Kind, ref.ID)
 }
+
+// --- Secrets Manager (service wave: value viewer) ---
+
+// secretsManagerClient builds (and memoizes) the origin-scope Secrets Manager
+// client for this runtime's region, following the same pattern as sqsClient
+// and s3Client.
+func (r *RegionRuntime) secretsManagerClient() *smsdk.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.sm == nil || r.smKey != key {
+		opts := smsdk.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "SECRETSMANAGER")
+		r.sm = smsdk.New(opts)
+		r.smKey = key
+	}
+	return r.sm
+}
+
+// SecretsValueFetcher returns the origin-scope Secrets Manager value fetcher
+// for this runtime. Used by resolveForScope for multi-scope group browsing.
+func (r *RegionRuntime) SecretsValueFetcher() awsclient.SecretsValueFetcher {
+	return awsclient.SecretsClient{SM: r.secretsManagerClient()}
+}
+
+// --- end Secrets Manager ---

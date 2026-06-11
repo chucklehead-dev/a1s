@@ -25,6 +25,7 @@ import (
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svckinesis "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
+	svcsecrets "github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 )
 
@@ -138,6 +139,25 @@ var serviceActions = []ServiceAction{
 		ReadOnly: true,
 	},
 	// --- end SQS ---
+	// --- Secrets Manager (service wave: value viewer) ---
+	// enter on an AWS::SecretsManager::Secret row opens the confirm gate then
+	// reveals the secret value. The key is km.Select (enter), which is the
+	// type's primary drill-in (per §5 of service-wave-design.md: "enter as
+	// drill into the type's primary surface is the spine"). This is NOT an
+	// override; it refines select for the Secrets type, gated by Applies.
+	// ReadOnly is false: the reveal is a read action, but it is confirm-gated
+	// regardless of read-only mode (design decision from §4.6 and §2.7).
+	{
+		KeyFor: func(km keyMap) key.Binding { return km.Select },
+		Applies: func(m *model, typeName string) bool {
+			return typeName == svcsecrets.TargetTypeName && m.state == screenResourceList
+		},
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchSecretsReveal() },
+		Section:  "Secrets Manager",
+		HelpNote: "reveal secret value (confirm-gated)",
+		ReadOnly: false, // read action; gated by confirm overlay, not read-only flag
+	},
+	// --- end Secrets Manager ---
 }
 
 // dispatchDynamoViewer opens the DynamoDB table viewer for the selected row.
@@ -230,6 +250,17 @@ func (m *model) dispatchInvoke() (tea.Cmd, bool) {
 	}
 	return m.openInvokeModal(), true
 }
+
+// --- Secrets Manager (service wave: value viewer) ---
+
+func (m *model) dispatchSecretsReveal() (tea.Cmd, bool) {
+	if !m.secretsRevealAvailable() {
+		return nil, false
+	}
+	return m.openSecretsReveal(), true
+}
+
+// --- end Secrets Manager ---
 
 // --- SQS (service wave) ---
 

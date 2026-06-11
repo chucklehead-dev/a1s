@@ -34,6 +34,11 @@ type sqsRedriverAPI = awsclient.SQSRedriver
 
 // --- end SQS ---
 
+// --- Secrets Manager (service wave: value viewer) ---
+type secretsValueFetcherAPI = awsclient.SecretsValueFetcher
+
+// --- end Secrets Manager ---
+
 func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
 	items := make([]list.Item, 0, len(types))
 	for _, t := range types {
@@ -111,6 +116,9 @@ type providers struct {
 	sqsRedriver func(*awsSession) sqsRedriverAPI
 	// --- end SQS ---
 	s3 func(*awsSession) s3ObjectAPI
+	// --- Secrets Manager (service wave: value viewer) ---
+	secretsFetcher func(*awsSession) secretsValueFetcherAPI
+	// --- end Secrets Manager ---
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -234,6 +242,14 @@ func (m *model) sqsRedriverActive() sqsRedriverAPI {
 func (m *model) s3ObjectClient() s3ObjectAPI {
 	return resolveActive(m, m.providers.s3, (*contexts.RegionRuntime).S3ObjectClient, (*awsSession).s3ObjectClient, false)
 }
+
+// --- Secrets Manager (service wave: value viewer) ---
+
+func (m *model) secretsValueFetcherActive() secretsValueFetcherAPI {
+	return resolveActive(m, m.providers.secretsFetcher, (*contexts.RegionRuntime).SecretsValueFetcher, (*awsSession).secretsValueFetcher, false)
+}
+
+// --- end Secrets Manager ---
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {
 	if len(m.activeGroupMembers) == 0 {
