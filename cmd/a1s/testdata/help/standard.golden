@@ -10,7 +10,6 @@ Region:     us-east-1
 │<ctrl+space>      range                                      <?>   help                           │
 │<ctrl+\>          clear marks                                <q!>  quit (from command prompt)     │
 │</>               filter (! excludes, re: regex, ~ fuzzy)                                         │
-│                                                                                                  │
 │── Resource Table ────────────────────────────────────────────────────────────────────────────────│
 │<y>       YAML                                   <ctrl+s>  save                                   │
 │<shift+y> copy id                                <+>       create                                 │
@@ -18,13 +17,14 @@ Region:     us-east-1
 │<o>       related (enter peeks the target)       <ctrl+d>  delete                                 │
 │<ctrl+r>  refresh                                <shift+t> tags                                   │
 │<shift+p> prefetch                               <E>       errors (group browse listing failures) │
-│                                                                                                  │
 │── CloudWatch & CloudTrail ───────────────────────────────────────────────────────────────────────│
 │<l> logs (log-capable types only)    <shift+h>  history (any row)                                 │
 │<f> follow (in the logs pane)        <:changes> watch feed (scope change events)                  │
-│                                                                                                  │
 │── EC2 ───────────────────────────────────────────────────────────────────────────────────────────│
 │<!> ssm session (SSM-managed instances only)                                                      │
+│── Lambda ────────────────────────────────────────────────────────────────────────────────────────│
+│<i> invoke (Lambda function rows only)                                                            │
+│                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  <help>    <AWS::EC2::Instance>                                                                     
 ↑/↓/←/→ h/j/k/l scroll • esc back • ? help                                                          

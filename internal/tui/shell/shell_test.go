@@ -107,6 +107,22 @@ func TestBoxFitsWideRunes(t *testing.T) {
 	}
 }
 
+func TestFooterToastTruncatesWithEllipsis(t *testing.T) {
+	// A status message wider than the terminal must end with "…", not be
+	// silently clipped. Width 30 is narrower than the message below.
+	longToast := "operation failed: could not start the session because AccessDeniedException"
+	lines := Footer("", longToast, "help", 30)
+	if len(lines) != 2 {
+		t.Fatalf("footer lines = %d, want 2", len(lines))
+	}
+	if !strings.HasSuffix(strings.TrimRight(lines[0], " "), "…") {
+		t.Fatalf("truncated toast does not end with ellipsis: %q", lines[0])
+	}
+	if got := lipgloss.Width(lines[0]); got != 30 {
+		t.Fatalf("line width = %d, want 30: %q", got, lines[0])
+	}
+}
+
 func TestFooterToastUsesBreadcrumbRow(t *testing.T) {
 	lines := Footer("<resources>", "loading page 2", "help", 40)
 	if len(lines) != 2 {

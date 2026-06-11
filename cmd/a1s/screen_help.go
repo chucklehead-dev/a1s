@@ -136,16 +136,15 @@ func (m *model) helpScreenContent() string {
 	var sb strings.Builder
 	if m.readOnly {
 		sb.WriteString(m.styles.Err.Render("⚠ mutating actions disabled: read-only mode"))
-		sb.WriteString("\n\n")
+		sb.WriteString("\n")
 	}
 	sections := append([]helpSection{
 		{title: "General", rows: generalHelpRows(m.browse.Session.Keys)},
 		{title: "Resource Table", rows: resourceTableHelpRows(m.browse.Session.Keys)},
 	}, helpServiceSections(m.browse.Session.Keys)...)
-	for i, sec := range sections {
-		if i > 0 {
-			sb.WriteString("\n")
-		}
+	// No blank separators: the heading rule line separates sections, and the
+	// dense layout keeps every section above the fold at the standard size.
+	for _, sec := range sections {
 		m.writeHelpSection(&sb, sec, w)
 	}
 	return sb.String()
@@ -186,8 +185,8 @@ func resourceTableHelpRows(km keyMap) []helpRow {
 
 // helpServiceSections is the data-driven service-specific table: one
 // helpSection per service, one helpRow per hotkey. Future service merges add
-// one row (or one section) here and nothing else. Lambda-invoke and metrics
-// rows are fenced to their own merges.
+// one row (or one section) here and nothing else (metrics rows land with
+// their merge).
 func helpServiceSections(km keyMap) []helpSection {
 	return []helpSection{
 		{title: "CloudWatch & CloudTrail", rows: []helpRow{
@@ -198,6 +197,9 @@ func helpServiceSections(km keyMap) []helpSection {
 		}},
 		{title: "EC2", rows: []helpRow{
 			bindingRow(km.Session, "SSM-managed instances only"),
+		}},
+		{title: "Lambda", rows: []helpRow{
+			bindingRow(km.Invoke, "Lambda function rows only"),
 		}},
 	}
 }

@@ -252,6 +252,12 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.sessions.Modal.TextEntryFocused() },
 		render:       overlayRenderCenteredModal,
 	},
+	overlayInvoke: {
+		get:    func(m *model) screenController { return invokeModalAdapter{m} },
+		label:  "invoke",
+		render: overlayRenderCenteredModal,
+		// filterActive nil: the invoke modal has no text-entry inputs.
+	},
 	overlayHelp: {
 		get:    func(m *model) screenController { return &m.helpOverlay },
 		label:  "help",

@@ -26,7 +26,7 @@ func TestHelpOpensFromResourceList(t *testing.T) {
 		t.Fatalf("state = %v, want screenResourceList beneath help", m.state)
 	}
 	out := frame(m)
-	for _, want := range []string{"Help", "General", "Resource Table", "CloudWatch & CloudTrail", "EC2"} {
+	for _, want := range []string{"Help", "General", "Resource Table", "CloudWatch & CloudTrail", "EC2", "Lambda"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("help frame missing %q:\n%s", want, out)
 		}

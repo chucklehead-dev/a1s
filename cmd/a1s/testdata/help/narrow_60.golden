@@ -15,7 +15,6 @@ Region:     us-east-1
 │<↑/↓>             history (in : and / prompts)            │
 │<?>               help                                    │
 │<q!>              quit (from command prompt)              │
-│                                                          │
 │── Resource Table ────────────────────────────────────────│
 │<y>       YAML                                            │
 │<shift+y> copy id                                         │
@@ -29,15 +28,16 @@ Region:     us-east-1
 │<ctrl+d>  delete                                          │
 │<shift+t> tags                                            │
 │<E>       errors (group browse listing failures)          │
-│                                                          │
 │── CloudWatch & CloudTrail ───────────────────────────────│
 │<l>        logs (log-capable types only)                  │
 │<f>        follow (in the logs pane)                      │
 │<shift+h>  history (any row)                              │
 │<:changes> watch feed (scope change events)               │
-│                                                          │
 │── EC2 ───────────────────────────────────────────────────│
 │<!> ssm session (SSM-managed instances only)              │
+│── Lambda ────────────────────────────────────────────────│
+│<i> invoke (Lambda function rows only)                    │
+│                                                          │
 │                                                          │
 └──────────────────────────────────────────────────────────┘
  <help>    <AWS::EC2::Instance>                             

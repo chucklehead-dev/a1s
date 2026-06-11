@@ -30,8 +30,8 @@ Grouped sections, each a list of `<key> description (constraint note)` rows:
 - **Service-specific sections** — DATA-DRIVEN from `helpServiceSections`:
   one `helpSection{title, rows}` per service, one `helpRow` per hotkey.
   Adding a service hotkey is one row literal there and nothing else.
-  Currently: CloudWatch & CloudTrail (logs/follow/history/`:changes`) and
-  EC2 (SSM session).
+  Currently: CloudWatch & CloudTrail (logs/follow/history/`:changes`),
+  EC2 (SSM session), and Lambda (invoke).
 
 Bindings render from the live `keys.Map` (`m.browse.Session.Keys`), so config
 rebinds show the user's keys. When read-only mode is active, the banner
@@ -42,8 +42,10 @@ rebinds show the user's keys. When read-only mode is active, the banner
 Sections render two columns when both rendered columns plus the gap fit the
 body width, measured per column (each column aligns its own key-hint width).
 Below the threshold a section falls back to one column — the second column
-is all-or-nothing, never half-drawn. Goldens: `testdata/help/standard.golden`
-(100×30, two-column), `testdata/help/narrow_60.golden` (60×44, one-column),
+is all-or-nothing, never half-drawn. Sections pack densely (the heading rule
+is the separator) so every section stays above the fold at the standard
+size. Goldens: `testdata/help/standard.golden` (100×30, two-column),
+`testdata/help/narrow_60.golden` (60×44, one-column),
 `testdata/help/readonly.golden` (gate banner).
 
 ## Maintenance
