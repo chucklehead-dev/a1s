@@ -220,7 +220,9 @@ func (s *MockServer) ssoListAccountRoles(w http.ResponseWriter, params map[strin
 		return status, errText
 	}
 	accountID := valueString(params, "account_id")
-	if !worldHasAccount(s.world, accountID) {
+	// Pass the Accounts slice, not s.world: copying the whole World struct
+	// outside mu races with the mutation row rewrites (see worldSnapshot).
+	if !worldHasAccount(s.world.Accounts, accountID) {
 		writeRestJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "account is not part of this scenario")
 		return http.StatusNotFound, "ListAccountRoles unknown account " + accountID
 	}
@@ -281,8 +283,8 @@ func requireSSOBearer(w http.ResponseWriter, params map[string]any) (int, string
 	return http.StatusOK, ""
 }
 
-func worldHasAccount(world World, accountID string) bool {
-	for _, account := range world.Accounts {
+func worldHasAccount(accounts []Account, accountID string) bool {
+	for _, account := range accounts {
 		if account.ID == accountID {
 			return true
 		}

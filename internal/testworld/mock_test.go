@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -919,6 +920,64 @@ func TestMockServerShapesMutationStatusPolling(t *testing.T) {
 			t.Fatalf("delete terminal = %v, want SUCCESS", event.OperationStatus)
 		}
 	})
+}
+
+// TestMockServerHandlesConcurrentMutations hammers the mock with parallel
+// deletes and listings through the real client — the app's delete batch
+// issues mutations concurrently, and an unguarded full-World copy in the
+// request path raced with the copy-on-write row rewrites (caught by the
+// integration tier; this is the package-level -race regression guard).
+func TestMockServerHandlesConcurrentMutations(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileMutationCancel, RowsPerType: 8, CorpusDir: writeMiniCorpus(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(NewMockHandler(world, filepath.Join(t.TempDir(), "calls.jsonl")))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+	cc := cloudcontrol.New(cloudcontrol.Options{Region: "us-east-1", Credentials: creds, BaseEndpoint: aws.String(server.URL)})
+	typeName := world.Oracle.ActiveType
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 2*len(world.Oracle.Identifiers))
+	for _, id := range world.Oracle.Identifiers {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			out, err := cc.DeleteResource(ctx, &cloudcontrol.DeleteResourceInput{
+				TypeName:   aws.String(typeName),
+				Identifier: aws.String(id),
+			})
+			if err != nil {
+				errs <- fmt.Errorf("delete %s: %w", id, err)
+				return
+			}
+			if _, err := cc.GetResourceRequestStatus(ctx, &cloudcontrol.GetResourceRequestStatusInput{
+				RequestToken: out.ProgressEvent.RequestToken,
+			}); err != nil {
+				errs <- fmt.Errorf("poll %s: %w", id, err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if _, err := cc.ListResources(ctx, &cloudcontrol.ListResourcesInput{TypeName: aws.String(typeName)}); err != nil {
+				errs <- fmt.Errorf("list during delete of %s: %w", id, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	out, err := cc.ListResources(ctx, &cloudcontrol.ListResourcesInput{TypeName: aws.String(typeName)})
+	if err != nil {
+		t.Fatalf("final ListResources: %v", err)
+	}
+	if len(out.ResourceDescriptions) != 0 {
+		t.Errorf("%d rows survived the concurrent deletes, want 0", len(out.ResourceDescriptions))
+	}
 }
 
 func testSchemaPrimaryIdentifier(t *testing.T, world World, typeName string) string {

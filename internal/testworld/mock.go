@@ -50,8 +50,14 @@ func (s *MockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		service, operation = restService, restOperation
 		params = restParams(r, body)
 	}
+	// Helpers that take the whole World take this SNAPSHOT, never s.world:
+	// copying the struct reads the row slice headers that mutations rewrite
+	// under mu, so an unguarded copy races with concurrent mutation traffic.
+	// The snapshot's headers point at copy-on-write arrays, so reading the
+	// copy afterwards is safe.
+	world := s.worldSnapshot()
 	if region == "" {
-		region = firstRegion(s.world)
+		region = firstRegion(world)
 	}
 	record := CallRecord{
 		Timestamp:            time.Now().UTC().Format(time.RFC3339Nano),
@@ -64,11 +70,19 @@ func (s *MockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		AuthorizationPresent: r.Header.Get("Authorization") != "",
 		Request:              params,
 	}
-	status, errText := s.dispatch(w, service, operation, region, params)
+	status, errText := s.dispatch(w, world, service, operation, region, params)
 	record.Status = status
 	record.Matched = errText == ""
 	record.Error = errText
 	s.recordCall(record)
+}
+
+// worldSnapshot copies the served world under mu, synchronizing with the
+// copy-on-write row rewrites in mock_mutations.go.
+func (s *MockServer) worldSnapshot() World {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.world
 }
 
 func operationForRequest(r *http.Request, body []byte) (string, map[string]any) {
@@ -139,25 +153,25 @@ func parseCredentialScope(auth string) (string, string) {
 	return parts[3], parts[2]
 }
 
-func (s *MockServer) dispatch(w http.ResponseWriter, service, operation, region string, params map[string]any) (int, string) {
-	if s.world.AWSMock.RequireSignedRequests && len(s.world.AWSMock.AllowedServices) > 0 && service == "" {
+func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, operation, region string, params map[string]any) (int, string) {
+	if world.AWSMock.RequireSignedRequests && len(world.AWSMock.AllowedServices) > 0 && service == "" {
 		writeAWSJSONError(w, http.StatusForbidden, "InvalidSignatureException", "missing or unrecognized signing service")
 		return http.StatusForbidden, "missing signing service"
 	}
-	if !allowedService(s.world, service) {
+	if !allowedService(world, service) {
 		writeAWSJSONError(w, http.StatusBadRequest, "UnknownOperationException", "service is not allowed by this scenario")
 		return http.StatusBadRequest, "unexpected service " + service
 	}
 
 	switch service + "." + operation {
 	case "sts.GetCallerIdentity":
-		writeXML(w, stsIdentityXML(s.world))
+		writeXML(w, stsIdentityXML(world))
 		return http.StatusOK, ""
 	case "sts.AssumeRole":
-		writeXML(w, stsAssumeRoleXML(s.world, params))
+		writeXML(w, stsAssumeRoleXML(world, params))
 		return http.StatusOK, ""
 	case "cloudformation.ListTypes":
-		writeXML(w, cfnListTypesXML(s.world))
+		writeXML(w, cfnListTypesXML(world))
 		return http.StatusOK, ""
 	case "cloudformation.DescribeType":
 		return s.describeType(w, valueString(params, "TypeName"))
