@@ -183,8 +183,9 @@ helper: each `m.overlay`/`m.state` write site carries flow-specific status,
 spinner, and size-propagation ordering, and a parameterized transition helper
 was evaluated (2026-06) and rejected as hiding those semantics. The shared
 rituals that do exist are `goBack()`, `closeOverlay()`, the registry back
-handlers, and `contextTableReturn` — use those where they fit; otherwise write
-the transition inline next to its flow.
+handlers, `contextTableReturn`, and the `setScreen`/`setOverlay`
+micro-helpers (exactly assignment + `propagateSize()`, nothing else) — use
+those where they fit; otherwise write the transition inline next to its flow.
 
 ## Overlays
 

@@ -34,10 +34,9 @@ func (m *model) openContextTable(kind contexts.TableKind) tea.Cmd {
 	if m.state != screenContextTable {
 		m.contextTableReturn.capture(m.state)
 	}
-	m.state = screenContextTable
-	m.overlay = overlayNone
+	m.setScreen(screenContextTable)
+	m.setOverlay(overlayNone)
 	m.status = ""
-	m.propagateSize()
 	return m.contexts.OpenTable(m, kind)
 }
 
@@ -50,7 +49,7 @@ func (m *model) clearActiveContextAfterDelete() {
 	m.aws = nil
 	m.groupBrowse.listingErrors = nil
 	m.groupBrowse.pageLoads = 0
-	m.state = screenResourceType
+	m.setScreen(screenResourceType)
 	m.spinnerActive = false
 }
 

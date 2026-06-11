@@ -44,10 +44,9 @@ func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bo
 	if !m.prepareTargetRuntime(ref, "", false, contexts.RetryActivateTargetForTypeSelection) {
 		return nil, false
 	}
-	m.state = screenResourceType
-	m.overlay = overlayNone
+	m.setScreen(screenResourceType)
+	m.setOverlay(overlayNone)
 	m.status = ""
-	m.propagateSize()
 	return m.resourceType.enter(m), true
 }
 

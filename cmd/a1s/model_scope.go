@@ -13,9 +13,8 @@ import (
 )
 
 func (m *model) openTypePalette() tea.Cmd {
-	m.overlay = overlayTypePalette
+	m.setOverlay(overlayTypePalette)
 	m.status = ""
-	m.propagateSize()
 	return m.resourceType.enter(m)
 }
 
@@ -181,9 +180,8 @@ func (m *model) observedColumns() []string {
 }
 
 func (m *model) closeOverlay() {
-	m.overlay = overlayNone
+	m.setOverlay(overlayNone)
 	m.spinnerActive = false
-	m.propagateSize()
 }
 
 // applyType sets the active resource type on the session and persists it.
@@ -335,6 +333,24 @@ func (m *model) propagateSize() {
 	for _, e := range overlayRegistry {
 		size(e.get(m))
 	}
+}
+
+// setScreen and setOverlay are transition micro-rituals: EXACTLY the
+// assignment plus propagateSize, nothing else. Status text, spinner state,
+// and follow-up commands stay at the call sites — a richer parameterized
+// transition helper was evaluated (2026-06) and rejected as hiding
+// flow-specific semantics. Sites where size must propagate only after some
+// other mutation (e.g. startResourceList seeds the list table first, the
+// column picker and grouped-errors overlays seed their components first)
+// keep their inline writes deliberately.
+func (m *model) setScreen(s screen) {
+	m.state = s
+	m.propagateSize()
+}
+
+func (m *model) setOverlay(o overlayKind) {
+	m.overlay = o
+	m.propagateSize()
 }
 
 // goBack handles esc: close an overlay, clear a filter, or step back a screen.

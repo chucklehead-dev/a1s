@@ -90,9 +90,8 @@ func (m *model) showErrorModal(title string, err error, fields ...errorModalFiel
 	}
 	m.status = ""
 	m.spinnerActive = false
-	m.overlay = overlayError
+	m.setOverlay(overlayError)
 	m.errorModal.open(title, fields, awserror.Format(err))
-	m.propagateSize()
 }
 
 func (m *model) resourceErrorFields(operation, typeName string, scope browseScope, extra ...errorModalField) []errorModalField {
