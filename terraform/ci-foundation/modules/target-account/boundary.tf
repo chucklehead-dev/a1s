@@ -70,6 +70,19 @@ data "aws_iam_policy_document" "provisioner_boundary" {
     }
   }
 
+  # The SSM session fixture's instance role wears this boundary too: the SSM
+  # agent registers and runs sessions with ssm/ssmmessages/ec2messages calls,
+  # and a boundary is an UPPER BOUND — without these the agent gets
+  # AccessDenied on UpdateInstanceInformation and never registers, regardless
+  # of AmazonSSMManagedInstanceCore. The SCP service allowlist remains the
+  # cost/safety fence; service-level granularity here matches FixtureServices.
+  statement {
+    sid       = "SsmAgentAndSessions"
+    effect    = "Allow"
+    actions   = ["ssm:*", "ssmmessages:*", "ec2messages:*"]
+    resources = ["*"]
+  }
+
   statement {
     sid       = "FixtureBuckets"
     effect    = "Allow"
