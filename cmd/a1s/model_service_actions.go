@@ -27,6 +27,7 @@ import (
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
 	svcsecrets "github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
 	svcsfn "github.com/chucklehead-dev/a1s/internal/app/svc/sfn"
+	svcsns "github.com/chucklehead-dev/a1s/internal/app/svc/sns"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 )
 
@@ -176,6 +177,19 @@ var serviceActions = []ServiceAction{
 		ReadOnly: false, // read action; gated by confirm overlay, not read-only flag
 	},
 	// --- end Secrets Manager ---
+	// --- SNS (service wave: extras) ---
+	{
+		// p on an AWS::SNS::Topic row opens the SNS publish surface.
+		// p is the shared produce/publish hotkey across service types
+		// (Kinesis, SQS, SNS, SFN — see service-wave-design.md §5).
+		KeyFor:   func(km keyMap) key.Binding { return km.Poll },
+		Applies:  func(m *model, typeName string) bool { return typeName == svcsns.TargetTypeName },
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchSNSPublish() },
+		Section:  "SNS",
+		HelpNote: "SNS topic rows only",
+		ReadOnly: true,
+	},
+	// --- end SNS ---
 }
 
 // dispatchDynamoViewer opens the DynamoDB table viewer for the selected row.

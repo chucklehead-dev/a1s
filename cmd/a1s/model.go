@@ -14,6 +14,7 @@ import (
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
 	svcsecrets "github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
 	svcsfn "github.com/chucklehead-dev/a1s/internal/app/svc/sfn"
+	svcsns "github.com/chucklehead-dev/a1s/internal/app/svc/sns"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
@@ -86,6 +87,7 @@ const (
 	// (confirm gate + fetch + display). The value is held in memory only
 	// while this overlay is open; it is cleared on CloseReveal.
 	overlaySecretsReveal
+	overlaySNSPublish // SNS publish form + confirm modal
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -123,6 +125,7 @@ type model struct {
 	sfn                 svcsfn.Component         // the sfn cluster (internal/app/svc/sfn): executions stream source + start-execution
 	sfnStart            sfnStartFlow             // start-execution flow state (p from SFN executions pane)
 	secretsReveal       svcsecrets.Component     // the Secrets Manager cluster (internal/app/svc/secrets): value reveal
+	snsPublish          svcsns.Component         // the SNS cluster (internal/app/svc/sns): publish form + confirm + result
 	s3                  svcs3.Component          // the svc/s3 cluster (internal/app/svc/s3): prefix-aware object browser + viewer
 	s3Write             s3WriteFlow              // app-side state for the S3 editor/upload write flows (key prompt, picked path)
 	typeStore           *typecache.Cache         // persistent (user cache dir) type-description cache; nil = disabled (tests)
@@ -252,6 +255,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.secretsReveal = svcsecrets.New(svcsecrets.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.snsPublish = svcsns.New(svcsns.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

@@ -278,6 +278,11 @@ func Generate(opts GenerateOptions) (World, error) {
 			addDemoSQSQueues(&world)
 		}
 	}
+	// --- SNS (service wave: extras) ---
+	// Seed SNS topic fixtures for any AWS::SNS::Topic rows so sns:Publish and
+	// sns:GetTopicAttributes are served out of the box.
+	addDemoSNSTopics(&world)
+	// --- end SNS ---
 	world.Config = buildConfig(world)
 	if len(world.Regions) > 1 {
 		world.Oracle.ActiveScope = "mock-group"
@@ -1624,3 +1629,61 @@ func addDemoSecretsFixture(world *World) {
 		world.AWSMock.AllowedServices = append(world.AWSMock.AllowedServices, "secretsmanager")
 	}
 }
+// --- SNS (service wave: extras) ---
+
+// addDemoSNSTopics seeds SNS topic fixtures for any AWS::SNS::Topic rows in
+// the world. Topics get a DisplayName and a small SubscriptionsConfirmed count
+// so sns:GetTopicAttributes returns something meaningful and the publish modal
+// shows a real subscriber count in its confirm step.
+func addDemoSNSTopics(world *World) {
+	const typeName = "AWS::SNS::Topic"
+	if len(world.Regions) == 0 || len(world.Accounts) == 0 {
+		return
+	}
+	region := world.Regions[0]
+	account := world.Accounts[0].ID
+	scope := scopeID(region)
+
+	var topicARNs []string
+	for _, page := range world.ListResources {
+		if page.TypeName != typeName || page.Scope != scope {
+			continue
+		}
+		for _, r := range page.Resources {
+			topicARNs = append(topicARNs, r.Identifier)
+		}
+	}
+	if len(topicARNs) == 0 {
+		// AWS::SNS::Topic was not selected for this world's corpus; nothing to seed.
+		return
+	}
+
+	for i, arn := range topicARNs {
+		// Derive a topic name from the ARN if possible; fall back to a minted name.
+		topicName := snsTopicNameFromARN(arn)
+		if topicName == "" {
+			topicName = fmt.Sprintf("demo-topic-%02d", i+1)
+			arn = fmt.Sprintf("arn:aws:sns:%s:%s:%s", region, account, topicName)
+		}
+		world.SNSTopics = append(world.SNSTopics, SNSTopicFixture{
+			Region:                 region,
+			TopicARN:               arn,
+			DisplayName:            topicName,
+			SubscriptionsConfirmed: (i % 5) + 1, // 1–5 subscribers, varies per topic
+		})
+	}
+}
+
+// snsTopicNameFromARN extracts the topic name from an SNS ARN. SNS ARNs use
+// the form arn:aws:sns:<region>:<account>:<name>. Returns "" if the ARN does
+// not match.
+func snsTopicNameFromARN(arn string) string {
+	// arn:aws:sns:<region>:<account>:<name>
+	parts := strings.SplitN(arn, ":", 6)
+	if len(parts) == 6 {
+		return parts[5]
+	}
+	return ""
+}
+
+// --- end SNS ---

@@ -134,6 +134,11 @@ type World struct {
 	// Each execution fixture carries status, input/output/error and start/stop timestamps.
 	SFNStateMachines []SFNStateMachineFixture `json:"sfnStateMachines,omitempty"`
 	SFNExecutions    []SFNExecutionFixture    `json:"sfnExecutions,omitempty"`
+	// SNSTopics back the SNS operations: Publish and GetTopicAttributes.
+	// Each topic carries its ARN, optional DisplayName, and SubscriptionsConfirmed
+	// count. The mock echoes a deterministic MessageId for Publish; FIFO topics
+	// are detected by the ARN suffix ".fifo".
+	SNSTopics []SNSTopicFixture `json:"snsTopics,omitempty"`
 	// S3Buckets back the svc/s3 object browser: ListObjectsV2 (prefix/delimiter),
 	// HeadObject, GetObject, PutObject, DeleteObjects, and the multipart family.
 	// Each bucket carries seeded objects (key/body/content-type) so a prefix
@@ -409,6 +414,20 @@ type S3ObjectFixture struct {
 	Body         string `json:"body"`
 	ContentType  string `json:"contentType,omitempty"`
 	StorageClass string `json:"storageClass,omitempty"`
+}
+
+// SNSTopicFixture seeds one SNS topic for the SNS mock operations.
+// Keys and shapes derive from generated sns/types and the SNS developer
+// guide (awsAwsquery protocol); the Smithy fidelity gate is the real
+// sns.Client round-trips in mock_sns_test.go.
+type SNSTopicFixture struct {
+	Region string `json:"region"`
+	// TopicARN is the full ARN (used as the CloudControl identifier for AWS::SNS::Topic).
+	TopicARN string `json:"topicArn"`
+	// DisplayName is the topic's human-friendly display name (may be empty).
+	DisplayName string `json:"displayName,omitempty"`
+	// SubscriptionsConfirmed is the approximate count returned in GetTopicAttributes.
+	SubscriptionsConfirmed int `json:"subscriptionsConfirmed,omitempty"`
 }
 
 type MockError struct {

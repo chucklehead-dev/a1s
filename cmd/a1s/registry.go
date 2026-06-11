@@ -329,6 +329,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// hotkeys are never suppressed.
 		filterActive: func(m *model) bool { return m.secretsReveal.Reveal.Focused() },
 	},
+	overlaySNSPublish: {
+		get:    func(m *model) screenController { return snsPublishAdapter{m} },
+		label:  "sns publish",
+		render: overlayRenderCenteredModal,
+		// filterActive: typing in the publish parameter form must not trigger
+		// global single-char hotkeys while the operator is filling in parameters.
+		filterActive: func(m *model) bool { return m.snsPublish.Publish.Focused() },
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

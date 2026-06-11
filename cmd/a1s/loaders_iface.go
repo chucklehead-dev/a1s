@@ -38,6 +38,11 @@ type sqsRedriverAPI = awsclient.SQSRedriver
 type secretsValueFetcherAPI = awsclient.SecretsValueFetcher
 
 // --- end Secrets Manager ---
+// --- SNS (service wave: extras) ---
+type snsPublisherAPI = awsclient.SNSPublisher
+type snsTopicAttributerAPI = awsclient.SNSTopicAttributer
+
+// --- end SNS ---
 
 func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
 	items := make([]list.Item, 0, len(types))
@@ -119,6 +124,10 @@ type providers struct {
 	// --- Secrets Manager (service wave: value viewer) ---
 	secretsFetcher func(*awsSession) secretsValueFetcherAPI
 	// --- end Secrets Manager ---
+	// --- SNS (service wave: extras) ---
+	snsPublisher  func(*awsSession) snsPublisherAPI
+	snsAttributer func(*awsSession) snsTopicAttributerAPI
+	// --- end SNS ---
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -250,6 +259,17 @@ func (m *model) secretsValueFetcherActive() secretsValueFetcherAPI {
 }
 
 // --- end Secrets Manager ---
+// --- SNS (service wave: extras) ---
+
+func (m *model) snsPublisherActive() snsPublisherAPI {
+	return resolveActive(m, m.providers.snsPublisher, (*contexts.RegionRuntime).SNSPublisher, (*awsSession).snsPublisher, false)
+}
+
+func (m *model) snsTopicAttributerActive() snsTopicAttributerAPI {
+	return resolveActive(m, m.providers.snsAttributer, (*contexts.RegionRuntime).SNSTopicAttributer, (*awsSession).snsTopicAttributer, false)
+}
+
+// --- end SNS ---
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {
 	if len(m.activeGroupMembers) == 0 {

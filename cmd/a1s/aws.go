@@ -16,6 +16,7 @@ import (
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
 	smsdk "github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	sfnsdk "github.com/aws/aws-sdk-go-v2/service/sfn"
+	snssdk "github.com/aws/aws-sdk-go-v2/service/sns"
 	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
@@ -83,6 +84,10 @@ type awsSession struct {
 	sm    *smsdk.Client
 	smKey clientKey
 	// --- end Secrets Manager ---
+	// --- SNS (service wave: extras) ---
+	snsSvc *snssdk.Client
+	snsKey clientKey
+	// --- end SNS ---
 }
 
 // clientKey captures the inputs a memoized client was built from, so an

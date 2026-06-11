@@ -41,6 +41,9 @@ type MockServer struct {
 	// sqsSentMessages holds messages sent via SendMessage (appended to the queue
 	// for subsequent receives).
 	sqsSentMessages map[string][]SQSMessageFixture
+	// snsPublishedMessages tracks messages published via sns:Publish, keyed by topicARN.
+	// Used to verify publish round-trips in mock_sns_test.go.
+	snsPublishedMessages map[string][]snsPublishedMessage
 }
 
 func NewMockHandler(world World, callsPath string) http.Handler {
@@ -184,7 +187,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs", "secretsmanager":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs", "secretsmanager", "sns":
 		return signingName, signingName, region
 	case "states":
 		// SFN's signing name is "states".
@@ -323,6 +326,10 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.secretsManagerGetSecretValue(w, world, region, params)
 	case "secretsmanager.DescribeSecret":
 		return s.secretsManagerDescribeSecret(w, world, region, params)
+	case "sns.Publish":
+		return s.snsPublish(w, world, region, params)
+	case "sns.GetTopicAttributes":
+		return s.snsGetTopicAttributes(w, world, region, params)
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":
