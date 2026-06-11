@@ -116,9 +116,11 @@ data "aws_iam_policy_document" "provisioner" {
       "s3:ListBucketVersions",
       "s3:PutBucketPublicAccessBlock",
       "s3:PutBucketTagging",
-      # force_destroy on fixture buckets empties them at destroy time.
+      # PutObject seeds the live-service-fixtures sample objects via
+      # aws_s3_object; force_destroy empties fixture buckets at destroy time.
       "s3:DeleteObject",
       "s3:DeleteObjectVersion",
+      "s3:PutObject",
     ]
     resources = [local.managed_bucket_arn, "${local.managed_bucket_arn}/*"]
   }
@@ -208,12 +210,15 @@ data "aws_iam_policy_document" "provisioner" {
     }
   }
 
-  # AmazonSSMManagedInstanceCore is an AWS-managed policy; the provisioner must
-  # be able to attach it to the instance role. The ArnLike condition on
-  # IamAttachManagedPrefixPoliciesOnly above covers only the managed prefix;
-  # this statement adds the single well-known AWS policy the fixture needs.
+  # AmazonSSMManagedInstanceCore (live-ssm-fixture instance role) and
+  # AWSLambdaBasicExecutionRole (live-service-fixtures Lambda execution role)
+  # are AWS-managed policies; the provisioner must attach them to the fixture
+  # roles. The ArnLike condition on IamAttachManagedPrefixPoliciesOnly above
+  # covers only the managed prefix; this statement adds the two well-known AWS
+  # policies the fixtures need. Both fixture roles carry the a1s-* prefix and
+  # the a1s-ci-resource-boundary (enforced at CreateRole).
   statement {
-    sid    = "IamAttachSsmCorePolicyOnly"
+    sid    = "IamAttachAwsManagedFixturePoliciesOnly"
     effect = "Allow"
     actions = [
       "iam:AttachRolePolicy",
@@ -224,7 +229,28 @@ data "aws_iam_policy_document" "provisioner" {
     condition {
       test     = "ArnEquals"
       variable = "iam:PolicyARN"
-      values   = ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      values = [
+        "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+        "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+      ]
+    }
+  }
+
+  # PassRole: the provisioner passes the Lambda execution role to the lambda
+  # service at CreateFunction time. Scoped to the a1s-* managed prefix (so only
+  # boundary-wearing fixture roles can be passed) with iam:PassedToService
+  # pinned to lambda — mirrors the IamPassRoleToEc2 statement for the ssm
+  # fixture's instance role.
+  statement {
+    sid       = "IamPassRoleToLambda"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [local.managed_role_arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["lambda.amazonaws.com"]
     }
   }
 
@@ -315,7 +341,11 @@ data "aws_iam_policy_document" "provisioner" {
     resources = ["arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/*"]
   }
 
-  # --- CloudWatch Logs: the recommended streams-feature fixture ----------
+  # --- CloudWatch Logs: the streams-feature fixture + the Lambda log group --
+  # Two prefixes: a1s-* (the streams log-group fixture) and /aws/lambda/a1s-*
+  # (the live-service-fixtures Lambda function's terraform-managed log group;
+  # Lambda's default log group is /aws/lambda/<function-name>, which does not
+  # carry the a1s- prefix at the front).
   statement {
     sid    = "LogsFixture"
     effect = "Allow"
@@ -329,7 +359,12 @@ data "aws_iam_policy_document" "provisioner" {
       "logs:TagResource",
       "logs:UntagResource",
     ]
-    resources = [local.managed_loggroup_arn, "${local.managed_loggroup_arn}:*"]
+    resources = [
+      local.managed_loggroup_arn,
+      "${local.managed_loggroup_arn}:*",
+      "arn:aws:logs:*:${local.account_id}:log-group:/aws/lambda/${var.managed_resource_prefix}*",
+      "arn:aws:logs:*:${local.account_id}:log-group:/aws/lambda/${var.managed_resource_prefix}*:*",
+    ]
   }
 
   statement {
@@ -337,6 +372,129 @@ data "aws_iam_policy_document" "provisioner" {
     effect    = "Allow"
     actions   = ["logs:DescribeLogGroups"]
     resources = ["*"]
+  }
+
+  # --- DynamoDB: the live-service-fixtures table (on-demand) --------------
+  # Table lifecycle + the seeded items (aws_dynamodb_table_item issues PutItem;
+  # destroy issues DeleteItem). Scoped to a1s-* tables, region-fenced.
+  statement {
+    sid    = "DynamoFixture"
+    effect = "Allow"
+    actions = [
+      "dynamodb:CreateTable",
+      "dynamodb:DeleteTable",
+      "dynamodb:DescribeContinuousBackups",
+      "dynamodb:DescribeTable",
+      "dynamodb:DescribeTimeToLive",
+      "dynamodb:ListTagsOfResource",
+      "dynamodb:TagResource",
+      "dynamodb:UntagResource",
+      "dynamodb:UpdateTable",
+      "dynamodb:UpdateTimeToLive",
+      # Seeded items via aws_dynamodb_table_item.
+      "dynamodb:DeleteItem",
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+    ]
+    resources = [
+      "arn:aws:dynamodb:*:${local.account_id}:table/${var.managed_resource_prefix}*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  # --- Kinesis: the live-service-fixtures stream (1 shard) ----------------
+  # Stream lifecycle + tagging. Records cannot be terraform-seeded (PutRecord is
+  # a data-plane call) — the seed script handles that; the provisioner only
+  # manages the stream resource. Scoped to a1s-* streams, region-fenced.
+  statement {
+    sid    = "KinesisFixture"
+    effect = "Allow"
+    actions = [
+      "kinesis:AddTagsToStream",
+      "kinesis:CreateStream",
+      "kinesis:DecreaseStreamRetentionPeriod",
+      "kinesis:DeleteStream",
+      "kinesis:DescribeStream",
+      "kinesis:DescribeStreamSummary",
+      "kinesis:IncreaseStreamRetentionPeriod",
+      "kinesis:ListTagsForStream",
+      "kinesis:RemoveTagsFromStream",
+      "kinesis:UpdateShardCount",
+    ]
+    resources = [
+      "arn:aws:kinesis:*:${local.account_id}:stream/${var.managed_resource_prefix}*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  # --- SQS: the live-service-fixtures queue + DLQ -------------------------
+  # Queue + DLQ lifecycle, attributes (redrive policy), and tagging. Messages
+  # cannot be terraform-seeded (SendMessage is data-plane) — the seed script
+  # handles that. Scoped to a1s-* queues, region-fenced.
+  statement {
+    sid    = "SqsFixture"
+    effect = "Allow"
+    actions = [
+      "sqs:CreateQueue",
+      "sqs:DeleteQueue",
+      "sqs:GetQueueAttributes",
+      "sqs:GetQueueUrl",
+      "sqs:ListQueueTags",
+      "sqs:SetQueueAttributes",
+      "sqs:TagQueue",
+      "sqs:UntagQueue",
+    ]
+    resources = [
+      "arn:aws:sqs:*:${local.account_id}:${var.managed_resource_prefix}*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  # --- Lambda: the live-service-fixtures echo function (arm64, inline) -----
+  # Function lifecycle + tagging. The execution role is created via the IAM
+  # statements above (boundary-stamped, a1s-* prefix) and passed at
+  # CreateFunction via IamPassRoleToLambda. Scoped to a1s-* functions,
+  # region-fenced.
+  statement {
+    sid    = "LambdaFixture"
+    effect = "Allow"
+    actions = [
+      "lambda:CreateFunction",
+      "lambda:DeleteFunction",
+      "lambda:GetFunction",
+      "lambda:GetFunctionConfiguration",
+      "lambda:GetPolicy",
+      "lambda:ListTags",
+      "lambda:ListVersionsByFunction",
+      "lambda:TagResource",
+      "lambda:UntagResource",
+      "lambda:UpdateFunctionCode",
+      "lambda:UpdateFunctionConfiguration",
+    ]
+    resources = [
+      "arn:aws:lambda:*:${local.account_id}:function:${var.managed_resource_prefix}*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
   }
 }
 

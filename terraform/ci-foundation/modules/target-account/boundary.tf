@@ -57,10 +57,16 @@ data "aws_iam_policy_document" "provisioner_boundary" {
     resources = ["*"]
   }
 
+  # Service-level ceiling for the fixture services the provisioner manages.
+  # ec2/logs back the network + streams/SSM fixtures; dynamodb/kinesis/sqs/
+  # lambda back the live-service-fixtures stack (table, stream, queue+DLQ, echo
+  # function). A boundary is an UPPER BOUND — the provisioner's identity policy
+  # (provisioner.tf) is the effective, a1s-*-and-region-scoped grant; this only
+  # caps it. Region-fenced.
   statement {
     sid       = "FixtureServices"
     effect    = "Allow"
-    actions   = ["ec2:*", "logs:*"]
+    actions   = ["dynamodb:*", "ec2:*", "kinesis:*", "lambda:*", "logs:*", "sqs:*"]
     resources = ["*"]
 
     condition {
@@ -114,9 +120,13 @@ resource "aws_iam_policy" "provisioner_boundary" {
 }
 
 data "aws_iam_policy_document" "resource_boundary" {
-  # Ceiling for roles created BY terraform (e.g. a1s-bombadil-readonly).
-  # Today's fixtures only create read-only browse roles, so this boundary is
-  # read-shaped. Widen deliberately if a future fixture needs a write role.
+  # Ceiling for roles created BY terraform (e.g. a1s-bombadil-readonly, the
+  # live-ssm-fixture instance role, the live-service-fixtures Lambda execution
+  # role). The browse roles are read-only, so the read block dominates; the
+  # SsmAgentChannels and LambdaExecution blocks are the two deliberate
+  # widenings for the live-ssm and live-service fixtures' EXECUTION roles
+  # (these run AWS workloads, not CI browse). Widen deliberately if a future
+  # fixture needs a wider execution role.
   statement {
     sid    = "FixtureRoleReads"
     effect = "Allow"
@@ -140,6 +150,31 @@ data "aws_iam_policy_document" "resource_boundary" {
       "s3:ListBucket",
     ]
     resources = ["*"]
+  }
+
+  # The live-service-fixtures Lambda EXECUTION role wears this boundary (every
+  # role the provisioner creates must, via iam:PermissionsBoundary). A boundary
+  # is an upper bound: without these the echo handler's AWS-managed
+  # AWSLambdaBasicExecutionRole attachment is capped to nothing and the function
+  # cannot write its own log stream. Scoped to the a1s-* managed log groups
+  # (Lambda writes to /aws/lambda/a1s-* under the fixture naming), so the
+  # execution role cannot write outside the fixture's own log group.
+  statement {
+    sid    = "LambdaExecutionLogs"
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+    ]
+    resources = [
+      local.managed_loggroup_arn,
+      "${local.managed_loggroup_arn}:*",
+      # Lambda's default log group path: /aws/lambda/<function-name>. The
+      # fixture function is a1s-* named, so its log group is /aws/lambda/a1s-*.
+      "arn:aws:logs:*:${local.account_id}:log-group:/aws/lambda/${var.managed_resource_prefix}*",
+      "arn:aws:logs:*:${local.account_id}:log-group:/aws/lambda/${var.managed_resource_prefix}*:*",
+    ]
   }
 
   # The SSM session fixture's INSTANCE role wears this boundary, and the SSM
