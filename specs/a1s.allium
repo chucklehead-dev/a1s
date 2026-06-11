@@ -146,6 +146,22 @@ value EventWindow {
     end: Timestamp
 }
 
+-- One preset chart in the metrics pane: a catalogued metric for the row,
+-- its human label, and (after a load) its windowed series. A chart whose
+-- dimensions cannot be derived from the row identifier is dropped before the
+-- batch, never shown empty.
+value MetricChart {
+    label: String
+    points: List<MetricPoint>
+    loaded: Boolean
+}
+
+-- One (timestamp, value) sample in a metric series.
+value MetricPoint {
+    timestamp: Timestamp
+    value: Decimal
+}
+
 -- An instance's SSM management status. Absence of an instance-information
 -- record means the instance is not SSM-managed — an expected answer, not an
 -- error.
@@ -223,6 +239,21 @@ contract CloudTrailApi {
     @invariant TrailIsPollOnly
         -- Event history delivery lags the underlying activity by minutes;
         -- there is no follow mode, only manual refresh and bounded windows.
+}
+
+-- The CloudWatch metrics operation the metrics pane consumes: one batched,
+-- window-bounded read of every preset metric for a row in a single call.
+contract CloudWatchMetricsApi {
+    get_metric_data: (region_scope: RegionScope, charts: List<MetricChart>, window: EventWindow) -> List<MetricChart>
+
+    @invariant MetricsLoadIsOneBatchedCall
+        -- One pane load (open, refresh, or range change) issues exactly one
+        -- get_metric_data call carrying every preset metric for the row; the
+        -- pane never fans out one call per chart, and there is no paging.
+
+    @invariant MetricReadsAreWindowBounded
+        -- Every get_metric_data call carries an explicit start/end window and
+        -- aggregation period; the pane never issues an unbounded read.
 }
 
 -- The SSM Session Manager operations the instance-session flow consumes,
@@ -2024,6 +2055,48 @@ rule PeekEventDetail {
         -- the pane.
 }
 
+rule OpenResourceMetrics {
+    when: OpenResourceMetrics(operator, resource)
+    requires: metrics_catalogued_type(resource.resource_type)
+    ensures: MetricsPaneOpened(
+        region_scope: resource.origin_scope,
+        target: resource.identifier
+    )
+
+    @guidance
+        -- `M` on a resource row, available only for catalogued types (~10
+        -- popular ones, each with up to four preset metrics). The pane shows a
+        -- 2x2 sparkline grid; each metric's CloudWatch dimensions are derived
+        -- from the row identifier (verbatim, or a documented transform — SQS
+        -- queue name, SNS/ALB ARN segments, ECS cluster/service). Reads go
+        -- through the row's origin scope. `M` on an uncatalogued type is a
+        -- no-op with a status note; a metric whose dimensions cannot be
+        -- derived is dropped from the batch, never shown empty.
+}
+
+rule RefreshMetricsPane {
+    when: RefreshMetricsPane(operator)
+    ensures: MetricsPaneReloaded()
+
+    @guidance
+        -- `r` re-issues the one batched get_metric_data call for the pane's
+        -- current range re-anchored to now, under a fresh staleness generation
+        -- so an in-flight load from the previous pane life is dropped, never
+        -- merged.
+}
+
+rule ChangeMetricsRange {
+    when: ChangeMetricsRange(operator, direction)
+    ensures: MetricsPaneReloaded()
+
+    @guidance
+        -- `[` widens and `]` narrows the time range through the ladder
+        -- (1h, 3h, 24h, 7d; opens at 1h; clamped at both ends — a clamped
+        -- press does not reload). A range change rebuilds the batch at the
+        -- range's aggregation period and reloads under a fresh generation.
+        -- Esc closes the pane.
+}
+
 rule ScopeChangesDetected {
     when: ScopeChangesDetected(region_scope, events)
     ensures: ChangeBadgeRaised(count: events.count)
@@ -2547,6 +2620,7 @@ surface ResourceBrowser {
         ShowResourceConsoleURL(operator, resource)
         OpenResourceLogStream(operator, resource) when log_capable_type(resource.resource_type)
         OpenResourceHistory(operator, resource)
+        OpenResourceMetrics(operator, resource) when metrics_catalogued_type(resource.resource_type)
         BeginInstanceSession(operator, resource) when session_capable_type(resource.resource_type)
         OpenScopeChanges(operator)
         BeginPrefetchAll(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
@@ -2819,6 +2893,31 @@ surface EventStreamPane {
         -- deduplicate by source event id across overlapping reads. Esc closes
         -- (from the peek it first returns to the table). Async results are
         -- guarded by a pane generation bumped on open/refresh/close.
+}
+
+-- The CloudWatch metrics overlay: a 2x2 grid of preset sparkline charts for
+-- one resource row over a fixed time range.
+surface MetricsPane {
+    facing operator: Operator
+
+    exposes:
+        for chart in MetricCharts:
+            chart.label
+            chart.points
+
+    provides:
+        RefreshMetricsPane(operator)
+        ChangeMetricsRange(operator, direction)
+
+    @guidance
+        -- One overlay over one resource row: up to four preset charts laid out
+        -- in a 2x2 grid, each a sparkline of the metric's windowed series with
+        -- the latest value beside it. A header line carries the target, the
+        -- range, the chart count, and the loading state. Charts whose
+        -- dimensions did not derive are reported, not drawn. Charts degrade at
+        -- narrow widths to the latest value rather than a corrupted frame. Esc
+        -- closes. The one batched result is guarded by a pane generation
+        -- bumped on open/refresh/range-change/close.
 }
 
 -- The SSM session modal: one centered overlay walking kind selection, the
