@@ -11,7 +11,6 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/fetch"
-	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
 // A peek is a read-only YAML view of a RELATED resource (a jumpable row from
@@ -75,7 +74,7 @@ func (m *model) openPeek(typeName, identifier string, scope browseScope) tea.Cmd
 	top := m.peekTop()
 	if raw, ok := m.fetch.Cached(ref.Scope.CacheKey(), typeName, ref.Identifier); ok {
 		top.json = raw
-		top.detail.ShowRef(ref, props.PropertiesToYAML(raw))
+		top.detail.ShowJSONRef(ref, raw)
 		return nil
 	}
 	getter, err := m.priorityDetailGetterForScope(ref.Scope)
@@ -111,7 +110,7 @@ func (m *model) handlePeekDetailReady(msg peekDetailReadyMsg) {
 		entry.detail.ShowErrorRef(msg.Ref, msg.Err)
 	} else {
 		entry.json = msg.JSON
-		entry.detail.ShowRef(msg.Ref, props.PropertiesToYAML(msg.JSON))
+		entry.detail.ShowJSONRef(msg.Ref, msg.JSON)
 		// Cache under the peeked type/scope so re-peeking (and the chained
 		// related overlay's cache probe) is instant.
 		m.fetch.Store(msg.Ref.Scope.CacheKey(), msg.TypeName, msg.Ref.Identifier, msg.JSON)

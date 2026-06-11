@@ -8,6 +8,7 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
 // DetailScreen shows the pretty-printed properties JSON of a single
@@ -69,6 +70,20 @@ func (s *DetailScreen) ShowRef(ref Ref, pretty string) {
 	} else {
 		s.setBody(pretty)
 	}
+}
+
+// ShowJSON renders raw Properties JSON for identifier at display time:
+// embedded IAM policy documents (URL-encoded and/or minified JSON strings
+// with a Statement member) expand into indented YAML blocks. This is the
+// shared render seam for the detail view and peeks; the transform is
+// render-only — the raw JSON the caller holds (fetch cache, peek chaining,
+// edit seeds, exports) is never reshaped.
+func (s *DetailScreen) ShowJSON(identifier, raw string) {
+	s.ShowJSONRef(Ref{Scope: s.scope, Identifier: identifier}, raw)
+}
+
+func (s *DetailScreen) ShowJSONRef(ref Ref, raw string) {
+	s.ShowRef(ref, props.PropertiesToDisplayYAML(raw))
 }
 
 // showError renders a fetch error for identifier in place of the content, so a
