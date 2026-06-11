@@ -34,6 +34,12 @@ type sqsRedriverAPI = awsclient.SQSRedriver
 
 // --- end SQS ---
 
+// --- SNS (service wave: extras) ---
+type snsPublisherAPI = awsclient.SNSPublisher
+type snsTopicAttributerAPI = awsclient.SNSTopicAttributer
+
+// --- end SNS ---
+
 func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
 	items := make([]list.Item, 0, len(types))
 	for _, t := range types {
@@ -111,6 +117,10 @@ type providers struct {
 	sqsRedriver func(*awsSession) sqsRedriverAPI
 	// --- end SQS ---
 	s3 func(*awsSession) s3ObjectAPI
+	// --- SNS (service wave: extras) ---
+	snsPublisher  func(*awsSession) snsPublisherAPI
+	snsAttributer func(*awsSession) snsTopicAttributerAPI
+	// --- end SNS ---
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -234,6 +244,18 @@ func (m *model) sqsRedriverActive() sqsRedriverAPI {
 func (m *model) s3ObjectClient() s3ObjectAPI {
 	return resolveActive(m, m.providers.s3, (*contexts.RegionRuntime).S3ObjectClient, (*awsSession).s3ObjectClient, false)
 }
+
+// --- SNS (service wave: extras) ---
+
+func (m *model) snsPublisherActive() snsPublisherAPI {
+	return resolveActive(m, m.providers.snsPublisher, (*contexts.RegionRuntime).SNSPublisher, (*awsSession).snsPublisher, false)
+}
+
+func (m *model) snsTopicAttributerActive() snsTopicAttributerAPI {
+	return resolveActive(m, m.providers.snsAttributer, (*contexts.RegionRuntime).SNSTopicAttributer, (*awsSession).snsTopicAttributer, false)
+}
+
+// --- end SNS ---
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {
 	if len(m.activeGroupMembers) == 0 {

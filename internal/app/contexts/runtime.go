@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
+	snssdk "github.com/aws/aws-sdk-go-v2/service/sns"
 	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
@@ -153,6 +154,10 @@ type RegionRuntime struct {
 	// --- end SQS ---
 	s3    *s3sdk.Client
 	s3Key awsclient.ClientKey
+	// --- SNS (service wave: extras) ---
+	snsSvc *snssdk.Client
+	snsKey awsclient.ClientKey
+	// --- end SNS ---
 }
 
 func (r *RegionRuntime) ID() config.RegionScopeID {
@@ -407,6 +412,33 @@ func (r *RegionRuntime) S3ObjectClient() awsclient.S3Client {
 	c := r.s3Client()
 	return awsclient.S3Adapter{Client: c, Presign: s3sdk.NewPresignClient(c)}
 }
+
+// --- SNS (service wave: extras) ---
+
+func (r *RegionRuntime) snsClient() *snssdk.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.snsSvc == nil || r.snsKey != key {
+		opts := snssdk.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "SNS")
+		r.snsSvc = snssdk.New(opts)
+		r.snsKey = key
+	}
+	return r.snsSvc
+}
+
+func (r *RegionRuntime) SNSPublisher() awsclient.SNSPublisher {
+	return awsclient.SNSClient{SNS: r.snsClient()}
+}
+
+func (r *RegionRuntime) SNSTopicAttributer() awsclient.SNSTopicAttributer {
+	return awsclient.SNSClient{SNS: r.snsClient()}
+}
+
+// --- end SNS ---
 
 func describeScopeRef(ref config.ScopeRef) string {
 	if ref.Kind == "" && ref.ID == "" {

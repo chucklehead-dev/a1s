@@ -158,6 +158,18 @@ func (m *model) s3ObjectClientForScope(scope browseScope) (s3ObjectAPI, error) {
 	return resolveForScope(m, scope, m.providers.s3, (*contexts.RegionRuntime).S3ObjectClient, m.s3ObjectClient)
 }
 
+// --- SNS (service wave: extras) ---
+
+func (m *model) snsPublisherForScope(scope browseScope) (snsPublisherAPI, error) {
+	return resolveForScope(m, scope, m.providers.snsPublisher, (*contexts.RegionRuntime).SNSPublisher, m.snsPublisherActive)
+}
+
+func (m *model) snsTopicAttributerForScope(scope browseScope) (snsTopicAttributerAPI, error) {
+	return resolveForScope(m, scope, m.providers.snsAttributer, (*contexts.RegionRuntime).SNSTopicAttributer, m.snsTopicAttributerActive)
+}
+
+// --- end SNS ---
+
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
 	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {
