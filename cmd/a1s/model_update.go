@@ -131,6 +131,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleResumeSession()
 	}
 
+	if cmd, handled := m.handleS3Messages(msg); handled {
+		return m, cmd
+	}
+
 	if cmd, handled := m.handleMutateMessages(msg); handled {
 		return m, cmd
 	}
@@ -331,6 +335,13 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.openTypePalette(), true
 	}
 
+	// S3 browser object-row ACTIONS (open/props/presign/new/upload/export/delete)
+	// dispatch before the browser screen sees the key, so an action key never
+	// reaches the object table. Navigation/enter/esc/filter/marks fall through.
+	if cmd, handled := m.handleS3BrowserKeys(msg); handled {
+		return cmd, true
+	}
+
 	return m.handleBrowserKeys(msg)
 }
 
@@ -376,6 +387,10 @@ func (m *model) textEntryFocused() bool {
 		return m.browse.Detail.SearchFocused()
 	case screenContextTable:
 		return m.contexts.TableTextEntryFocused()
+	case screenS3Browser:
+		// The S3 browser's `/` filter or an open key/path write prompt: typed
+		// characters belong to the input, not to single-char hotkeys.
+		return m.s3.TextEntryFocused()
 	}
 	return false
 }

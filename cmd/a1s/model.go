@@ -9,6 +9,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
@@ -33,6 +34,9 @@ const (
 	screenResourceList
 	screenResourceDetail
 	screenContextTable
+	// screenS3Browser is the S3 prefix-aware object browser opened by drilling
+	// (enter) into an AWS::S3::Bucket row (service-wave slice 2, svc/s3 cluster).
+	screenS3Browser
 
 	// screenEnd marks the end of the enum for registry-completeness tests; keep
 	// it last when adding screens.
@@ -64,6 +68,11 @@ const (
 	overlayTagEditor
 	overlaySession
 	overlayInvoke
+	// overlayS3Object is the read-only S3 object viewer (o) / props detail (y)
+	// layered over the S3 browser (service-wave slice 2, svc/s3 cluster).
+	overlayS3Object
+	// overlayS3FilePicker is the local-file picker for the S3 upload (U) flow.
+	overlayS3FilePicker
 	overlayHelp
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
@@ -95,6 +104,8 @@ type model struct {
 	metrics             metrics.Component  // the metrics cluster (internal/app/metrics): CloudWatch metrics pane
 	sessions            sessions.Component // the sessions cluster (internal/app/sessions): SSM session modal + plugin handoff
 	lambdaInvoke        invoke.Component   // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
+	s3                  svcs3.Component    // the svc/s3 cluster (internal/app/svc/s3): prefix-aware object browser + viewer
+	s3Write             s3WriteFlow        // app-side state for the S3 editor/upload write flows (key prompt, picked path)
 	typeStore           *typecache.Cache   // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache  // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
@@ -204,6 +215,11 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	m.lambdaInvoke = invoke.New(invoke.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
+	})
+	m.s3 = svcs3.New(svcs3.Options{
+		Keys:         appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles:       m.styles,
+		MaxViewBytes: cfg.S3Config().MaxViewBytes,
 	})
 	m.contexts.Init(cfg, rt.Creds)
 	m.resourceType = newResourceTypeScreen()

@@ -94,6 +94,21 @@ func (s *BrowserScreen) View() string {
 	return b.String()
 }
 
+// ViewWithPrompt renders the browser body, replacing the footer with the active
+// write prompt when one is open (key/path entry or delete confirm).
+func (c *Component) BrowserView() string {
+	if c.Prompt.Active() {
+		var b strings.Builder
+		b.WriteString(c.Browser.headerLine())
+		b.WriteByte('\n')
+		b.WriteString(c.Browser.Tbl.View())
+		b.WriteByte('\n')
+		b.WriteString(c.Prompt.View())
+		return b.String()
+	}
+	return c.Browser.View()
+}
+
 func (s *BrowserScreen) headerLine() string {
 	crumb := strings.Join(s.Breadcrumb(), " › ")
 	header := "s3://" + crumb

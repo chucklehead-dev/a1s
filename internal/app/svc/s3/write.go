@@ -80,6 +80,20 @@ func (c *Component) HandleWriteResult(h Host, msg WriteResultMsg) tea.Cmd {
 	return tea.Batch(busy, ListCmd(c.client, s.Gen, s.Bucket, s.ActivePrefix(), ""))
 }
 
+// HandleExportResult applies a single-object export outcome (gen-guarded).
+func (c *Component) HandleExportResult(h Host, msg ExportResultMsg) tea.Cmd {
+	if msg.Gen != c.Browser.Gen {
+		return nil
+	}
+	busy := h.SetBusy(false)
+	if msg.Err != nil {
+		h.ShowS3Error("Export failed", "GetObject", c.Browser.Bucket, c.Browser.ActivePrefix(), msg.Err)
+		return busy
+	}
+	h.SetStatus("exported " + msg.Key + " to " + msg.Dest)
+	return busy
+}
+
 func writeOpName(op WriteOp) string {
 	switch op {
 	case OpPutObject:

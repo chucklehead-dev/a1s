@@ -36,15 +36,40 @@ func (c *Component) UpdateBrowser(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Browser
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
+		// A write prompt (key/path entry or delete confirm) captures keys first.
+		if c.Prompt.Active() {
+			return c.handlePromptKey(h, msg)
+		}
 		return c.handleBrowserKey(h, msg)
 	case ListResultMsg:
 		return c.handleListResult(h, msg)
+	case WriteResultMsg:
+		return c.HandleWriteResult(h, msg)
+	case ExportResultMsg:
+		return c.HandleExportResult(h, msg)
+	case PresignResultMsg:
+		return c.HandlePresignResult(h, msg)
 	default:
 		_ = msg
 	}
 	var cmd tea.Cmd
 	s.Tbl, cmd = s.Tbl.Update(msg)
 	return cmd
+}
+
+// handlePromptKey routes a key to the open write prompt and acts on the resolved
+// intent (submit -> run the AWS command, cancel -> close).
+func (c *Component) handlePromptKey(h Host, msg tea.KeyPressMsg) tea.Cmd {
+	switch c.Prompt.updatePrompt(msg) {
+	case IntentSubmit:
+		return c.ResolveSubmittedPrompt(h)
+	case IntentCancel:
+		c.Prompt.reset()
+		h.SetStatus("")
+		return nil
+	default:
+		return nil
+	}
 }
 
 func (c *Component) handleBrowserKey(h Host, msg tea.KeyPressMsg) tea.Cmd {
@@ -167,6 +192,20 @@ func (c *Component) handleListResult(h Host, msg ListResultMsg) tea.Cmd {
 // FilterFocused reports whether the `/` filter prompt is capturing input, so the
 // shell suppresses global single-char hotkeys while filtering.
 func (c *Component) FilterFocused() bool { return c.Browser.filtering }
+
+// TextEntryFocused reports whether ANY of the browser's text inputs (the `/`
+// filter or an open key/path write prompt) is capturing keystrokes, so the
+// shell suppresses global single-char hotkeys. The delete-confirm prompt is a
+// y/n modal (no text entry) and is excluded.
+func (c *Component) TextEntryFocused() bool {
+	return c.Browser.filtering || c.Prompt.TextEntryFocused()
+}
+
+// SetBrowserSize sizes the browser table and the write prompt together.
+func (c *Component) SetBrowserSize(w, h int) {
+	c.Browser.SetSize(w, h)
+	c.Prompt.SetSize(w, h)
+}
 
 // isMarkKey / isClearMarksKey mirror the resource-list mark vocabulary (space /
 // ctrl+\) so marking behaves identically in the object browser.

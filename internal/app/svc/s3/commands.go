@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -249,6 +250,45 @@ func DeleteMarkedCmd(client awsclient.S3ObjectWriter, gen int, bucket string, ke
 			return WriteResultMsg{Gen: gen, Op: OpDeleteMarked, Bucket: bucket, Err: deleteErrors(out.Errors)}
 		}
 		return WriteResultMsg{Gen: gen, Op: OpDeleteMarked, Bucket: bucket, N: len(keys)}
+	}
+}
+
+// ExportResultMsg reports a single-object export (download to a local path).
+type ExportResultMsg struct {
+	Gen   int
+	Key   string
+	Dest  string
+	Count int
+	Err   error
+}
+
+// ExportObjectCmd downloads one object to a local path (the single-marked export
+// flow; the typed filename wins). It refuses to overwrite an existing file
+// (O_EXCL), mirroring the export engine's ownership caution.
+func ExportObjectCmd(client awsclient.S3ObjectReader, gen int, bucket, key, dest string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+		defer cancel()
+		out, err := client.GetObject(ctx, &s3sdk.GetObjectInput{
+			Bucket: aws.String(bucket),
+			Key:    aws.String(key),
+		})
+		if err != nil {
+			return ExportResultMsg{Gen: gen, Key: key, Dest: dest, Err: err}
+		}
+		body, err := awsclient.DrainBody(out.Body)
+		if err != nil {
+			return ExportResultMsg{Gen: gen, Key: key, Dest: dest, Err: err}
+		}
+		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return ExportResultMsg{Gen: gen, Key: key, Dest: dest, Err: err}
+		}
+		defer f.Close()
+		if _, err := f.Write(body); err != nil {
+			return ExportResultMsg{Gen: gen, Key: key, Dest: dest, Err: err}
+		}
+		return ExportResultMsg{Gen: gen, Key: key, Dest: dest, Count: 1}
 	}
 }
 

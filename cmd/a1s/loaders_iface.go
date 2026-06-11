@@ -24,6 +24,7 @@ type liveTailStarter = awsclient.LiveTailStarter
 type metricsGetter = awsclient.MetricsGetter
 type ssmSessionAPI = awsclient.SSMSessionAPI
 type lambdaInvokerAPI = awsclient.LambdaInvoker
+type s3ObjectAPI = awsclient.S3Client
 
 func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
 	items := make([]list.Item, 0, len(types))
@@ -95,6 +96,7 @@ type providers struct {
 	metrics   func(*awsSession) metricsGetter
 	ssm       func(*awsSession) ssmSessionAPI
 	lambda    func(*awsSession) lambdaInvokerAPI
+	s3        func(*awsSession) s3ObjectAPI
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -189,6 +191,10 @@ func (m *model) ssmSessions() ssmSessionAPI {
 
 func (m *model) lambdaInvoker() lambdaInvokerAPI {
 	return resolveActive(m, m.providers.lambda, (*contexts.RegionRuntime).LambdaInvoker, (*awsSession).lambdaInvoker, false)
+}
+
+func (m *model) s3ObjectClient() s3ObjectAPI {
+	return resolveActive(m, m.providers.s3, (*contexts.RegionRuntime).S3ObjectClient, (*awsSession).s3ObjectClient, false)
 }
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {

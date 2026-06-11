@@ -171,6 +171,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"CloudWatch & CloudTrail", 2}, // logs, history (follow/:changes are spliced in by helpServiceSections, not here)
 		{"EC2", 1},                     // session
 		{"Lambda", 1},                  // invoke
+		{"S3", 1},                      // bucket drill (enter)
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)

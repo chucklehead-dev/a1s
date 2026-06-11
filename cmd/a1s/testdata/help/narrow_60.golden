@@ -37,8 +37,8 @@ Region:     us-east-1
 │<!> ssm session (SSM-managed instances only)              │
 │── Lambda ────────────────────────────────────────────────│
 │<i> invoke (Lambda function rows only)                    │
-│                                                          │
-│                                                          │
+│── S3 ────────────────────────────────────────────────────│
+│<enter> select (drill into bucket objects)                │
 └──────────────────────────────────────────────────────────┘
  <help>    <AWS::EC2::Instance>                             
 ↑/↓/←/→ h/j/k/l scroll • esc back • ? help                  

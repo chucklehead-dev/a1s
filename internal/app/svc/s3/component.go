@@ -33,6 +33,7 @@ type Component struct {
 	Session Session
 	Browser BrowserScreen
 	View    ObjectView
+	Prompt  WritePrompt
 
 	// client is the resolved origin-scope S3 client for the open browser, set on
 	// OpenBrowser and read by the command factories. The cluster never holds
@@ -62,6 +63,7 @@ func New(o Options) Component {
 		Session: Session{Keys: o.Keys, Styles: o.Styles, MaxViewBytes: o.MaxViewBytes},
 		Browser: newBrowserScreen(),
 		View:    newObjectView(),
+		Prompt:  WritePrompt{styles: o.Styles},
 	}
 }
 
