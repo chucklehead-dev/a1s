@@ -561,7 +561,7 @@ entity MutationRequest {
     operation: MutationOp
     region_scope: RegionScope
     resource_type: ResourceType
-    status: in_progress | succeeded | failed
+    status: mr_submitted | mr_succeeded | mr_failed
     identifier: String?
     create_draft: CreateDraft?
     edit_draft: EditDraft?
@@ -569,9 +569,9 @@ entity MutationRequest {
     tag_batch: TagBatch?
 
     transitions status {
-        in_progress -> succeeded
-        in_progress -> failed
-        terminal: succeeded, failed
+        mr_submitted -> mr_succeeded
+        mr_submitted -> mr_failed
+        terminal: mr_succeeded, mr_failed
     }
 }
 
@@ -1683,7 +1683,7 @@ rule ConfirmResourceCreation {
         region_scope: draft.region_scope,
         resource_type: draft.resource_type,
         create_draft: draft,
-        status: in_progress
+        status: mr_submitted
     )
 
     @guidance
@@ -1720,7 +1720,7 @@ rule ConfirmResourceUpdate {
         resource_type: draft.resource.resource_type,
         identifier: draft.resource.identifier,
         edit_draft: draft,
-        status: in_progress
+        status: mr_submitted
     )
 
     @guidance
@@ -1776,18 +1776,18 @@ rule ConfirmDeleteBatch {
                 resource_type: resource.resource_type,
                 identifier: resource.identifier,
                 delete_batch: batch,
-                status: in_progress
+                status: mr_submitted
             )
 }
 
 rule DeleteBatchRequestFails {
     when: RequestFailed(request, reason)
-    requires: request.status = in_progress
+    requires: request.status = mr_submitted
     requires: request.operation = delete
     requires: request.delete_batch != null
     requires: not request.delete_batch.ignore_further_errors
     ensures:
-        request.status = failed
+        request.status = mr_failed
         request.delete_batch.status = paused_on_error
         request.delete_batch.failed_resource = Resource{
             identifier: request.identifier,
@@ -1804,12 +1804,12 @@ rule DeleteBatchRequestFails {
 
 rule DeleteBatchRequestFailsIgnored {
     when: RequestFailed(request, reason)
-    requires: request.status = in_progress
+    requires: request.status = mr_submitted
     requires: request.operation = delete
     requires: request.delete_batch != null
     requires: request.delete_batch.ignore_further_errors
     ensures:
-        request.status = failed
+        request.status = mr_failed
         DeleteFailureRecorded(
             batch: request.delete_batch,
             region_scope: request.region_scope,
@@ -1834,7 +1834,7 @@ rule ResolveDeleteBatchFailure {
                     resource_type: resource.resource_type,
                     identifier: resource.identifier,
                     delete_batch: batch,
-                    status: in_progress
+                    status: mr_submitted
                 )
         if decision = continue:
             batch.status = running
@@ -1845,7 +1845,7 @@ rule ResolveDeleteBatchFailure {
                     resource_type: resource.resource_type,
                     identifier: resource.identifier,
                     delete_batch: batch,
-                    status: in_progress
+                    status: mr_submitted
                 )
 }
 
@@ -1885,7 +1885,7 @@ rule ConfirmTagBatch {
                 resource_type: resource.resource_type,
                 identifier: resource.identifier,
                 tag_batch: batch,
-                status: in_progress
+                status: mr_submitted
             )
 
     @guidance
@@ -1903,12 +1903,12 @@ rule ConfirmTagBatch {
 
 rule TagBatchRequestFails {
     when: RequestFailed(request, reason)
-    requires: request.status = in_progress
+    requires: request.status = mr_submitted
     requires: request.operation = update
     requires: request.tag_batch != null
     requires: not request.tag_batch.ignore_further_errors
     ensures:
-        request.status = failed
+        request.status = mr_failed
         request.tag_batch.status = paused_on_error
         request.tag_batch.failed_resource = Resource{
             identifier: request.identifier,
@@ -1925,12 +1925,12 @@ rule TagBatchRequestFails {
 
 rule TagBatchRequestFailsIgnored {
     when: RequestFailed(request, reason)
-    requires: request.status = in_progress
+    requires: request.status = mr_submitted
     requires: request.operation = update
     requires: request.tag_batch != null
     requires: request.tag_batch.ignore_further_errors
     ensures:
-        request.status = failed
+        request.status = mr_failed
         TagFailureRecorded(
             batch: request.tag_batch,
             region_scope: request.region_scope,
@@ -1955,7 +1955,7 @@ rule ResolveTagBatchFailure {
                     resource_type: resource.resource_type,
                     identifier: resource.identifier,
                     tag_batch: batch,
-                    status: in_progress
+                    status: mr_submitted
                 )
         if decision = continue:
             batch.status = running
@@ -1966,7 +1966,7 @@ rule ResolveTagBatchFailure {
                     resource_type: resource.resource_type,
                     identifier: resource.identifier,
                     tag_batch: batch,
-                    status: in_progress
+                    status: mr_submitted
                 )
 
     @guidance
@@ -1979,9 +1979,9 @@ rule ResolveTagBatchFailure {
 
 rule MutationSucceeds {
     when: RequestSucceeded(request)
-    requires: request.status = in_progress
+    requires: request.status = mr_submitted
     ensures:
-        request.status = succeeded
+        request.status = mr_succeeded
         if request.operation = delete:
             let target = Resource{
                 identifier: request.identifier,
@@ -2015,11 +2015,11 @@ rule MutationSucceeds {
 
 rule MutationFails {
     when: RequestFailed(request, reason)
-    requires: request.status = in_progress
+    requires: request.status = mr_submitted
     requires: request.operation in {create, update}
     requires: request.tag_batch = null
     ensures:
-        request.status = failed
+        request.status = mr_failed
         if exists request.create_draft:
             CreateRejected(draft: request.create_draft, reason: reason)
         if exists request.edit_draft:
@@ -3442,13 +3442,13 @@ entity KinesisProduceRequest {
     operator: Operator
     stream: KinesisStream
     partition_key: String
-    status: confirming | in_progress | succeeded | failed
+    status: confirming | kp_producing | kp_succeeded | kp_failed
 
     transitions status {
-        confirming -> in_progress
-        in_progress -> succeeded
-        in_progress -> failed
-        terminal: succeeded, failed
+        confirming -> kp_producing
+        kp_producing -> kp_succeeded
+        kp_producing -> kp_failed
+        terminal: kp_succeeded, kp_failed
     }
 }
 
@@ -3500,13 +3500,13 @@ entity DynamoQuery {
 entity DynamoScan {
     operator: Operator
     table: Resource
-    status: warning | scanning | done
+    status: warning | ds_scanning | ds_done
     generation: Integer
 
     transitions status {
-        warning -> scanning
-        scanning -> done
-        terminal: done
+        warning -> ds_scanning
+        ds_scanning -> ds_done
+        terminal: ds_done
     }
 }
 
@@ -3560,14 +3560,14 @@ entity SqsPoll {
     mode: PollMode
     max_messages: Integer
     wait_seconds: Integer
-    status: polling | displaying | done
+    status: polling | sp_displaying | sp_done
     generation: Integer
 
     transitions status {
-        polling -> displaying
-        polling -> done
-        displaying -> done
-        terminal: done
+        polling -> sp_displaying
+        polling -> sp_done
+        sp_displaying -> sp_done
+        terminal: sp_done
     }
 }
 
@@ -3577,13 +3577,13 @@ entity DynamoWriteRequest {
     operator: Operator
     table: Resource
     operation: DynamoWriteOp
-    status: confirming | in_progress | succeeded | failed
+    status: confirming | dw_writing | dw_succeeded | dw_failed
 
     transitions status {
-        confirming -> in_progress
-        in_progress -> succeeded
-        in_progress -> failed
-        terminal: succeeded, failed
+        confirming -> dw_writing
+        dw_writing -> dw_succeeded
+        dw_writing -> dw_failed
+        terminal: dw_succeeded, dw_failed
     }
 }
 
@@ -3597,13 +3597,13 @@ entity SqsRequest {
     queue: Queue
     operation: SqsWriteOp
     receipt_handle: String?
-    status: confirming | in_progress | succeeded | failed
+    status: confirming | sqs_sending | sqs_succeeded | sqs_failed
 
     transitions status {
-        confirming -> in_progress
-        in_progress -> succeeded
-        in_progress -> failed
-        terminal: succeeded, failed
+        confirming -> sqs_sending
+        sqs_sending -> sqs_succeeded
+        sqs_sending -> sqs_failed
+        terminal: sqs_succeeded, sqs_failed
     }
 }
 
@@ -3746,12 +3746,12 @@ rule BeginDynamoScan {
 rule ConfirmDynamoScan {
     when: ConfirmDynamoScan(operator, scan)
     requires: scan.status = warning
-    ensures: scan.status = scanning
+    ensures: scan.status = ds_scanning
 }
 
 rule DynamoScanPageLoaded {
     when: DynamoScanPageLoaded(scan, items)
-    requires: scan.status = scanning
+    requires: scan.status = ds_scanning
     ensures: DynamoScanResultsChanged(scan: scan)
 
     @guidance
@@ -3761,8 +3761,8 @@ rule DynamoScanPageLoaded {
 
 rule FinishDynamoScan {
     when: FinishDynamoScan(operator, scan)
-    requires: scan.status = scanning
-    ensures: scan.status = done
+    requires: scan.status = ds_scanning
+    ensures: scan.status = ds_done
 }
 
 rule ViewDynamoItem {
@@ -3814,7 +3814,7 @@ rule OpenSqsPoll {
 rule SqsMessagesReceived {
     when: SqsMessagesReceived(poll, messages)
     requires: poll.status = polling
-    ensures: poll.status = displaying
+    ensures: poll.status = sp_displaying
 
     @guidance
         -- PEEK semantics: the messages are now invisible to other consumers
@@ -3826,13 +3826,13 @@ rule SqsMessagesReceived {
 rule SqsPollEmpty {
     when: SqsPollEmpty(poll)
     requires: poll.status = polling
-    ensures: poll.status = done
+    ensures: poll.status = sp_done
 }
 
 rule CloseSqsPoll {
     when: CloseSqsPoll(operator, poll)
-    requires: poll.status = displaying
-    ensures: poll.status = done
+    requires: poll.status = sp_displaying
+    ensures: poll.status = sp_done
 
     @guidance
         -- Closing the poll surface ends the session. Peeked messages reappear
@@ -3843,7 +3843,7 @@ rule BeginConsumeMessage {
     when: BeginConsumeMessage(operator, poll, message)
     requires:
         not poll.queue.origin_scope.read_only
-        poll.status = displaying
+        poll.status = sp_displaying
     ensures:
         SqsRequest.created(
             operator: operator,
@@ -3861,7 +3861,7 @@ rule BeginConsumeMessage {
 rule ConfirmKinesisProduce {
     when: ConfirmKinesisProduce(operator, request)
     requires: request.status = confirming
-    ensures: request.status = in_progress
+    ensures: request.status = kp_producing
 }
 
 rule BeginDynamoCreate {
@@ -3899,19 +3899,19 @@ rule BeginSqsSend {
 rule ConfirmDynamoWrite {
     when: ConfirmDynamoWrite(operator, request)
     requires: request.status = confirming
-    ensures: request.status = in_progress
+    ensures: request.status = dw_writing
 }
 
 rule KinesisProduceSucceeded {
     when: KinesisProduceSucceeded(request)
-    requires: request.status = in_progress
-    ensures: request.status = succeeded
+    requires: request.status = kp_producing
+    ensures: request.status = kp_succeeded
 }
 
 rule DynamoWriteSucceeded {
     when: DynamoWriteSucceeded(request)
-    requires: request.status = in_progress
-    ensures: request.status = succeeded
+    requires: request.status = dw_writing
+    ensures: request.status = dw_succeeded
 }
 
 rule BeginSqsRedrive {
@@ -3933,7 +3933,7 @@ rule BeginSqsRedrive {
 rule ConfirmSqsRequest {
     when: ConfirmSqsRequest(operator, request)
     requires: request.status = confirming
-    ensures: request.status = in_progress
+    ensures: request.status = sqs_sending
 
     @guidance
         -- Consume, send, and redrive all route through the shared confirm
@@ -3942,26 +3942,26 @@ rule ConfirmSqsRequest {
 
 rule SqsRequestSucceeded {
     when: SqsRequestSucceeded(request)
-    requires: request.status = in_progress
-    ensures: request.status = succeeded
+    requires: request.status = sqs_sending
+    ensures: request.status = sqs_succeeded
 }
 
 rule KinesisProduceFailed {
     when: KinesisProduceFailed(request, reason)
-    requires: request.status = in_progress
-    ensures: request.status = failed
+    requires: request.status = kp_producing
+    ensures: request.status = kp_failed
 }
 
 rule DynamoWriteFailed {
     when: DynamoWriteFailed(request, reason)
-    requires: request.status = in_progress
-    ensures: request.status = failed
+    requires: request.status = dw_writing
+    ensures: request.status = dw_failed
 }
 
 rule SqsRequestFailed {
     when: SqsRequestFailed(request, reason)
-    requires: request.status = in_progress
-    ensures: request.status = failed
+    requires: request.status = sqs_sending
+    ensures: request.status = sqs_failed
 }
 
 ------------------------------------------------------------
@@ -4318,13 +4318,13 @@ entity S3WriteRequest {
     bucket: Bucket
     operation: S3WriteOp
     keys: List<String>
-    status: confirming | in_progress | succeeded | failed
+    status: confirming | s3_writing | s3_succeeded | s3_failed
 
     transitions status {
-        confirming -> in_progress
-        in_progress -> succeeded
-        in_progress -> failed
-        terminal: succeeded, failed
+        confirming -> s3_writing
+        s3_writing -> s3_succeeded
+        s3_writing -> s3_failed
+        terminal: s3_succeeded, s3_failed
     }
 }
 
@@ -4454,7 +4454,7 @@ rule DeleteMarkedS3Objects {
 rule ConfirmS3Write {
     when: ConfirmS3Write(operator, request)
     requires: request.status = confirming
-    ensures: request.status = in_progress
+    ensures: request.status = s3_writing
 
     @guidance
         -- Write actions route through the shared confirm overlay; on confirm
@@ -4463,16 +4463,16 @@ rule ConfirmS3Write {
 
 rule S3WriteSucceeded {
     when: S3WriteSucceeded(request)
-    requires: request.status = in_progress
+    requires: request.status = s3_writing
     ensures:
-        request.status = succeeded
+        request.status = s3_succeeded
         S3ListingChanged(bucket: request.bucket, prefix: "")
 }
 
 rule S3WriteFailed {
     when: S3WriteFailed(request, reason)
-    requires: request.status = in_progress
-    ensures: request.status = failed
+    requires: request.status = s3_writing
+    ensures: request.status = s3_failed
 }
 
 ------------------------------------------------------------
@@ -4652,13 +4652,13 @@ entity SFNStartRequest {
     machine: StateMachine
     input_json: String
     execution_arn: String?
-    status: confirming | in_progress | succeeded | failed
+    status: confirming | sfn_executing | sfn_succeeded | sfn_failed
 
     transitions status {
-        confirming -> in_progress
-        in_progress -> succeeded
-        in_progress -> failed
-        terminal: succeeded, failed
+        confirming -> sfn_executing
+        sfn_executing -> sfn_succeeded
+        sfn_executing -> sfn_failed
+        terminal: sfn_succeeded, sfn_failed
     }
 }
 
@@ -4717,7 +4717,7 @@ rule BeginSFNStartExecution {
 rule SFNStartExecutionSubmitted {
     when: SFNStartExecutionSubmitted(operator, request)
     requires: request.status = confirming
-    ensures: request.status = in_progress
+    ensures: request.status = sfn_executing
 
     @guidance
         -- After the editor closes with a non-empty body, StartExecution fires.
@@ -4726,17 +4726,17 @@ rule SFNStartExecutionSubmitted {
 
 rule SFNStartExecutionSucceeded {
     when: SFNStartExecutionSucceeded(request, execution_arn)
-    requires: request.status = in_progress
+    requires: request.status = sfn_executing
     ensures:
-        request.status = succeeded
+        request.status = sfn_succeeded
         request.execution_arn = execution_arn
         SFNExecutionsChanged(machine: request.machine)
 }
 
 rule SFNStartExecutionFailed {
     when: SFNStartExecutionFailed(request, reason)
-    requires: request.status = in_progress
-    ensures: request.status = failed
+    requires: request.status = sfn_executing
+    ensures: request.status = sfn_failed
 }
 
 ------------------------------------------------------------
@@ -5086,16 +5086,16 @@ entity SnsPublishRequest {
     subject: String?
     message_group_id: String?
     deduplication_id: String?
-    status: form | editing | confirming | in_progress | succeeded | failed
+    status: form | editing | sns_confirming | sns_publishing | sns_succeeded | sns_failed
     generation: Integer
 
     transitions status {
         form -> editing
-        editing -> confirming
-        confirming -> in_progress
-        in_progress -> succeeded
-        in_progress -> failed
-        terminal: succeeded, failed
+        editing -> sns_confirming
+        sns_confirming -> sns_publishing
+        sns_publishing -> sns_succeeded
+        sns_publishing -> sns_failed
+        terminal: sns_succeeded, sns_failed
     }
 }
 
@@ -5134,7 +5134,7 @@ rule SnsPublishEditorOpened {
 rule SnsBodyEdited {
     when: SnsBodyEdited(operator, request)
     requires: request.status = editing
-    ensures: request.status = confirming
+    ensures: request.status = sns_confirming
 
     @guidance
         -- Editor exit with a non-empty body advances to the confirm step.
@@ -5143,14 +5143,14 @@ rule SnsBodyEdited {
 
 rule ConfirmSnsPublish {
     when: ConfirmSnsPublish(operator, request)
-    requires: request.status = confirming
-    ensures: request.status = in_progress
+    requires: request.status = sns_confirming
+    ensures: request.status = sns_publishing
 }
 
 rule CancelSnsPublish {
     when: CancelSnsPublish(operator, request)
-    requires: request.status != in_progress
-    ensures: request.status = failed
+    requires: request.status != sns_publishing
+    ensures: request.status = sns_failed
 
     @guidance
         -- Esc or 'n' at any pre-submission step cancels the publish.
@@ -5158,14 +5158,14 @@ rule CancelSnsPublish {
 
 rule SnsPublishSucceeded {
     when: SnsPublishSucceeded(request, message_id)
-    requires: request.status = in_progress
-    ensures: request.status = succeeded
+    requires: request.status = sns_publishing
+    ensures: request.status = sns_succeeded
 }
 
 rule SnsPublishFailed {
     when: SnsPublishFailed(request, reason)
-    requires: request.status = in_progress
-    ensures: request.status = failed
+    requires: request.status = sns_publishing
+    ensures: request.status = sns_failed
 }
 
 ------------------------------------------------------------
@@ -5215,6 +5215,7 @@ surface SnsPublishForm {
 
     provides:
         SnsPublishEditorOpened(operator, request)
+        SnsBodyEdited(operator, request)
         CancelSnsPublish(operator, request)
 
     @guidance
