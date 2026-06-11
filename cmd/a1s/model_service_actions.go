@@ -1,0 +1,160 @@
+package main
+
+// Slice 1 of the service wave: the registered row actions. This is the proof
+// that the ServiceAction seam (service_actions.go) preserves shipped behaviour
+// — the already-released CloudWatch logs (l), CloudTrail history (H), metrics
+// (M), SSM session (!), Lambda invoke (i), and copy-identifier (Y) actions move
+// out of the hand-written handleRowActionKeys switch and onto the table, with
+// no behaviour change. Every existing session/invoke/copy/streams/metrics test
+// stays green against this dispatch.
+//
+// Each entry's Applies is the SAME type gate the *Available helper enforced;
+// each Factory is the SAME open helper, returning handled=true so the gated key
+// is consumed (matching the pre-port switch, where a matched-but-gated key
+// returned handled=true and did not fall through). When Applies is false the
+// key never reaches the entry, so it falls through to the screen — preserving
+// overloads like l = logs on log-capable types, column-pan elsewhere.
+
+import (
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/chucklehead-dev/a1s/internal/app/invoke"
+	"github.com/chucklehead-dev/a1s/internal/app/sessions"
+	"github.com/chucklehead-dev/a1s/internal/app/streams"
+)
+
+// serviceActions is the flat registry table. Order is help-display and
+// dispatch-walk order: logs/history/metrics first (the CloudWatch family), then
+// the type-specific EC2/Lambda actions, then copy-identifier (type-agnostic,
+// help lives in the Resource Table section so it carries no service Section).
+//
+// Future service features append entries here (and a cluster package). This is
+// the only shared-file contention point named in the design's parallel-slice
+// plan; keep appends small.
+var serviceActions = []ServiceAction{
+	{
+		KeyFor:   func(km keyMap) key.Binding { return km.Logs },
+		Applies:  func(m *model, typeName string) bool { return logCapableType(typeName) },
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchLogStream() },
+		Section:  "CloudWatch & CloudTrail",
+		HelpNote: "log-capable types only",
+	},
+	{
+		KeyFor:   func(km keyMap) key.Binding { return km.History },
+		Applies:  func(m *model, typeName string) bool { return m.state == screenResourceList },
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchTrailStream() },
+		Section:  "CloudWatch & CloudTrail",
+		HelpNote: "any row",
+	},
+	{
+		KeyFor: func(km keyMap) key.Binding { return km.Metrics },
+		// Applies is list-screen, NOT catalog-gated: the pre-port switch claimed
+		// M on any list row and let openMetrics set the "no metrics catalogued"
+		// status note for an uncatalogued type. The catalog check lives in the
+		// Factory's openMetrics, preserving that no-op-with-status behaviour.
+		Applies: func(m *model, typeName string) bool { return m.state == screenResourceList },
+		Factory: func(m *model) (tea.Cmd, bool) { return m.dispatchMetrics() },
+		// No Section: the shipped help screen carries no metrics row (the metrics
+		// hotkey only ever appeared in the HEADER, via metricsHelpBindings, which
+		// the unchanged browse_adapters.go still sources). Keeping Section empty
+		// preserves the help golden byte-for-byte while routing M through the
+		// registry.
+	},
+	{
+		KeyFor:   func(km keyMap) key.Binding { return km.Session },
+		Applies:  func(m *model, typeName string) bool { return typeName == sessions.TargetTypeName },
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchSession() },
+		Section:  "EC2",
+		HelpNote: "SSM-managed instances only",
+		ReadOnly: true,
+	},
+	{
+		KeyFor:   func(km keyMap) key.Binding { return km.Invoke },
+		Applies:  func(m *model, typeName string) bool { return typeName == invoke.TargetTypeName },
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchInvoke() },
+		Section:  "Lambda",
+		HelpNote: "Lambda function rows only",
+		ReadOnly: true,
+	},
+	{
+		KeyFor:  func(km keyMap) key.Binding { return km.Copy },
+		Applies: copyApplies,
+		Factory: func(m *model) (tea.Cmd, bool) { return m.copyActiveIdentifier(), true },
+		// No Section: copy-identifier's help row lives in the Resource Table
+		// section (km.Copy), not a service section, so it stays there.
+	},
+}
+
+// logCapableType mirrors the pre-port logStreamAvailable type gate: a type with
+// a CloudWatch log group mapping. The "x" identifier probes the mapping shape;
+// the real group resolves in the Factory from the selected row.
+func logCapableType(typeName string) bool {
+	_, ok := streams.LogGroupForType(typeName, "x")
+	return ok
+}
+
+// copyApplies gates copy-identifier exactly as the pre-port switch did: it ran
+// on the list and detail browser screens (the only states handleBrowserKeys
+// reaches), with no type constraint. The dispatch's own list/detail+overlayNone
+// guard already bounds the state, so this stays true there.
+func copyApplies(m *model, _ string) bool {
+	return m.state == screenResourceList || m.state == screenResourceDetail
+}
+
+// --- Factories: thin wrappers that adapt the existing open helpers to the
+// (tea.Cmd, bool) Factory shape. Each returns handled=true because a matched,
+// type-gated key was consumed in the pre-port switch even when the open helper
+// produced nil (no row, plugin missing, uncatalogued) — the key did not fall
+// through to a screen meaning once its type gate passed. ---
+
+func (m *model) dispatchLogStream() (tea.Cmd, bool) {
+	// logStreamAvailable adds the list-screen + selected-row gate on top of the
+	// type gate Applies already passed; off it, the pre-port code fell through.
+	if !m.logStreamAvailable() {
+		return nil, false
+	}
+	return m.openLogStream(), true
+}
+
+func (m *model) dispatchTrailStream() (tea.Cmd, bool) {
+	// History needed a selected row; the pre-port switch fell through otherwise.
+	if m.state != screenResourceList || m.browse.List.SelectedID() == "" {
+		return nil, false
+	}
+	return m.openTrailStream(), true
+}
+
+func (m *model) dispatchMetrics() (tea.Cmd, bool) {
+	// Metrics needed a selected row; off it the pre-port switch fell through.
+	if m.state != screenResourceList || m.browse.List.SelectedID() == "" {
+		return nil, false
+	}
+	return m.openMetrics(), true
+}
+
+func (m *model) dispatchSession() (tea.Cmd, bool) {
+	// sessionAvailable adds the selected-row gate; off it the pre-port `!`
+	// fell through (the type gate already passed via Applies). The readOnlyGate
+	// fires AFTER availability, exactly where the pre-port switch applied it:
+	// both session kinds hand the operator a live channel into the instance.
+	if !m.sessionAvailable() {
+		return nil, false
+	}
+	if m.readOnlyGate() {
+		return nil, true
+	}
+	return m.openSessionModal(), true
+}
+
+func (m *model) dispatchInvoke() (tea.Cmd, bool) {
+	// Invoke calls lambda:Invoke (side effects), so it is read-only-gated after
+	// the availability check, mirroring the pre-port switch.
+	if !m.invokeAvailable() {
+		return nil, false
+	}
+	if m.readOnlyGate() {
+		return nil, true
+	}
+	return m.openInvokeModal(), true
+}

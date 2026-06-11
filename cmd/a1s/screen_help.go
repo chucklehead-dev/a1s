@@ -183,25 +183,30 @@ func resourceTableHelpRows(km keyMap) []helpRow {
 	}
 }
 
-// helpServiceSections is the data-driven service-specific table: one
-// helpSection per service, one helpRow per hotkey. Future service merges add
-// one row (or one section) here and nothing else (metrics rows land with
-// their merge).
+// helpServiceSections is the data-driven service-specific table. The row-action
+// rows (logs, history, SSM session, Lambda invoke) come FROM the ServiceAction
+// registry (serviceHelpSections) so a future service merge adds one registry
+// entry, not a hand-written branch here. The two help-only rows that are NOT
+// row actions — the logs-pane `follow` key and the `:changes` watch-feed
+// command — are not registry actions, so they are spliced into the CloudWatch
+// section at their shipped positions (after logs, after history) to keep the
+// section's content identical.
 func helpServiceSections(km keyMap) []helpSection {
-	return []helpSection{
-		{title: "CloudWatch & CloudTrail", rows: []helpRow{
-			bindingRow(km.Logs, "log-capable types only"),
+	sections := serviceHelpSections(km)
+	for i := range sections {
+		if sections[i].title != "CloudWatch & CloudTrail" {
+			continue
+		}
+		// Registry order within the section is logs, history; splice the two
+		// help-only rows so the section reads logs, follow, history, :changes.
+		sections[i].rows = []helpRow{
+			sections[i].rows[0], // logs (from the registry)
 			bindingRow(streams.FollowKey, "in the logs pane"),
-			bindingRow(km.History, "any row"),
+			sections[i].rows[1], // history (from the registry)
 			{key: ":changes", desc: "watch feed", note: "scope change events"},
-		}},
-		{title: "EC2", rows: []helpRow{
-			bindingRow(km.Session, "SSM-managed instances only"),
-		}},
-		{title: "Lambda", rows: []helpRow{
-			bindingRow(km.Invoke, "Lambda function rows only"),
-		}},
+		}
 	}
+	return sections
 }
 
 // ---------------------------------------------------------------------------
