@@ -114,8 +114,9 @@ func Generate(opts GenerateOptions) (World, error) {
 			// ssooidc and sso are modeled for credential-creation demo flows
 			// (device auth, account/role listing); logs and cloudtrail for the
 			// event-stream pane and the scope change watch; cloudwatch for the
-			// metrics pane; browse-only runs simply never call them.
-			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch"},
+			// metrics pane; lambda for Lambda invoke; browse-only runs simply
+			// never call them.
+			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch", "lambda"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},
@@ -234,6 +235,15 @@ func Generate(opts GenerateOptions) (World, error) {
 	if opts.RelationPair {
 		seedRelation(&world, selected[0], selected[1], relationRef)
 	}
+	if profile == ProfileDemo {
+		// Append a minimal Lambda type to every demo world so the invoke tape
+		// can switch to it via the command palette. The real AWS::Lambda::Function
+		// schema (33 properties) exceeds safeForBombadil's 28-property limit and
+		// is therefore absent from the Bombadil corpus; the demo world carries an
+		// inline stub schema with only the four properties needed for the invoke
+		// and log-stream flows.
+		addDemoLambdaType(&world, rng)
+	}
 	world.Config = buildConfig(world)
 	if len(world.Regions) > 1 {
 		world.Oracle.ActiveScope = "mock-group"
@@ -243,6 +253,92 @@ func Generate(opts GenerateOptions) (World, error) {
 		world.Oracle.ActiveScopeKind = "region"
 	}
 	return world, nil
+}
+
+// demoLambdaSchema is a minimal inline schema for AWS::Lambda::Function. The
+// real schema has 33 properties and fails safeForBombadil so it is not in the
+// Bombadil corpus; this stub carries only the fields needed for the invoke,
+// metrics, and log-stream demo flows. It is embedded directly by
+// addDemoLambdaType rather than loaded from disk.
+const demoLambdaSchema = `{
+  "typeName": "AWS::Lambda::Function",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/FunctionName"],
+  "readOnlyProperties": ["/properties/Arn"],
+  "properties": {
+    "FunctionName": {"type": "string"},
+    "Runtime":      {"type": "string"},
+    "Handler":      {"type": "string"},
+    "Role":         {"type": "string"}
+  },
+  "handlers": {"read": {}, "list": {}, "create": {}, "update": {}, "delete": {}}
+}`
+
+// demoLambdaAlias is the command-palette alias for the demo Lambda type.
+const demoLambdaAlias = "lambda-function"
+
+// addDemoLambdaType appends a minimal AWS::Lambda::Function type to a demo
+// world. It generates demo-friendly function names, adds CloudControl list and
+// detail fixtures, seeds LambdaFunctionFixtures for mock lambda:Invoke
+// responses, and registers the type alias so the invoke tape can switch to it
+// via `:lambda-function` in the command palette.
+func addDemoLambdaType(world *World, rng *rand.Rand) {
+	const typeName = "AWS::Lambda::Function"
+	region := world.Regions[0]
+	scope := scopeID(region)
+
+	// Minimal CorpusType for generating rows (no full schema parse needed).
+	doc := CorpusType{
+		TypeName:          typeName,
+		PrimaryIdentifier: []string{"/properties/FunctionName"},
+		Properties: map[string]any{
+			"FunctionName": map[string]any{"type": "string"},
+			"Runtime":      map[string]any{"type": "string"},
+			"Handler":      map[string]any{"type": "string"},
+			"Role":         map[string]any{"type": "string"},
+		},
+	}
+
+	const rowsPerType = 4
+	pageResources, detailResources := generatedResources(doc, rng, scope, region, rowsPerType, ProfileDemo)
+
+	// Register the type in the world (schema, alias, oracle).
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoLambdaAlias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoLambdaSchema,
+	})
+	world.Oracle.Aliases[demoLambdaAlias] = typeName
+
+	// List and detail fixtures for CloudControl browse.
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: world.Accounts[0].ID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
+	for _, detail := range detailResources {
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  world.Accounts[0].ID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: detail.Identifier,
+			Properties: detail.Properties,
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, detail.Identifier)
+	}
+
+	// Lambda invoke fixtures: the mock echoes the request payload.
+	for _, detail := range detailResources {
+		world.LambdaFunctions = append(world.LambdaFunctions, LambdaFunctionFixture{
+			Region:          region,
+			FunctionName:    detail.Identifier,
+			ExecutedVersion: "$LATEST",
+		})
+	}
 }
 
 // SchemalessTypeName is the synthetic registry type ProvisioningVariants
