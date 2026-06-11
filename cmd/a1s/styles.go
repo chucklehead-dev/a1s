@@ -160,3 +160,22 @@ func (m *model) refreshStyles() {
 	}
 	m.applyStyles(theme.FromPalette(p))
 }
+
+// switchSkin applies a named skin live (the :theme command): persist the
+// choice, rebuild the base palette through the normal resolution order (so
+// the inline theme: block keeps overriding, and the active scope accent
+// keeps winning via refreshStyles), and re-propagate sizes since style
+// changes can alter rendered widths. Returns false — changing nothing — when
+// the name resolves to no skin.
+func (m *model) switchSkin(name string) bool {
+	themesDir := themesDirForStore(m.store)
+	if _, ok := resolveSkin(themesDir, name); !ok {
+		return false
+	}
+	m.cfg.Skin = name
+	m.persistConfig()
+	m.basePalette = paletteForConfig(themesDir, m.cfg)
+	m.refreshStyles()
+	m.propagateSize()
+	return true
+}

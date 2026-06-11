@@ -66,6 +66,19 @@ func init() {
 			},
 		},
 		{
+			name:    "theme",
+			aliases: []string{"skin"},
+			resolve: func(s *resourceTypeScreen, m *model, fields []string) commandPaletteIntent {
+				return resolveThemeCommand(m, fields)
+			},
+			// Selecting the bare palette row can't supply a name; list the
+			// available skins instead.
+			run: func(m *model) tea.Cmd {
+				m.status = themeCommandUsage(m)
+				return nil
+			},
+		},
+		{
 			name: "q!",
 			run:  func(m *model) tea.Cmd { return tea.Quit },
 		},
@@ -106,6 +119,7 @@ const (
 	commandPaletteBuiltInIntent
 	commandPaletteTargetIntent
 	commandPaletteCreateAliasIntent
+	commandPaletteThemeIntent
 	commandPaletteErrorIntent
 )
 
@@ -114,6 +128,7 @@ type commandPaletteIntent struct {
 	command  string
 	typeName string
 	alias    string
+	skin     string
 	target   config.ScopeRef
 	status   string
 }
@@ -193,6 +208,25 @@ func (s *resourceTypeScreen) resolveCreateAliasCommand(m *model, fields []string
 		}
 	}
 	return commandPaletteIntent{kind: commandPaletteCreateAliasIntent, alias: alias, typeName: typeName}
+}
+
+// resolveThemeCommand owns the theme/skin argument grammar: bare lists the
+// available skins, one argument switches, more is an error.
+func resolveThemeCommand(m *model, fields []string) commandPaletteIntent {
+	switch len(fields) {
+	case 1:
+		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: themeCommandUsage(m)}
+	case 2:
+		return commandPaletteIntent{kind: commandPaletteThemeIntent, skin: fields[1]}
+	default:
+		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ theme command expects: theme <skin-name>"}
+	}
+}
+
+// themeCommandUsage doubles as the :theme listing — the available skins are
+// the built-ins plus the user themes/ directory.
+func themeCommandUsage(m *model) string {
+	return "theme <name> — available: " + strings.Join(availableSkinNames(themesDirForStore(m.store)), ", ")
 }
 
 func currentResourceListType(m *model) (string, bool) {
