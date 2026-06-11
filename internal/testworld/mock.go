@@ -186,6 +186,9 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "cloudcontrol", signingName, region
 	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs":
 		return signingName, signingName, region
+	case "states":
+		// SFN's signing name is "states".
+		return "states", signingName, region
 	case "monitoring":
 		// CloudWatch's signing name is "monitoring"; the app's service id is
 		// "cloudwatch".
@@ -211,6 +214,8 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "kinesis", signingName, region
 	case "DescribeTable", "Query", "Scan", "PutItem", "DeleteItem", "GetItem":
 		return "dynamodb", signingName, region
+	case "ListExecutions", "DescribeExecution", "StartExecution":
+		return "states", signingName, region
 	default:
 		return signingName, signingName, region
 	}
@@ -308,6 +313,12 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.sqsSendMessage(w, world, region, params)
 	case "sqs.StartMessageMoveTask":
 		return s.sqsStartMessageMoveTask(w, world, region, params)
+	case "states.ListExecutions":
+		return s.listExecutions(w, world, region, params)
+	case "states.DescribeExecution":
+		return s.describeExecution(w, world, region, params)
+	case "states.StartExecution":
+		return s.startExecution(w, world, region, params)
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":

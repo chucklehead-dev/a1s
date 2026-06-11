@@ -128,6 +128,12 @@ type World struct {
 	// in-memory and increments on each ReceiveMessage call, mirroring the real
 	// SQS side-effect documented in the surface UI.
 	SQSQueues []SQSQueueFixture `json:"sqsQueues,omitempty"`
+	// SFNStateMachines and SFNExecutions back the Step Functions operations:
+	// ListExecutions, DescribeExecution, StartExecution.
+	// Each state machine fixture carries an ARN, name, and optional definition.
+	// Each execution fixture carries status, input/output/error and start/stop timestamps.
+	SFNStateMachines []SFNStateMachineFixture `json:"sfnStateMachines,omitempty"`
+	SFNExecutions    []SFNExecutionFixture    `json:"sfnExecutions,omitempty"`
 	// S3Buckets back the svc/s3 object browser: ListObjectsV2 (prefix/delimiter),
 	// HeadObject, GetObject, PutObject, DeleteObjects, and the multipart family.
 	// Each bucket carries seeded objects (key/body/content-type) so a prefix

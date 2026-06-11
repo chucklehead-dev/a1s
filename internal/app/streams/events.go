@@ -22,6 +22,8 @@ const (
 	KindLogs Kind = iota
 	KindTrail
 	KindKinesis
+	// KindSFN is the Step Functions execution source (service wave extra).
+	KindSFN
 )
 
 func (k Kind) String() string {
@@ -30,6 +32,8 @@ func (k Kind) String() string {
 		return "history"
 	case KindKinesis:
 		return "kinesis"
+	case KindSFN:
+		return "executions"
 	default:
 		return "logs"
 	}
