@@ -128,7 +128,8 @@ func withSession(m model) model {
 		region:      "us-east-1",
 		typeName:    "AWS::EC2::Instance",
 	}
-	// Default column selection, as startResourceList would seed it.
+	// A fixed single-property selection (not the package default): sample
+	// rows carry long Arn values, which keeps truncation goldens honest.
 	m.browse.List.Cols = []string{"Arn"}
 	m.propagateSize()
 	return m

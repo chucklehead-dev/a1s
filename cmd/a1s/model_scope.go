@@ -263,8 +263,9 @@ func (m *model) refreshDetail() tea.Cmd {
 }
 
 // defaultColumns is the column selection used for a resource type the user
-// hasn't customised yet.
-var defaultColumns = []string{"Arn", "Tags"}
+// hasn't customised yet. Arn is deliberately not a default — it is long,
+// repetitive table noise — but stays available through the column picker.
+var defaultColumns = []string{"Tags"}
 
 // columnsForType returns the persisted ordered column selection for a resource
 // type's view, or defaultColumns when none is saved.

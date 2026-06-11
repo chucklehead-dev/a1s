@@ -364,7 +364,9 @@ func TestInitResumeWithCachedContextDrainsIntoResourceList(t *testing.T) {
 	if got, want := m.browse.List.IDs, []string{"bucket-a"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ids = %v, want %v", got, want)
 	}
-	wantRow := []string{"bucket-a", "arn:aws:s3:::bucket-a", "prod"}
+	// Default columns are Identifier + Tags: the Arn property is present in
+	// the fetched data but no longer rendered by default.
+	wantRow := []string{"bucket-a", "prod"}
 	if got := []string(m.browse.List.Rows[0]); !reflect.DeepEqual(got, wantRow) {
 		t.Fatalf("row = %v, want %v", got, wantRow)
 	}

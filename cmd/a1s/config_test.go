@@ -37,7 +37,7 @@ func TestColumnsForActiveScope_GroupAddsOriginMetadata(t *testing.T) {
 	m.activeGroupScopeID = "both"
 
 	got := m.columnsForActiveScope("AWS::EC2::Instance")
-	want := []string{browse.ColumnAccountID, browse.ColumnRegion, "Arn", "Tags"}
+	want := []string{browse.ColumnAccountID, browse.ColumnRegion, "Tags"}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("group columns = %v, want %v", got, want)

@@ -649,9 +649,14 @@ func preferredColumns(doc CorpusType, max int) []string {
 	idName := primaryIdentifierName(doc)
 	names = append(names, idName)
 	for name := range doc.Properties {
-		if name != idName {
-			names = append(names, name)
+		// Arn is no longer a default column in the app, so generated worlds
+		// keep arn-flavored properties out of the preferred selection too;
+		// they stay available through the column picker. The primary
+		// identifier is exempt — it always leads the selection.
+		if name == idName || strings.Contains(strings.ToLower(name), "arn") {
+			continue
 		}
+		names = append(names, name)
 	}
 	tail := names[1:]
 	sort.SliceStable(tail, func(i, j int) bool {
@@ -668,14 +673,12 @@ func preferredColumns(doc CorpusType, max int) []string {
 func columnRank(name string) int {
 	l := strings.ToLower(name)
 	switch {
-	case strings.Contains(l, "arn"):
-		return 0
 	case strings.Contains(l, "state"), strings.Contains(l, "status"):
-		return 1
+		return 0
 	case strings.Contains(l, "name"):
-		return 2
+		return 1
 	default:
-		return 3
+		return 2
 	}
 }
 
