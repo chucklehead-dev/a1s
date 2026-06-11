@@ -80,6 +80,13 @@ func (s *BrowserScreen) MarkedKeys() []string {
 // MarkedCount reports how many object rows are marked.
 func (s *BrowserScreen) MarkedCount() int { return len(s.MarkedKeys()) }
 
+// Entries returns the loaded listing for the active prefix (folders first, then
+// objects). Exported for integration assertions against the seeded fixtures.
+func (s *BrowserScreen) Entries() []Entry { return s.entries }
+
+// BrowserEntries is the Component-level accessor for the loaded listing.
+func (c *Component) BrowserEntries() []Entry { return c.Browser.Entries() }
+
 // reset clears the browser to a fresh life at the given prefix stack. Callers
 // bump Gen first so in-flight results from the prior life are dropped.
 func (s *BrowserScreen) reset() {

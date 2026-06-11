@@ -58,14 +58,17 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if len(world.Regions) != 1 {
 		t.Errorf("regions = %v, want a single region", world.Regions)
 	}
-	// Demo worlds carry two types: one primary photogenic type (the active
-	// type) plus the synthetic AWS::Lambda::Function secondary type for the
-	// invoke demo recording.
-	if len(world.ResourceTypes) != 2 {
-		t.Errorf("types = %d, want 2 (primary + Lambda secondary)", len(world.ResourceTypes))
+	// Demo worlds carry three types: one primary photogenic type (the active
+	// type), the synthetic AWS::Lambda::Function secondary type for the invoke
+	// demo recording, and the AWS::S3::Bucket type for the object-browser drill.
+	if len(world.ResourceTypes) != 3 {
+		t.Errorf("types = %d, want 3 (primary + Lambda + S3 secondaries)", len(world.ResourceTypes))
 	}
-	if world.ResourceTypes[len(world.ResourceTypes)-1].TypeName != "AWS::Lambda::Function" {
-		t.Errorf("last type = %q, want AWS::Lambda::Function secondary", world.ResourceTypes[len(world.ResourceTypes)-1].TypeName)
+	if !hasType(world, "AWS::Lambda::Function") {
+		t.Errorf("demo world missing AWS::Lambda::Function secondary type")
+	}
+	if !hasType(world, "AWS::S3::Bucket") {
+		t.Errorf("demo world missing AWS::S3::Bucket secondary type")
 	}
 	if got := len(world.Oracle.Identifiers); got != 8 {
 		t.Errorf("rows = %d, want 8", got)
@@ -202,6 +205,16 @@ func TestMaterializeWritesScenarioConfigAndOracle(t *testing.T) {
 	if roundTrip.Seed != world.Seed || roundTrip.Oracle.ActiveType != world.Oracle.ActiveType {
 		t.Fatalf("round trip mismatch: got %#v want %#v", roundTrip.Oracle, world.Oracle)
 	}
+}
+
+// hasType reports whether the world registers the given CloudFormation type.
+func hasType(world World, typeName string) bool {
+	for _, rt := range world.ResourceTypes {
+		if rt.TypeName == typeName {
+			return true
+		}
+	}
+	return false
 }
 
 func assertWorldWellFormed(t interface{ Fatalf(string, ...any) }, world World) {
