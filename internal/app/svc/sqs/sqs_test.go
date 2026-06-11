@@ -1,0 +1,430 @@
+package sqs_test
+
+// Package-level tests for internal/app/svc/sqs: bounded poll semantics,
+// peek vs consume, produce, redrive, FIFO metadata extraction, and the
+// receiveCount/DLQ-redrive side-effect documentation.
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
+	"github.com/chucklehead-dev/a1s/internal/awsclient"
+)
+
+// ─── fakes ───────────────────────────────────────────────────────────────────
+
+type fakeHost struct {
+	status      string
+	busy        bool
+	closed      bool
+	errorTitle  string
+	errorDetail string
+}
+
+func (f *fakeHost) SetStatus(s string)     { f.status = s }
+func (f *fakeHost) SetBusy(b bool) tea.Cmd { f.busy = b; return nil }
+func (f *fakeHost) CloseSQSOverlay()       { f.closed = true }
+func (f *fakeHost) ShowSQSError(title, detail string) {
+	f.errorTitle = title
+	f.errorDetail = detail
+}
+
+type fakePoller struct {
+	attrs    awsclient.SQSQueueAttributes
+	attrsErr error
+	messages []awsclient.SQSMessage
+	pollErr  error
+}
+
+func (p *fakePoller) GetQueueAttributes(_ context.Context, _ string) (awsclient.SQSQueueAttributes, error) {
+	return p.attrs, p.attrsErr
+}
+
+func (p *fakePoller) ReceiveMessages(_ context.Context, _ string, _ int32, _ int32, _ int32) ([]awsclient.SQSMessage, error) {
+	return p.messages, p.pollErr
+}
+
+type fakeConsumer struct {
+	deleted []string
+	err     error
+}
+
+func (c *fakeConsumer) DeleteMessage(_ context.Context, _, receiptHandle string) error {
+	c.deleted = append(c.deleted, receiptHandle)
+	return c.err
+}
+
+type fakeSender struct {
+	bodies []string
+	err    error
+}
+
+func (s *fakeSender) SendMessage(_ context.Context, _, body, _, _ string) error {
+	s.bodies = append(s.bodies, body)
+	return s.err
+}
+
+type fakeRedriver struct {
+	sourcesARNs []string
+	handle      string
+	err         error
+}
+
+func (r *fakeRedriver) StartMessageMoveTask(_ context.Context, sourceARN string) (string, error) {
+	r.sourcesARNs = append(r.sourcesARNs, sourceARN)
+	return r.handle, r.err
+}
+
+// ─── helpers ─────────────────────────────────────────────────────────────────
+
+func newComponent(poller awsclient.SQSPoller, consumer awsclient.SQSConsumer, sender awsclient.SQSSender, redriver awsclient.SQSRedriver) sqs.Component {
+	c := sqs.New(sqs.Options{
+		Keys:   keys.Default(),
+		Styles: theme.FromPalette(theme.Default),
+	})
+	c.Session.Poller = poller
+	c.Session.Consumer = consumer
+	c.Session.Sender = sender
+	c.Session.Redriver = redriver
+	return c
+}
+
+func oneMessage(id, body, receiptHandle, receiveCount string) awsclient.SQSMessage {
+	return awsclient.SQSMessage{
+		MessageID:     id,
+		Body:          body,
+		ReceiptHandle: receiptHandle,
+		ReceiveCount:  receiveCount,
+	}
+}
+
+// kp builds a tea.KeyPressMsg for a single character string. Supports named keys.
+func kp(s string) tea.KeyPressMsg {
+	switch s {
+	case "enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "esc":
+		return tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab}
+	default:
+		r := []rune(s)[0]
+		return tea.KeyPressMsg{Code: r, Text: s}
+	}
+}
+
+func containsAny(s string, subs ...string) bool {
+	sl := strings.ToLower(s)
+	for _, sub := range subs {
+		if strings.Contains(sl, strings.ToLower(sub)) {
+			return true
+		}
+	}
+	return false
+}
+
+// ─── tests ───────────────────────────────────────────────────────────────────
+
+func TestOpenPollInitializesState(t *testing.T) {
+	poller := &fakePoller{attrs: awsclient.SQSQueueAttributes{VisibilityTimeout: 30}}
+	c := newComponent(poller, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+
+	cmd := c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/test-queue", "", false)
+	if cmd == nil {
+		t.Fatal("OpenPoll should return a FetchAttrs cmd")
+	}
+	if c.Poll.QueueURL != "https://sqs.us-east-1.amazonaws.com/123/test-queue" {
+		t.Errorf("QueueURL not set")
+	}
+	if c.Poll.Phase != sqs.PhaseForm {
+		t.Errorf("Phase should be PhaseForm, got %v", c.Poll.Phase)
+	}
+}
+
+func TestHandleAttrsFetchedSetsIsFIFO(t *testing.T) {
+	poller := &fakePoller{}
+	c := newComponent(poller, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q.fifo", "", false)
+	gen := c.Poll.Gen
+
+	c.HandleAttrsFetched(h, sqs.AttrsFetchedMsg{
+		Gen:   gen,
+		Attrs: awsclient.SQSQueueAttributes{VisibilityTimeout: 30, IsFIFO: true},
+	})
+	if !c.Poll.IsFIFO {
+		t.Error("IsFIFO should be set from attrs")
+	}
+}
+
+func TestHandleAttrsFetchedDropsStale(t *testing.T) {
+	poller := &fakePoller{}
+	c := newComponent(poller, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+
+	// Deliver with a stale gen.
+	c.HandleAttrsFetched(h, sqs.AttrsFetchedMsg{
+		Gen:   -99,
+		Attrs: awsclient.SQSQueueAttributes{VisibilityTimeout: 999, IsFIFO: true},
+	})
+	// Should not update IsFIFO (stale).
+	if c.Poll.IsFIFO {
+		t.Error("stale attrs msg should not update IsFIFO")
+	}
+}
+
+// TestPeekSemanticsDocumentsDLQRisk verifies that the status message after
+// receiving messages prominently mentions the receiveCount increment / DLQ risk.
+// This is the C-6 / design requirement: document the side effect prominently.
+func TestPeekSemanticsDocumentsDLQRisk(t *testing.T) {
+	msgs := []awsclient.SQSMessage{
+		oneMessage("msg-1", `{"hello":"world"}`, "rh-1", "3"),
+	}
+	poller := &fakePoller{messages: msgs}
+	c := newComponent(poller, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+
+	if !containsAny(h.status, "DLQ", "receiveCount") {
+		t.Errorf("status should mention DLQ risk or receiveCount after peek, got %q", h.status)
+	}
+	if c.Poll.Phase != sqs.PhaseResults {
+		t.Errorf("Phase should be PhaseResults after messages received")
+	}
+}
+
+// TestPeekPhaseResults verifies messages are stored in the poll screen.
+func TestPeekPhaseResults(t *testing.T) {
+	msgs := []awsclient.SQSMessage{
+		oneMessage("msg-1", "body1", "rh-1", "1"),
+		oneMessage("msg-2", "body2", "rh-2", "2"),
+	}
+	poller := &fakePoller{messages: msgs}
+	c := newComponent(poller, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+	if len(c.Poll.Messages) != 2 {
+		t.Errorf("want 2 messages, got %d", len(c.Poll.Messages))
+	}
+}
+
+// TestConsumeRequiresConfirmation verifies that pressing x goes to
+// ConfirmConsume state, not directly to DeleteMessage.
+func TestConsumeRequiresConfirmation(t *testing.T) {
+	consumer := &fakeConsumer{}
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	c := newComponent(&fakePoller{messages: msgs}, consumer, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+
+	// x alone should not delete; should go to confirm.
+	c.UpdatePoll(h, kp("x"))
+	if len(consumer.deleted) != 0 {
+		t.Error("x alone should not call DeleteMessage; confirm required")
+	}
+	if c.Poll.ConfirmKind != sqs.ConfirmConsume {
+		t.Errorf("ConfirmKind should be ConfirmConsume after x, got %v", c.Poll.ConfirmKind)
+	}
+	// Cancel with n.
+	c.UpdatePoll(h, kp("n"))
+	if c.Poll.ConfirmKind != sqs.ConfirmNone {
+		t.Error("n should cancel confirm")
+	}
+}
+
+// TestConsumeDeletesMessageFromList verifies that after a confirmed consume,
+// the message is removed from the results list.
+func TestConsumeDeletesMessageFromList(t *testing.T) {
+	msgs := []awsclient.SQSMessage{
+		oneMessage("msg-1", "body1", "rh-1", "1"),
+		oneMessage("msg-2", "body2", "rh-2", "2"),
+	}
+	consumer := &fakeConsumer{}
+	c := newComponent(&fakePoller{messages: msgs}, consumer, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "arn:aws:sqs:us-east-1:123:q", false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+
+	c.UpdatePoll(h, kp("x"))
+	gen := c.Poll.Gen
+	c.UpdatePoll(h, kp("y"))
+
+	// Simulate the consume result arriving.
+	c.HandleConsumeResult(h, sqs.ConsumeResultMsg{Gen: gen, MessageID: "msg-1"})
+	if len(c.Poll.Messages) != 1 {
+		t.Errorf("consumed message should be removed; want 1, got %d", len(c.Poll.Messages))
+	}
+	if c.Poll.Messages[0].MessageID != "msg-2" {
+		t.Error("wrong message remained after consume")
+	}
+}
+
+// TestRedriveInitiatesTask verifies StartMessageMoveTask is called after confirm.
+func TestRedriveInitiatesTask(t *testing.T) {
+	redriver := &fakeRedriver{handle: "task-handle-1"}
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	c := newComponent(&fakePoller{messages: msgs}, &fakeConsumer{}, &fakeSender{}, redriver)
+	h := &fakeHost{}
+	const queueARN = "arn:aws:sqs:us-east-1:123:my-dlq"
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/my-dlq", queueARN, false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+
+	c.UpdatePoll(h, kp("r"))
+	if c.Poll.ConfirmKind != sqs.ConfirmRedrive {
+		t.Errorf("ConfirmKind should be ConfirmRedrive, got %v", c.Poll.ConfirmKind)
+	}
+	gen := c.Poll.Gen
+	c.UpdatePoll(h, kp("y"))
+
+	// Deliver the redrive result.
+	c.HandleRedriveResult(h, sqs.RedriveResultMsg{Gen: gen, TaskHandle: "task-handle-1"})
+	if !containsAny(h.status, "task-handle-1", "redrive") {
+		t.Errorf("status should mention the task handle or redrive, got %q", h.status)
+	}
+}
+
+// TestStaleResultsDropped verifies that results with the wrong Gen are ignored.
+func TestStaleResultsDropped(t *testing.T) {
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	poller := &fakePoller{messages: msgs}
+	c := newComponent(poller, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: -99, Messages: msgs})
+	if c.Poll.Phase == sqs.PhaseResults {
+		t.Error("stale PollResultMsg should not advance to PhaseResults")
+	}
+}
+
+// TestPollEmpty verifies behaviour when ReceiveMessage returns no messages.
+func TestPollEmpty(t *testing.T) {
+	poller := &fakePoller{messages: nil}
+	c := newComponent(poller, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: nil})
+	if c.Poll.Phase != sqs.PhaseResults {
+		t.Errorf("Phase should be PhaseResults even for empty response, got %v", c.Poll.Phase)
+	}
+	if !containsAny(h.status, "empty", "no messages", "queue empty") {
+		t.Errorf("status should mention empty queue, got %q", h.status)
+	}
+}
+
+// TestPollErrorRoutesToErrorModal verifies ReceiveMessage failure goes to ShowSQSError.
+func TestPollErrorRoutesToErrorModal(t *testing.T) {
+	poller := &fakePoller{pollErr: errors.New("access denied")}
+	c := newComponent(poller, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Err: errors.New("access denied")})
+	if h.errorTitle == "" {
+		t.Error("ReceiveMessage error should route to ShowSQSError")
+	}
+}
+
+// TestClosePollClearsState verifies ClosePoll bumps gen and closes overlay.
+func TestClosePollClearsState(t *testing.T) {
+	c := newComponent(&fakePoller{}, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+	oldGen := c.Poll.Gen
+
+	c.ClosePoll(h)
+	if !h.closed {
+		t.Error("CloseSQSOverlay should be called on ClosePoll")
+	}
+	if c.Poll.Gen <= oldGen {
+		t.Error("Gen should be bumped on ClosePoll (stale guard)")
+	}
+}
+
+// TestFIFOMetaExtraction verifies MessageGroupId and DedupId are parsed from
+// comment lines in the produce body.
+func TestFIFOMetaExtraction(t *testing.T) {
+	body := "# GroupID: my-group\n# DedupID: dedup-42\n{\"hello\":\"world\"}"
+	groupID, dedupID, cleanBody := sqs.ExtractFIFOMeta(body)
+	if groupID != "my-group" {
+		t.Errorf("GroupID = %q, want 'my-group'", groupID)
+	}
+	if dedupID != "dedup-42" {
+		t.Errorf("DedupID = %q, want 'dedup-42'", dedupID)
+	}
+	if cleanBody != `{"hello":"world"}` {
+		t.Errorf("cleanBody = %q, want json body only", cleanBody)
+	}
+}
+
+// TestFIFOMetaMissingGroupID verifies that a body without GroupID returns "".
+func TestFIFOMetaMissingGroupID(t *testing.T) {
+	groupID, dedupID, body := sqs.ExtractFIFOMeta("no group line here\nbody text")
+	if groupID != "" {
+		t.Errorf("expected empty groupID for body without GroupID line, got %q", groupID)
+	}
+	if dedupID != "" {
+		t.Errorf("expected empty dedupID for body without DedupID line, got %q", dedupID)
+	}
+	if body == "" {
+		t.Error("cleanBody should not be empty")
+	}
+}
+
+// TestFIFOMetaGroupIDOnly verifies that DedupID is optional.
+func TestFIFOMetaGroupIDOnly(t *testing.T) {
+	groupID, dedupID, _ := sqs.ExtractFIFOMeta("# GroupID: grp-1\nbody")
+	if groupID != "grp-1" {
+		t.Errorf("GroupID = %q, want 'grp-1'", groupID)
+	}
+	if dedupID != "" {
+		t.Errorf("DedupID should be empty when omitted, got %q", dedupID)
+	}
+}
+
+// TestFormValidationNMessages verifies that a valid N-messages form submission
+// advances to PhasePoll.
+func TestFormValidationNMessages(t *testing.T) {
+	c := newComponent(&fakePoller{}, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+
+	// Pre-fill the form and submit.
+	c.Poll.SetFormValue("messages", "5")
+	c.Poll.SetFormValue("wait", "0")
+	c.Poll.SetFormValue("visibility", "30")
+	c.UpdatePoll(h, kp("enter"))
+	if c.Poll.Phase != sqs.PhasePoll {
+		t.Errorf("valid form should advance to PhasePoll, got %v", c.Poll.Phase)
+	}
+}
+
+// TestFormValidationBadMessages verifies that out-of-range messages count stays on PhaseForm.
+func TestFormValidationBadMessages(t *testing.T) {
+	c := newComponent(&fakePoller{}, &fakeConsumer{}, &fakeSender{}, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+
+	c.Poll.SetFormValue("messages", "99") // out of range
+	c.Poll.SetFormValue("wait", "0")
+	c.Poll.SetFormValue("visibility", "30")
+	c.UpdatePoll(h, kp("enter"))
+	if c.Poll.Phase != sqs.PhaseForm {
+		t.Errorf("invalid messages should stay on PhaseForm, got %v", c.Poll.Phase)
+	}
+}

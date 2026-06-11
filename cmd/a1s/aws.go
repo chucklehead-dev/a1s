@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	kinesissdk "github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"github.com/chucklehead-dev/a1s/internal/fetch"
@@ -62,6 +63,10 @@ type awsSession struct {
 	dynamo    *dynamodb.Client
 	dynamoKey clientKey
 	// --- end DynamoDB ---
+	// --- SQS (service wave) ---
+	sqsSvc *sqssdk.Client
+	sqsKey clientKey
+	// --- end SQS ---
 }
 
 // clientKey captures the inputs a memoized client was built from, so an

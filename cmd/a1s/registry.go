@@ -282,6 +282,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.dynamoViewer.TextEntryFocused() },
 		render:       overlayRenderFullBody,
 	},
+	overlaySQSPoll: {
+		get:    func(m *model) screenController { return sqsPollModalAdapter{m} },
+		label:  "sqs poll",
+		render: overlayRenderCenteredModal,
+		// filterActive: typing in the poll form must not trigger global
+		// single-char hotkeys while the operator is filling in parameters.
+		filterActive: func(m *model) bool { return m.sqsPoll.Poll.Focused() },
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

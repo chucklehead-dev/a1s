@@ -173,6 +173,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"Lambda", 1},                  // invoke
 		{"Kinesis", 1},                 // shard table (enter on stream row)
 		{"DynamoDB", 1},                // table viewer (enter on table row)
+		{"SQS", 1},                     // poll
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)
@@ -192,6 +193,9 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 	}
 	if note := sections[2].rows[0].note; note != "Lambda function rows only" {
 		t.Fatalf("Lambda note = %q, want the Lambda constraint", note)
+	}
+	if note := sections[5].rows[0].note; note != "SQS queue rows only" {
+		t.Fatalf("SQS note = %q, want the SQS constraint", note)
 	}
 }
 

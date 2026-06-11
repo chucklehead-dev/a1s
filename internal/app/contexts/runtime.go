@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
@@ -145,6 +146,10 @@ type RegionRuntime struct {
 	ssmKey    awsclient.ClientKey
 	lam       *lambda.Client
 	lamKey    awsclient.ClientKey
+	// --- SQS (service wave) ---
+	sqsSvc *sqssdk.Client
+	sqsKey awsclient.ClientKey
+	// --- end SQS ---
 }
 
 func (r *RegionRuntime) ID() config.RegionScopeID {
@@ -338,6 +343,41 @@ func (r *RegionRuntime) lambdaClient() *lambda.Client {
 func (r *RegionRuntime) LambdaInvoker() awsclient.LambdaInvoker {
 	return awsclient.LambdaClient{Lambda: r.lambdaClient()}
 }
+
+// --- SQS (service wave) ---
+
+func (r *RegionRuntime) sqsClient() *sqssdk.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.sqsSvc == nil || r.sqsKey != key {
+		opts := sqssdk.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "SQS")
+		r.sqsSvc = sqssdk.New(opts)
+		r.sqsKey = key
+	}
+	return r.sqsSvc
+}
+
+func (r *RegionRuntime) SQSPoller() awsclient.SQSPoller {
+	return awsclient.SQSClient{SQS: r.sqsClient()}
+}
+
+func (r *RegionRuntime) SQSConsumer() awsclient.SQSConsumer {
+	return awsclient.SQSClient{SQS: r.sqsClient()}
+}
+
+func (r *RegionRuntime) SQSSender() awsclient.SQSSender {
+	return awsclient.SQSClient{SQS: r.sqsClient()}
+}
+
+func (r *RegionRuntime) SQSRedriver() awsclient.SQSRedriver {
+	return awsclient.SQSClient{SQS: r.sqsClient()}
+}
+
+// --- end SQS ---
 
 func describeScopeRef(ref config.ScopeRef) string {
 	if ref.Kind == "" && ref.ID == "" {

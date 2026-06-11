@@ -1,0 +1,188 @@
+package sqs
+
+// screen_poll_update.go holds the key-dispatch handlers for the results and
+// confirm sub-states, plus the produce (SendMessage) opener, the help-binding
+// report, and the test/build helpers (SetFormValue, buildPollForm, ExtractFIFOMeta).
+// Moved here from screen_poll.go to keep each file within the project's
+// 500-line structural budget.
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
+	"github.com/chucklehead-dev/a1s/internal/tui/form"
+)
+
+func (c *Component) updateResults(h Host, msg tea.Msg) tea.Cmd {
+	s := &c.Poll
+	if s.ConfirmKind != ConfirmNone {
+		return c.updateConfirm(h, msg)
+	}
+	km, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return nil
+	}
+	switch km.String() {
+	case "esc":
+		c.ClosePoll(h)
+	case "up", "k":
+		if s.selected > 0 {
+			s.selected--
+		}
+	case "down", "j":
+		if s.selected < len(s.Messages)-1 {
+			s.selected++
+		}
+	case "x":
+		// Consume (delete) — confirm-gated.
+		if len(s.Messages) == 0 {
+			return nil
+		}
+		s.ConfirmKind = ConfirmConsume
+		s.confirmMsgIdx = s.selected
+	case "p":
+		// Produce (SendMessage) — open $EDITOR.
+		return c.openProduce(h)
+	case "r":
+		// DLQ redrive — confirm-gated. Only meaningful if this is a DLQ
+		// (sourceARN known). Document side-effect.
+		if s.QueueARN == "" {
+			h.SetStatus("SQS redrive: queue ARN not available (redrive skipped)")
+			return nil
+		}
+		s.ConfirmKind = ConfirmRedrive
+	}
+	return nil
+}
+
+func (c *Component) updateConfirm(h Host, msg tea.Msg) tea.Cmd {
+	s := &c.Poll
+	km, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return nil
+	}
+	switch km.String() {
+	case "y", "enter":
+		switch s.ConfirmKind {
+		case ConfirmConsume:
+			m := s.Messages[s.confirmMsgIdx]
+			s.ConfirmKind = ConfirmNone
+			return tea.Batch(
+				h.SetBusy(true),
+				ConsumeCmd(c.Session.Consumer, s.Gen, s.QueueURL, m.ReceiptHandle, m.MessageID),
+			)
+		case ConfirmRedrive:
+			arn := s.QueueARN
+			s.ConfirmKind = ConfirmNone
+			return tea.Batch(
+				h.SetBusy(true),
+				RedriveCmd(c.Session.Redriver, s.Gen, arn),
+			)
+		}
+	case "n", "esc":
+		s.ConfirmKind = ConfirmNone
+		h.SetStatus("SQS: cancelled")
+	}
+	return nil
+}
+
+func (c *Component) openProduce(h Host) tea.Cmd {
+	s := &c.Poll
+	stub := "# SQS message body\n"
+	if s.IsFIFO {
+		stub = "# FIFO queue: add metadata as comments before the body.\n" +
+			"# GroupID: <message-group-id>  (required for FIFO)\n" +
+			"# DedupID: <dedup-id>           (optional; empty = content-based)\n\n"
+	}
+	path, err := editbuf.WriteTempFile("sqs-produce", stub)
+	if err != nil {
+		h.SetStatus("SQS produce: could not create temp file — " + err.Error())
+		return nil
+	}
+	s.producePath = path
+	s.Phase = PhaseProduce
+	return EditorCmd(path)
+}
+
+// HelpBindings reports the surface's live key help for the footer.
+func (c *Component) HelpBindings() []key.Binding {
+	s := &c.Poll
+	switch s.Phase {
+	case PhaseForm:
+		return []key.Binding{
+			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "next field")),
+			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "poll")),
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		}
+	case PhasePoll:
+		return []key.Binding{
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		}
+	case PhaseResults:
+		if s.ConfirmKind != ConfirmNone {
+			return []key.Binding{
+				key.NewBinding(key.WithKeys("y"), key.WithHelp("y/enter", "confirm")),
+				key.NewBinding(key.WithKeys("n"), key.WithHelp("n/esc", "cancel")),
+			}
+		}
+		bindings := []key.Binding{
+			key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+			key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+			key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "produce")),
+			key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "consume")),
+			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "redrive")),
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "close")),
+		}
+		return bindings
+	}
+	return nil
+}
+
+// SetFormValue sets a form field value by name. Used in tests to pre-fill
+// the poll form without simulating keyboard input.
+func (s *PollScreen) SetFormValue(name, value string) {
+	s.pollForm.SetValue(name, value)
+}
+
+// buildPollForm constructs the poll-parameter form with current defaults.
+func buildPollForm(maxMessages, waitSeconds, visibilitySec int32) form.Model {
+	visStr := ""
+	if visibilitySec > 0 {
+		visStr = strconv.Itoa(int(visibilitySec))
+	}
+	return form.New([]form.FieldSpec{
+		{Name: "messages", Placeholder: fmt.Sprintf("max messages (1-10, default %d)", maxMessages)},
+		{Name: "wait", Placeholder: fmt.Sprintf("wait seconds (0-20, default %d)", waitSeconds)},
+		{Name: "visibility", Placeholder: visStr + " (visibility timeout seconds; default = queue setting)"},
+	})
+}
+
+// ExtractFIFOMeta parses FIFO metadata comment lines from the body:
+//
+//	# GroupID: <id>
+//	# DedupID: <id>  (optional)
+//
+// Returns (groupID, dedupID, body-without-meta-comments). Exported for testing.
+func ExtractFIFOMeta(body string) (groupID, dedupID, cleanBody string) {
+	lines := strings.Split(body, "\n")
+	var rest []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if after, ok := strings.CutPrefix(trimmed, "# GroupID:"); ok {
+			groupID = strings.TrimSpace(after)
+			continue
+		}
+		if after, ok := strings.CutPrefix(trimmed, "# DedupID:"); ok {
+			dedupID = strings.TrimSpace(after)
+			continue
+		}
+		rest = append(rest, line)
+	}
+	cleanBody = strings.TrimSpace(strings.Join(rest, "\n"))
+	return groupID, dedupID, cleanBody
+}

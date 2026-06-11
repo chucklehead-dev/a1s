@@ -9,6 +9,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
+	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -123,35 +124,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// WITH follow on. The invoke overlay is closed inside openLogStreamFromInvoke.
 		return m, m.openLogStreamFromInvoke(msg.FunctionName)
 
-	case kinesisProduceEditorClosedMsg:
-		// Kinesis produce flow: $EDITOR closed after the user wrote a record body.
-		// Matched by path (same stale-close exception as the invoke flow).
-		return m, m.handleKinesisProduceEditorClosed(msg)
-
-	case kinesisProduceResultMsg:
-		// Kinesis produce flow: PutRecord outcome (generation-guarded).
-		return m, m.handleKinesisProduceResult(msg)
-
 	case resumeSessionMsg:
 		return m, m.handleResumeSession()
-
-	case svcdynamo.SchemaReadyMsg:
-		return m, m.dynamoViewer.HandleSchemaReady(&m, msg)
-
-	case svcdynamo.QueryPageMsg:
-		return m, m.dynamoViewer.HandleQueryPage(&m, msg)
-
-	case svcdynamo.ScanPageMsg:
-		return m, m.dynamoViewer.HandleScanPage(&m, msg)
-
-	case svcdynamo.PutItemResultMsg:
-		return m, m.dynamoViewer.HandlePutItemResult(&m, msg)
-
-	case svcdynamo.EditorClosedMsg:
-		return m, m.dynamoViewer.HandleEditorClosed(&m, msg)
 	}
 
 	if cmd, handled := m.handleMutateMessages(msg); handled {
+		return m, cmd
+	}
+	if cmd, handled := m.handleServiceMessages(msg); handled {
 		return m, cmd
 	}
 
@@ -187,6 +167,42 @@ func (m *model) handleMutateMessages(msg tea.Msg) (tea.Cmd, bool) {
 		return m.mutate.HandleDeleteBatchStarted(m, msg), true
 	case mutate.DeleteBatchDoneMsg:
 		return m.mutate.HandleDeleteBatchDone(m, msg), true
+	}
+	return nil, false
+}
+
+// handleServiceMessages routes the service-wave cluster async results (Kinesis
+// produce, SQS poll/produce/redrive, DynamoDB query/scan/write), split out of
+// Update so the root dispatch stays within its length budget. Mirrors
+// handleMutateMessages: each handler is the cluster's; the model only relays.
+func (m *model) handleServiceMessages(msg tea.Msg) (tea.Cmd, bool) {
+	switch msg := msg.(type) {
+	case kinesisProduceEditorClosedMsg:
+		return m.handleKinesisProduceEditorClosed(msg), true
+	case kinesisProduceResultMsg:
+		return m.handleKinesisProduceResult(msg), true
+	case sqs.AttrsFetchedMsg:
+		return m.sqsPoll.HandleAttrsFetched(m, msg), true
+	case sqs.PollResultMsg:
+		return m.sqsPoll.HandlePollResult(m, msg), true
+	case sqs.ConsumeResultMsg:
+		return m.sqsPoll.HandleConsumeResult(m, msg), true
+	case sqs.SendResultMsg:
+		return m.sqsPoll.HandleSendResult(m, msg), true
+	case sqs.RedriveResultMsg:
+		return m.sqsPoll.HandleRedriveResult(m, msg), true
+	case sqs.EditorClosedMsg:
+		return m.sqsPoll.HandleEditorClosed(m, msg), true
+	case svcdynamo.SchemaReadyMsg:
+		return m.dynamoViewer.HandleSchemaReady(m, msg), true
+	case svcdynamo.QueryPageMsg:
+		return m.dynamoViewer.HandleQueryPage(m, msg), true
+	case svcdynamo.ScanPageMsg:
+		return m.dynamoViewer.HandleScanPage(m, msg), true
+	case svcdynamo.PutItemResultMsg:
+		return m.dynamoViewer.HandlePutItemResult(m, msg), true
+	case svcdynamo.EditorClosedMsg:
+		return m.dynamoViewer.HandleEditorClosed(m, msg), true
 	}
 	return nil, false
 }
