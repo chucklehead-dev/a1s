@@ -201,6 +201,7 @@ func (s *DetailScreen) HelpBindings(h Host) []key.Binding {
 	bindings := []key.Binding{
 		km.Up, km.Down, km.Back,
 		km.Filter, keys.DetailSearch, km.Refresh, km.Edit, km.Delete,
+		keys.RelatedRefs,
 	}
 	if s.search.active {
 		bindings = append(bindings, keys.SearchNav)
@@ -215,7 +216,7 @@ func (s *DetailScreen) HelpLayout(h Host) keys.HelpLayout {
 		footer = append(footer, keys.SearchNav)
 	}
 	return keys.HelpLayout{
-		Header: []key.Binding{km.Refresh, km.Edit, km.Delete},
+		Header: []key.Binding{km.Refresh, km.Edit, km.Delete, keys.RelatedRefs},
 		Footer: footer,
 	}
 }

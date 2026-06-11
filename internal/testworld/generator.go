@@ -12,6 +12,7 @@ import (
 	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
+	"github.com/chucklehead-dev/a1s/internal/refs"
 	"gopkg.in/yaml.v3"
 )
 
@@ -30,6 +31,13 @@ type GenerateOptions struct {
 	// schema-less type whose DescribeType returns no Schema document. Forces
 	// at least three corpus types so every variant has a slot.
 	ProvisioningVariants bool
+	// RelationPair replaces the seeded type selection with a deterministic
+	// (source, target) corpus pair carrying a jumpable reference in the
+	// embedded catalog (internal/refs), and seeds every source detail's
+	// reference property with an existing target identifier from the same
+	// scope. Recorded on World.Relation. Independent of the swarm feature
+	// vector so existing swarm seeds keep their worlds.
+	RelationPair bool
 }
 
 func Generate(opts GenerateOptions) (World, error) {
@@ -75,6 +83,17 @@ func Generate(opts GenerateOptions) (World, error) {
 		return World{}, err
 	}
 	selected := pickTypes(corpus, rng, profile, typeCount)
+	var relationProp string
+	if opts.RelationPair {
+		source, target, prop, err := relationPairTypes(corpus)
+		if err != nil {
+			return World{}, err
+		}
+		// Source first: it becomes the oracle's active type, so the world
+		// resumes straight into the listing the jump starts from.
+		selected = []CorpusType{source, target}
+		relationProp = prop
+	}
 	if len(selected) == 0 {
 		return World{}, fmt.Errorf("no types selected")
 	}
@@ -205,6 +224,9 @@ func Generate(opts GenerateOptions) (World, error) {
 				Times:     1,
 			})
 		}
+	}
+	if opts.RelationPair {
+		seedRelation(&world, selected[0], selected[1], relationProp)
 	}
 	world.Config = buildConfig(world)
 	if len(world.Regions) > 1 {
@@ -399,6 +421,72 @@ func rowsForProfile(profile string) int {
 		return 8
 	default:
 		return 3
+	}
+}
+
+// relationPairTypes returns the first (corpus-order, hence deterministic)
+// pair of corpus types where the embedded reference catalog marks a
+// TOP-LEVEL source property as a jumpable reference to the target's primary
+// identifier. Top-level keeps the seeding a single property write; jumpable
+// is what makes the o -> enter -> peek flow resolvable.
+func relationPairTypes(corpus []CorpusType) (source, target CorpusType, prop string, err error) {
+	byName := make(map[string]CorpusType, len(corpus))
+	for _, doc := range corpus {
+		byName[doc.TypeName] = doc
+	}
+	for _, doc := range corpus {
+		for _, ref := range refs.ForType(doc.TypeName) {
+			if !ref.Jumpable {
+				continue
+			}
+			name := strings.TrimPrefix(ref.Path, "/properties/")
+			if strings.Contains(name, "/") {
+				continue
+			}
+			if _, ok := doc.Properties[name]; !ok {
+				continue
+			}
+			tgt, ok := byName[ref.Target]
+			if !ok || tgt.TypeName == doc.TypeName {
+				continue
+			}
+			return doc, tgt, name, nil
+		}
+	}
+	return CorpusType{}, CorpusType{}, "", fmt.Errorf("no jumpable relation pair found in corpus")
+}
+
+// seedRelation overwrites every source detail's reference property with the
+// first generated target identifier in the same scope (region rows must
+// reference same-region targets — peek fetches in the row's origin scope)
+// and records the seed on World.Relation.
+func seedRelation(world *World, source, target CorpusType, prop string) {
+	byScope := map[string]string{}
+	for _, d := range world.Details {
+		if d.TypeName == target.TypeName {
+			if _, ok := byScope[d.Scope]; !ok {
+				byScope[d.Scope] = d.Identifier
+			}
+		}
+	}
+	for i := range world.Details {
+		d := &world.Details[i]
+		if d.TypeName != source.TypeName || byScope[d.Scope] == "" {
+			continue
+		}
+		var props map[string]any
+		if json.Unmarshal([]byte(d.Properties), &props) != nil {
+			continue
+		}
+		props[prop] = byScope[d.Scope]
+		d.Properties = mustJSON(props)
+	}
+	world.Relation = &RelationSeed{
+		SourceType:              source.TypeName,
+		Property:                prop,
+		Path:                    "/properties/" + prop,
+		TargetType:              target.TypeName,
+		TargetIdentifierByScope: byScope,
 	}
 }
 

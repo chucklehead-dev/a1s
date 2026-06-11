@@ -264,6 +264,14 @@ var (
 		key.WithKeys("y"),
 		key.WithHelp("y", "YAML"),
 	)
+	RelatedRefs = key.NewBinding(
+		key.WithKeys("o"),
+		key.WithHelp("o", "related"),
+	)
+	RelatedPeek = key.NewBinding(
+		key.WithKeys("enter"),
+		key.WithHelp("enter", "peek"),
+	)
 	DetailSearch = key.NewBinding(
 		key.WithKeys("/"),
 		key.WithHelp("/", "search"),

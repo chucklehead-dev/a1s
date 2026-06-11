@@ -1,0 +1,153 @@
+{
+"AWS::ApiGateway::RestApi": [
+{
+"path": "/properties/EndpointConfiguration/VpcEndpointIds",
+"target": "AWS::EC2::VPCEndpoint",
+"targetPath": "/properties/Id"
+}
+],
+"AWS::EC2::TransitGatewayAttachment": [
+{
+"path": "/properties/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+}
+],
+"AWS::EC2::VPCEndpoint": [
+{
+"path": "/properties/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+},
+{
+"path": "/properties/RouteTableIds",
+"target": "AWS::EC2::RouteTable",
+"targetPath": "/properties/RouteTableId"
+}
+],
+"AWS::EC2::VPCEndpointService": [
+{
+"path": "/properties/NetworkLoadBalancerArns",
+"target": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+"targetPath": "/properties/LoadBalancerArn"
+}
+],
+"AWS::KinesisFirehose::DeliveryStream": [
+{
+"path": "/properties/AmazonopensearchserviceDestinationConfiguration/VpcConfiguration/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+},
+{
+"path": "/properties/AmazonopensearchserviceDestinationConfiguration/VpcConfiguration/SecurityGroupIds",
+"target": "AWS::EC2::SecurityGroup",
+"targetPath": "/properties/GroupId"
+},
+{
+"path": "/properties/AmazonOpenSearchServerlessDestinationConfiguration/VpcConfiguration/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+},
+{
+"path": "/properties/AmazonOpenSearchServerlessDestinationConfiguration/VpcConfiguration/SecurityGroupIds",
+"target": "AWS::EC2::SecurityGroup",
+"targetPath": "/properties/GroupId"
+},
+{
+"path": "/properties/ElasticsearchDestinationConfiguration/VpcConfiguration/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+},
+{
+"path": "/properties/ElasticsearchDestinationConfiguration/VpcConfiguration/SecurityGroupIds",
+"target": "AWS::EC2::SecurityGroup",
+"targetPath": "/properties/GroupId"
+}
+],
+"AWS::RTBFabric::RequesterGateway": [
+{
+"path": "/properties/VpcId",
+"target": "AWS::EC2::VPC",
+"targetPath": "/properties/VpcId"
+},
+{
+"path": "/properties/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+}
+],
+"AWS::RTBFabric::ResponderGateway": [
+{
+"path": "/properties/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+},
+{
+"path": "/properties/VpcId",
+"target": "AWS::EC2::VPC",
+"targetPath": "/properties/VpcId"
+},
+{
+"path": "/properties/AcmCertificateArn",
+"target": "AWS::CertificateManager::Certificate",
+"targetPath": "/properties/CertificateArn"
+}
+],
+"AWS::Redshift::Cluster": [
+{
+"path": "/properties/IamRoles",
+"target": "AWS::IAM::Role",
+"targetPath": "/properties/Arn"
+},
+{
+"path": "/properties/VpcSecurityGroupIds",
+"target": "AWS::EC2::VPC",
+"targetPath": "/properties/VpcId"
+}
+],
+"AWS::Redshift::ClusterSubnetGroup": [
+{
+"path": "/properties/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+}
+],
+"AWS::Redshift::EndpointAccess": [
+{
+"path": "/properties/VpcEndpoint/VpcId",
+"target": "AWS::EC2::VPCEndpoint",
+"targetPath": "/properties/VpcId"
+},
+{
+"path": "/properties/VpcEndpoint/VpcEndpointId",
+"target": "AWS::EC2::VPCEndpoint",
+"targetPath": "/properties/Id"
+}
+],
+"AWS::Redshift::EndpointAuthorization": [
+{
+"path": "/properties/AllowedVPCs",
+"target": "AWS::EC2::VPC",
+"targetPath": "/properties/VpcId"
+},
+{
+"path": "/properties/VpcIds",
+"target": "AWS::EC2::VPC",
+"targetPath": "/properties/VpcId"
+}
+],
+"AWS::SSM::Association": [
+{
+"path": "/properties/OutputLocation/S3Location/OutputS3BucketName",
+"target": "AWS::S3::Bucket",
+"targetPath": "/properties/BucketName"
+}
+],
+"AWS::VpcLattice::ResourceGateway": [
+{
+"path": "/properties/SubnetIds",
+"target": "AWS::EC2::Subnet",
+"targetPath": "/properties/SubnetId"
+}
+]
+}

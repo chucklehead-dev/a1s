@@ -1,0 +1,89 @@
+package refs
+
+import (
+	"reflect"
+	"testing"
+)
+
+var extractCatalog = []Ref{
+	{Path: "/properties/SubnetId", Target: "AWS::EC2::Subnet", TargetPath: "/properties/SubnetId", Jumpable: true},
+	{Path: "/properties/SecurityGroupIds", Target: "AWS::EC2::SecurityGroup", Jumpable: true},
+	{Path: "/properties/RoleArn", Target: "AWS::IAM::Role"}, // secondary key
+	{Path: "/properties/Nested/Deep/KmsKeyId", Target: "AWS::KMS::Key", Jumpable: true},
+	{Path: "/properties/Items/*/QueueUrl", Target: "AWS::SQS::Queue", Jumpable: true},
+}
+
+func TestExtractScalarAndNested(t *testing.T) {
+	got := Extract(extractCatalog, `{
+		"SubnetId": "subnet-1",
+		"Nested": {"Deep": {"KmsKeyId": "key-9"}},
+		"RoleArn": "arn:aws:iam::1:role/r"
+	}`)
+	exp := []Populated{
+		{Field: "SubnetId", Target: "AWS::EC2::Subnet", Value: "subnet-1", Jumpable: true},
+		{Field: "RoleArn", Target: "AWS::IAM::Role", Value: "arn:aws:iam::1:role/r"},
+		{Field: "Nested/Deep/KmsKeyId", Target: "AWS::KMS::Key", Value: "key-9", Jumpable: true},
+	}
+	if !reflect.DeepEqual(got, exp) {
+		t.Fatalf("got %+v\nwant %+v", got, exp)
+	}
+}
+
+func TestExtractScalarArrayFanOut(t *testing.T) {
+	got := Extract(extractCatalog, `{"SecurityGroupIds": ["sg-1", "sg-2", "sg-3"]}`)
+	exp := []Populated{
+		{Field: "SecurityGroupIds[0]", Target: "AWS::EC2::SecurityGroup", Value: "sg-1", Jumpable: true},
+		{Field: "SecurityGroupIds[1]", Target: "AWS::EC2::SecurityGroup", Value: "sg-2", Jumpable: true},
+		{Field: "SecurityGroupIds[2]", Target: "AWS::EC2::SecurityGroup", Value: "sg-3", Jumpable: true},
+	}
+	if !reflect.DeepEqual(got, exp) {
+		t.Fatalf("got %+v\nwant %+v", got, exp)
+	}
+}
+
+func TestExtractObjectArrayFanOut(t *testing.T) {
+	got := Extract(extractCatalog, `{"Items": [
+		{"QueueUrl": "https://q/1"},
+		{"Other": "x"},
+		{"QueueUrl": "https://q/3"}
+	]}`)
+	exp := []Populated{
+		{Field: "Items[0]/QueueUrl", Target: "AWS::SQS::Queue", Value: "https://q/1", Jumpable: true},
+		{Field: "Items[2]/QueueUrl", Target: "AWS::SQS::Queue", Value: "https://q/3", Jumpable: true},
+	}
+	if !reflect.DeepEqual(got, exp) {
+		t.Fatalf("got %+v\nwant %+v", got, exp)
+	}
+}
+
+func TestExtractEmptyAndUnpopulated(t *testing.T) {
+	for name, doc := range map[string]string{
+		"empty document":   ``,
+		"whitespace":       `   `,
+		"invalid JSON":     `{`,
+		"no matches":       `{"InstanceId": "i-1"}`,
+		"empty string":     `{"SubnetId": ""}`,
+		"null value":       `{"SubnetId": null}`,
+		"numeric value":    `{"SubnetId": 7}`,
+		"object at leaf":   `{"SubnetId": {"Ref": "x"}}`,
+		"array at *":       `{"Items": "not-an-array"}`,
+		"object at scalar": `{"SecurityGroupIds": {"a": 1}}`,
+	} {
+		if got := Extract(extractCatalog, doc); len(got) != 0 {
+			t.Errorf("%s: got %+v, want none", name, got)
+		}
+	}
+}
+
+func TestExtractSecondaryKeyPreserved(t *testing.T) {
+	got := Extract(extractCatalog, `{"RoleArn": "arn:aws:iam::1:role/r"}`)
+	if len(got) != 1 || got[0].Jumpable {
+		t.Fatalf("got %+v, want one non-jumpable row", got)
+	}
+}
+
+func TestExtractNilCatalog(t *testing.T) {
+	if got := Extract(nil, `{"SubnetId":"subnet-1"}`); got != nil {
+		t.Fatalf("got %+v, want nil", got)
+	}
+}

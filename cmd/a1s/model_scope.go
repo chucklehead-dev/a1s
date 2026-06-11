@@ -182,6 +182,9 @@ func (m *model) observedColumns() []string {
 func (m *model) closeOverlay() {
 	m.setOverlay(overlayNone)
 	m.spinnerActive = false
+	// Fully closing the overlay layer abandons any peek chain: a late
+	// peekDetailReadyMsg then finds no matching token and is dropped.
+	m.peeks = nil
 }
 
 // applyType sets the active resource type on the session and persists it.

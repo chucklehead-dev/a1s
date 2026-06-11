@@ -468,6 +468,12 @@ Known exceptions:
 - Credential region load messages are keyed by `CredentialID` plus a credential
   fingerprint because they derive from the selected credential provider payload.
 - Editor close messages match the current create/edit session path.
+- Related-resource peek results are keyed by peek token (`peekDetailReadyMsg`
+  in `cmd/a1s/screen_peek.go`). A peek is deliberately outside the browse
+  target — its result stays valid across list refreshes, and a popped peek
+  must drop its late result even though the browse generation never moved —
+  so the handler matches the token against the live peek stack and drops
+  misses.
 - Device-auth polling is deliberately unguarded. Only the SSO registration
   modal rearms polling, so navigation away strands the chain harmlessly.
 

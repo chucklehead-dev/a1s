@@ -100,9 +100,30 @@ type World struct {
 	// Mutation shapes CloudControl mutation status polling; nil keeps the
 	// default immediate-SUCCESS behavior.
 	Mutation *MutationShaping `json:"mutationShaping,omitempty"`
-	Config   ConfigFiles      `json:"config"`
-	AWSMock  AWSMock          `json:"awsMock"`
-	Oracle   Oracle           `json:"oracle"`
+	// Relation records the seeded related-resource pair when the world was
+	// generated with GenerateOptions.RelationPair (nil otherwise).
+	Relation *RelationSeed `json:"relation,omitempty"`
+	Config   ConfigFiles   `json:"config"`
+	AWSMock  AWSMock       `json:"awsMock"`
+	Oracle   Oracle        `json:"oracle"`
+}
+
+// RelationSeed describes the related-resource pair a RelationPair world
+// carries: every SourceType detail's Property holds an existing TargetType
+// identifier from the same scope, and the embedded reference catalog
+// (internal/refs) marks Path as a jumpable reference to TargetType — so the
+// o -> related-table -> enter -> peek flow resolves end to end against the
+// mock.
+type RelationSeed struct {
+	SourceType string `json:"sourceType"`
+	// Property is the top-level source detail property carrying the value.
+	Property string `json:"property"`
+	// Path is the catalog path ("/properties/" + Property).
+	Path       string `json:"path"`
+	TargetType string `json:"targetType"`
+	// TargetIdentifierByScope maps scope id -> the seeded target identifier
+	// (the first generated TargetType row in that scope).
+	TargetIdentifierByScope map[string]string `json:"targetIdentifierByScope"`
 }
 
 // MutationShaping shapes GetResourceRequestStatus polling for issued

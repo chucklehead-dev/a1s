@@ -17,19 +17,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func TestOIsNotAGlobalBrowserHotkey(t *testing.T) {
-	m := browsingWithRows(t)
-
-	_, handled := m.handleGlobalKeys(hotkey('o'))
-
-	if handled {
-		t.Fatal("'o' should not be handled as a global browser hotkey")
-	}
-	if m.overlay != overlayNone {
-		t.Fatalf("overlay = %v, want none", m.overlay)
-	}
-}
-
 func TestColonHotkeyOpensCommandPaletteOverlay(t *testing.T) {
 	m := drive(browsing(t), hotkey(':'))
 

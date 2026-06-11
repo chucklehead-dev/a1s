@@ -267,3 +267,65 @@ func writeJSONFixture(t *testing.T, path string, value any) {
 		t.Fatal(err)
 	}
 }
+
+func TestGenerateRelationPair(t *testing.T) {
+	dir := writeMiniCorpus(t)
+	// Two REAL type names whose embedded-catalog relation
+	// (UsagePlanKey /properties/UsagePlanId -> UsagePlan, jumpable) the mini
+	// corpus can carry: relationPairTypes keys off the catalog by type NAME,
+	// so the schemas themselves can stay synthetic. The other UsagePlanKey
+	// ref (KeyId -> ApiKey) is skipped because its target is not in corpus.
+	writeSchema(t, dir, "AWS::ApiGateway::UsagePlanKey", "Id", []string{"UsagePlanId", "KeyType"})
+	writeSchema(t, dir, "AWS::ApiGateway::UsagePlan", "Id", []string{"Description", "UsagePlanName"})
+
+	world, err := Generate(GenerateOptions{Seed: 5, CorpusDir: dir, RelationPair: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertWorldWellFormed(t, world)
+
+	rel := world.Relation
+	if rel == nil {
+		t.Fatal("world.Relation not recorded")
+	}
+	if rel.SourceType != "AWS::ApiGateway::UsagePlanKey" || rel.TargetType != "AWS::ApiGateway::UsagePlan" || rel.Property != "UsagePlanId" {
+		t.Fatalf("relation = %+v, want UsagePlanKey.UsagePlanId -> UsagePlan", rel)
+	}
+	if world.Oracle.ActiveType != rel.SourceType {
+		t.Fatalf("active type = %q, want the relation source %q", world.Oracle.ActiveType, rel.SourceType)
+	}
+
+	targets := map[string]map[string]bool{} // scope -> target identifiers
+	for _, d := range world.Details {
+		if d.TypeName == rel.TargetType {
+			if targets[d.Scope] == nil {
+				targets[d.Scope] = map[string]bool{}
+			}
+			targets[d.Scope][d.Identifier] = true
+		}
+	}
+	var sources int
+	for _, d := range world.Details {
+		if d.TypeName != rel.SourceType {
+			continue
+		}
+		sources++
+		var props map[string]any
+		if err := json.Unmarshal([]byte(d.Properties), &props); err != nil {
+			t.Fatalf("source detail %s: %v", d.Identifier, err)
+		}
+		seeded, _ := props[rel.Property].(string)
+		if seeded == "" {
+			t.Fatalf("source detail %s: property %s not seeded", d.Identifier, rel.Property)
+		}
+		if seeded != rel.TargetIdentifierByScope[d.Scope] {
+			t.Errorf("source detail %s seeded %q, recorded %q", d.Identifier, seeded, rel.TargetIdentifierByScope[d.Scope])
+		}
+		if !targets[d.Scope][seeded] {
+			t.Errorf("source detail %s references %q, not an existing same-scope target identifier", d.Identifier, seeded)
+		}
+	}
+	if sources == 0 {
+		t.Fatal("no source details generated")
+	}
+}

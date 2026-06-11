@@ -217,6 +217,20 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		label:        "encryption",
 		filterActive: func(m *model) bool { return m.contexts.Encryption.TextEntryFocused() },
 	},
+	overlayRelated: {
+		get:   func(m *model) screenController { return &m.related },
+		label: "related",
+		// filterActive nil: read-only table overlay with no text entry.
+	},
+	overlayPeek: {
+		get:   func(m *model) screenController { return peekAdapter{m} },
+		label: "peek",
+		// The peeked detail screen carries the inline `/` search input.
+		filterActive: func(m *model) bool {
+			top := m.peekTop()
+			return top != nil && top.detail.SearchFocused()
+		},
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The
