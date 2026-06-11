@@ -44,6 +44,8 @@ func (m *model) OpenOverlay(o mutate.Overlay) {
 		m.overlay = overlaySaveExport
 	case mutate.OverlayPrefetchWarning:
 		m.overlay = overlayPrefetchWarning
+	case mutate.OverlayTagEditor:
+		m.overlay = overlayTagEditor
 	default:
 		m.overlay = overlayNone
 	}

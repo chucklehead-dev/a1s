@@ -3,10 +3,10 @@
 Maintainer-approved queue, ordered. Each item names its prerequisite machinery
 (all landing in v1), so these are consumers, not redesigns.
 
-1. **Bulk tag editor** — mark rows → `T` → modal form (add/change/remove a
-   tag) → batched `UpdateResource` RFC 6902 patches through the existing
-   confirm/progress flow. Consumes: marks, mutation machinery, tag columns
-   (makes them round-trip). More differentiating than charts; do first.
+1. **Bulk tag editor** — LANDED (v1.1): mark rows → `T` → modal form
+   (set/remove a tag) → batched `UpdateResource` RFC 6902 patches through the
+   existing confirm/progress flow. Consumes: marks, mutation machinery, tag
+   columns (makes them round-trip). See `docs/screens/tag-editor.md`.
 2. **SSM sessions** — shells AND port-forwarding together (maintainer
    decision): row action on SSM-managed `AWS::EC2::Instance` →
    `ssm:StartSession` with the row's origin-scope credentials → ExecProcess

@@ -127,7 +127,8 @@ func (m model) loadingStatusText() string {
 		return fmt.Sprintf("fetching details: %d active", total)
 	}
 	if len(m.mutate.DeleteBatch.InFlight) > 0 {
-		return fmt.Sprintf("deleting %d resource(s)", len(m.mutate.DeleteBatch.InFlight))
+		// The shared row batch: "deleting" or "tagging" per the batch's op.
+		return fmt.Sprintf("%s %d resource(s)", m.mutate.DeleteBatch.Op.Verbing(), len(m.mutate.DeleteBatch.InFlight))
 	}
 	if m.mutate.ExportJobActive() {
 		return "exporting"

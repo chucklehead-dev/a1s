@@ -156,6 +156,36 @@ func DeleteBatchStartCmd(mut awsclient.ResourceMutator, batchID, gen, index int,
 	}
 }
 
+// TagBatchStartCmd runs one tag-batch target: fetch the row's FRESH current
+// state through its origin scope's priority getter, build the RFC 6902 tag
+// patch against it, and issue UpdateResource through the same scope's
+// mutator. A row already satisfying the spec yields an empty patch and
+// reports started with an empty token — the no-waiter success path — so
+// re-running a batch is idempotent. Results reuse the shared batch message
+// (DeleteBatchStartedMsg) and its BatchID/Gen/Index stale-guards.
+func TagBatchStartCmd(getter fetch.DetailGetter, mut awsclient.ResourceMutator, batchID, gen, index int, target DeleteTarget, spec TagSpec) tea.Cmd {
+	return func() tea.Msg {
+		started := func(token string, err error) DeleteBatchStartedMsg {
+			return DeleteBatchStartedMsg{BatchID: batchID, Gen: gen, Index: index, Target: target, Token: token, Err: err}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), browse.CallTimeout)
+		defer cancel()
+		current, err := getter.GetDetail(ctx, target.TypeName, target.Ref.Identifier)
+		if err != nil {
+			return started("", err)
+		}
+		patch, err := BuildTagPatch(current, spec)
+		if err != nil {
+			return started("", err)
+		}
+		if patch == "" {
+			return started("", nil) // already in the desired state
+		}
+		token, err := mut.UpdateResource(ctx, target.TypeName, target.Ref.Identifier, patch)
+		return started(token, err)
+	}
+}
+
 // AwaitDeleteBatchMutationCmd blocks on one delete's waiter and reports its
 // terminal outcome attributed to the live batch.
 func AwaitDeleteBatchMutationCmd(w awsclient.MutationWaiter, batchID, gen, index int, target DeleteTarget, token string) tea.Cmd {

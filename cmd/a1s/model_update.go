@@ -315,6 +315,7 @@ func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		case key.Matches(msg, m.browse.Session.Keys.Create),
 			key.Matches(msg, m.browse.Session.Keys.Edit),
 			key.Matches(msg, m.browse.Session.Keys.Delete),
+			key.Matches(msg, m.browse.Session.Keys.Tag),
 			key.Matches(msg, m.browse.Session.Keys.Save):
 			return m.handleMutationEntryKeys(msg)
 		case relatedKey(msg):
@@ -367,6 +368,15 @@ func (m *model) handleMutationEntryKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		return m.openDeleteOverlay(), true
+	case key.Matches(msg, m.browse.Session.Keys.Tag):
+		// The bulk tag editor is list-only: it applies to marked rows (else
+		// the selected row). A no-op with no target (OpenTagEditor returns nil).
+		if m.state == screenResourceList {
+			if m.readOnlyGate() {
+				return nil, true
+			}
+			return m.mutate.OpenTagEditor(m), true
+		}
 	case key.Matches(msg, m.browse.Session.Keys.Save):
 		if m.state == screenResourceList {
 			return m.mutate.OpenSaveExport(m), true

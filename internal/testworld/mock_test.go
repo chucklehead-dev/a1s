@@ -1036,3 +1036,118 @@ func TestLoadCallsReadsJSONL(t *testing.T) {
 		t.Fatalf("calls length = %d, want 2", len(calls))
 	}
 }
+
+// TestApplyJSONPatchArrayAddressing covers the RFC 6902 array subset the bulk
+// tag editor emits against list-shaped Tags: indexed replace into an element,
+// "-" append, indexed remove (including the last element), plus the bounds
+// and shape errors. Object behaviour (lenient replace-as-add) is regression-
+// pinned alongside.
+func TestApplyJSONPatchArrayAddressing(t *testing.T) {
+	tags := `{"Id":"i-1","Tags":[{"Key":"Name","Value":"web"},{"Key":"Env","Value":"dev"}]}`
+	cases := []struct {
+		name  string
+		doc   string
+		patch string
+		want  string // compact JSON after normalization
+		fails bool
+	}{
+		{
+			name:  "replace element value",
+			doc:   tags,
+			patch: `[{"op":"replace","path":"/Tags/1/Value","value":"prod"}]`,
+			want:  `{"Id":"i-1","Tags":[{"Key":"Name","Value":"web"},{"Key":"Env","Value":"prod"}]}`,
+		},
+		{
+			name:  "append element",
+			doc:   tags,
+			patch: `[{"op":"add","path":"/Tags/-","value":{"Key":"Team","Value":"blue"}}]`,
+			want:  `{"Id":"i-1","Tags":[{"Key":"Name","Value":"web"},{"Key":"Env","Value":"dev"},{"Key":"Team","Value":"blue"}]}`,
+		},
+		{
+			name:  "insert at index shifts right",
+			doc:   tags,
+			patch: `[{"op":"add","path":"/Tags/0","value":{"Key":"A","Value":"a"}}]`,
+			want:  `{"Id":"i-1","Tags":[{"Key":"A","Value":"a"},{"Key":"Name","Value":"web"},{"Key":"Env","Value":"dev"}]}`,
+		},
+		{
+			name:  "remove element",
+			doc:   tags,
+			patch: `[{"op":"remove","path":"/Tags/0"}]`,
+			want:  `{"Id":"i-1","Tags":[{"Key":"Env","Value":"dev"}]}`,
+		},
+		{
+			name:  "remove last element leaves empty list",
+			doc:   `{"Id":"i-1","Tags":[{"Key":"Name","Value":"web"}]}`,
+			patch: `[{"op":"remove","path":"/Tags/0"}]`,
+			want:  `{"Id":"i-1","Tags":[]}`,
+		},
+		{
+			name:  "descending multi-remove",
+			doc:   tags,
+			patch: `[{"op":"remove","path":"/Tags/1"},{"op":"remove","path":"/Tags/0"}]`,
+			want:  `{"Id":"i-1","Tags":[]}`,
+		},
+		{
+			name:  "add object member to map-shaped tags",
+			doc:   `{"Id":"i-1","Tags":{"Env":"dev"}}`,
+			patch: `[{"op":"add","path":"/Tags/Team","value":"blue"}]`,
+			want:  `{"Id":"i-1","Tags":{"Env":"dev","Team":"blue"}}`,
+		},
+		{
+			name:  "escaped key with slash",
+			doc:   `{"Id":"i-1","Tags":{"a/b":"x"}}`,
+			patch: `[{"op":"remove","path":"/Tags/a~1b"}]`,
+			want:  `{"Id":"i-1","Tags":{}}`,
+		},
+		{
+			name:  "add absent tags container",
+			doc:   `{"Id":"i-1"}`,
+			patch: `[{"op":"add","path":"/Tags","value":[{"Key":"Team","Value":"blue"}]}]`,
+			want:  `{"Id":"i-1","Tags":[{"Key":"Team","Value":"blue"}]}`,
+		},
+		{
+			name:  "index out of bounds",
+			doc:   tags,
+			patch: `[{"op":"replace","path":"/Tags/9/Value","value":"x"}]`,
+			fails: true,
+		},
+		{
+			name:  "append only valid for add",
+			doc:   tags,
+			patch: `[{"op":"remove","path":"/Tags/-"}]`,
+			fails: true,
+		},
+		{
+			name:  "segment through scalar",
+			doc:   `{"Id":"i-1"}`,
+			patch: `[{"op":"replace","path":"/Id/0","value":"x"}]`,
+			fails: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ApplyJSONPatch(tc.doc, tc.patch)
+			if tc.fails {
+				if err == nil {
+					t.Fatalf("ApplyJSONPatch succeeded with %q, want error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ApplyJSONPatch: %v", err)
+			}
+			var gotDoc, wantDoc any
+			if err := json.Unmarshal([]byte(got), &gotDoc); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tc.want), &wantDoc); err != nil {
+				t.Fatal(err)
+			}
+			gotJSON, _ := json.Marshal(gotDoc)
+			wantJSON, _ := json.Marshal(wantDoc)
+			if string(gotJSON) != string(wantJSON) {
+				t.Errorf("patched doc = %s, want %s", gotJSON, wantJSON)
+			}
+		})
+	}
+}

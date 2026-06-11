@@ -109,6 +109,43 @@ const (
 	DeleteBatchAborted
 )
 
+// BatchOp discriminates what a row batch submits per target. The delete
+// batch machinery (chunked launch, pause-on-error, stale-guards) is the
+// shared row-batch engine: the bulk tag editor runs on it with Op=BatchTag,
+// submitting one UpdateResource tag patch per row instead of a delete. Only
+// the per-target command, the status verbs, and the post-batch refresh
+// differ.
+type BatchOp int
+
+const (
+	BatchDelete BatchOp = iota
+	BatchTag
+)
+
+// Verbing/Verbed are the batch's status verbs ("deleting"/"deleted",
+// "tagging"/"tagged").
+func (o BatchOp) Verbing() string {
+	if o == BatchTag {
+		return "tagging"
+	}
+	return "deleting"
+}
+
+func (o BatchOp) Verbed() string {
+	if o == BatchTag {
+		return "tagged"
+	}
+	return "deleted"
+}
+
+// Noun names the batch kind in summaries ("delete batch aborted …").
+func (o BatchOp) Noun() string {
+	if o == BatchTag {
+		return "tag"
+	}
+	return "delete"
+}
+
 // DeleteFailure records one target's terminal failure for the paused-batch
 // decision overlay.
 type DeleteFailure struct {
@@ -116,9 +153,12 @@ type DeleteFailure struct {
 	Reason string
 }
 
-// DeleteBatchState is the chunked delete batch's full state machine.
+// DeleteBatchState is the chunked row batch's full state machine (see
+// BatchOp: deletes and bulk tag updates share it).
 type DeleteBatchState struct {
 	ID                         int
+	Op                         BatchOp
+	Tag                        TagSpec // the tag edit, when Op == BatchTag
 	Targets                    []DeleteTarget
 	Status                     DeleteBatchStatus
 	IgnoreFurtherErrors        bool

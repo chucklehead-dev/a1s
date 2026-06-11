@@ -465,6 +465,33 @@ var viewCases = []viewCase{
 		return m
 	}},
 
+	// ---- bulk tag editor (form + confirm) ----
+	{"overlay", "tag_editor", func(t *testing.T) model {
+		// The T tag editor form over two marked rows: operation selector on
+		// set, key and value typed, [tags] header label.
+		m := browsingWithRows(t)
+		m = drive(m, spaceKey())
+		m.browse.List.Tbl.SetCursor(2)
+		m = drive(m, spaceKey())
+		m = drive(m, hotkey('T'))
+		m = typeChars(m, "Team")
+		m = drive(m, keyName(tea.KeyTab))
+		return typeChars(m, "blue")
+	}},
+	{"overlay", "confirm_tags", func(t *testing.T) model {
+		// Stage two: the marked-rows table with origin scopes and the
+		// "modifies N resources" danger line.
+		m := browsingWithRows(t)
+		m = drive(m, spaceKey())
+		m.browse.List.Tbl.SetCursor(2)
+		m = drive(m, spaceKey())
+		m = drive(m, hotkey('T'))
+		m = typeChars(m, "Team")
+		m = drive(m, keyName(tea.KeyTab))
+		m = typeChars(m, "blue")
+		return drive(m, keyName(tea.KeyEnter))
+	}},
+
 	// ---- related references + peek ----
 	{"related", "populated", func(t *testing.T) model {
 		// The related-references table over the browser: a scalar ref, a

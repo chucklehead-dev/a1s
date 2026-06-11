@@ -21,8 +21,13 @@ type fakeHost struct {
 	activeRef    browse.Ref
 	groupMembers []browse.Scope
 
-	mutator    awsclient.ResourceMutator
-	mutatorErr error
+	mutator       awsclient.ResourceMutator
+	mutatorErr    error
+	mutatorScopes []browse.Scope // scopes Mutator resolved, in call order
+
+	getter       fetch.DetailGetter
+	getterErr    error
+	getterScopes []browse.Scope // scopes PriorityDetailGetter resolved, in call order
 
 	statuses  []string
 	busy      []bool
@@ -94,6 +99,7 @@ func (f *fakeHost) ReportAWSError(operation string, scope browse.Scope, identifi
 
 func (f *fakeHost) Browse() *browse.Component { return &f.browseComp }
 func (f *fakeHost) Mutator(scope browse.Scope) (awsclient.ResourceMutator, error) {
+	f.mutatorScopes = append(f.mutatorScopes, scope)
 	return f.mutator, f.mutatorErr
 }
 func (f *fakeHost) MutationWaiter(scope browse.Scope) (awsclient.MutationWaiter, error) {
@@ -103,7 +109,8 @@ func (f *fakeHost) SchemaDescriberFor(scope browse.Scope) (awsclient.SchemaDescr
 	return nil, nil
 }
 func (f *fakeHost) PriorityDetailGetter(scope browse.Scope) (fetch.DetailGetter, error) {
-	return nil, nil
+	f.getterScopes = append(f.getterScopes, scope)
+	return f.getter, f.getterErr
 }
 func (f *fakeHost) OpenOverlay(o Overlay)        { f.opened = append(f.opened, o) }
 func (f *fakeHost) CloseOverlay()                { f.closed++ }

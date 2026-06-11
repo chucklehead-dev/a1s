@@ -1,5 +1,13 @@
 package mutate
 
+// The chunked row-batch state machine. Named for its first consumer — the
+// delete batch — but shared with the bulk tag editor (see BatchOp in
+// session.go and flow_tags.go): arming, chunked parallel launch, per-target
+// origin-scope routing, the pause-on-error decision flow, stale-result
+// guards, and the post-batch refresh are all op-agnostic. Only the
+// per-target command (launchDeleteTarget), the status verbs, and the tag
+// batch's detail invalidation discriminate on the op.
+
 import (
 	"fmt"
 
@@ -67,10 +75,24 @@ func (c *Component) BeginDeleteConfirmation(h Host, targets []DeleteTarget) tea.
 	if len(targets) == 0 || !snap.HasSession {
 		return nil
 	}
+	c.armBatch(BatchDelete, TagSpec{}, targets)
+	c.Confirm.OpenDeleteBatch(snap.TypeName, targets)
+	h.OpenOverlay(OverlayConfirm)
+	h.SetStatus("")
+	return nil
+}
+
+// armBatch resets the row-batch state machine to a fresh confirming batch.
+// The chunk size and the ignore-further-errors seed come from the delete
+// config for BOTH ops — they shape batch pacing/error policy, not delete
+// semantics.
+func (c *Component) armBatch(op BatchOp, spec TagSpec, targets []DeleteTarget) {
 	cfg := c.Session.Delete
 	c.DeleteSeq++
 	c.DeleteBatch = DeleteBatchState{
 		ID:                  c.DeleteSeq,
+		Op:                  op,
+		Tag:                 spec,
 		Targets:             targets,
 		Status:              DeleteBatchConfirming,
 		IgnoreFurtherErrors: cfg.IgnoreFurtherErrorsDefault,
@@ -79,15 +101,20 @@ func (c *Component) BeginDeleteConfirmation(h Host, targets []DeleteTarget) tea.
 		Completed:           make(map[int]struct{}),
 		FailedIndex:         -1,
 	}
-	c.Confirm.OpenDeleteBatch(snap.TypeName, targets)
-	h.OpenOverlay(OverlayConfirm)
-	h.SetStatus("")
-	return nil
 }
 
-// SubmitDeleteBatch starts the confirmed batch: close the overlay, step back
-// from an open detail view, and launch the first chunk.
+// SubmitDeleteBatch starts the confirmed delete batch (the tag editor's
+// confirm submits through SubmitTagBatch; both run submitBatch).
 func (c *Component) SubmitDeleteBatch(h Host) tea.Cmd {
+	if c.DeleteBatch.Op != BatchDelete {
+		return nil
+	}
+	return c.submitBatch(h)
+}
+
+// submitBatch starts a confirmed batch: close the overlay, step back from an
+// open detail view, and launch the first chunk.
+func (c *Component) submitBatch(h Host) tea.Cmd {
 	if len(c.DeleteBatch.Targets) == 0 || c.DeleteBatch.Status != DeleteBatchConfirming {
 		return nil
 	}
@@ -98,9 +125,9 @@ func (c *Component) SubmitDeleteBatch(h Host) tea.Cmd {
 	}
 	c.DeleteBatch.Status = DeleteBatchRunning
 	if len(c.DeleteBatch.Targets) == 1 {
-		h.SetStatus("deleting " + c.DeleteBatch.Targets[0].Ref.Identifier + "…")
+		h.SetStatus(c.DeleteBatch.Op.Verbing() + " " + c.DeleteBatch.Targets[0].Ref.Identifier + "…")
 	} else {
-		h.SetStatus(fmt.Sprintf("deleting %d resource(s)…", len(c.DeleteBatch.Targets)))
+		h.SetStatus(fmt.Sprintf("%s %d resource(s)…", c.DeleteBatch.Op.Verbing(), len(c.DeleteBatch.Targets)))
 	}
 	return tea.Batch(nav, h.SetBusy(true), c.launchNextDeleteChunk(h))
 }
@@ -133,17 +160,30 @@ func (c *Component) launchNextDeleteChunk(h Host) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// launchDeleteTarget puts one target in flight and issues its per-target
+// command for the batch's op. Tag targets resolve a priority detail getter
+// AND a mutator through the row's ORIGIN scope (the same routing as delete).
 func (c *Component) launchDeleteTarget(h Host, index int) tea.Cmd {
 	target := c.DeleteBatch.Targets[index]
 	c.DeleteBatch.InFlight[index] = target
-	mut, err := h.Mutator(target.Ref.Scope)
-	if err != nil {
-		batchID, gen := c.DeleteBatch.ID, h.Snapshot().Gen
+	batchID, gen := c.DeleteBatch.ID, h.Snapshot().Gen
+	startErr := func(err error) tea.Cmd {
 		return func() tea.Msg {
 			return DeleteBatchStartedMsg{BatchID: batchID, Gen: gen, Index: index, Target: target, Err: err}
 		}
 	}
-	return DeleteBatchStartCmd(mut, c.DeleteBatch.ID, h.Snapshot().Gen, index, target)
+	mut, err := h.Mutator(target.Ref.Scope)
+	if err != nil {
+		return startErr(err)
+	}
+	if c.DeleteBatch.Op == BatchTag {
+		getter, err := h.PriorityDetailGetter(target.Ref.Scope)
+		if err != nil {
+			return startErr(err)
+		}
+		return TagBatchStartCmd(getter, mut, batchID, gen, index, target, c.DeleteBatch.Tag)
+	}
+	return DeleteBatchStartCmd(mut, batchID, gen, index, target)
 }
 
 func (c *Component) HandleDeleteBatchStarted(h Host, msg DeleteBatchStartedMsg) tea.Cmd {
@@ -222,7 +262,7 @@ func (c *Component) ResolveDeleteBatchFailure(h Host, decision DeleteFailureDeci
 		c.DeleteBatch.Status = DeleteBatchAborted
 		c.DeleteBatch.AbortedWithInflightDeletes = len(c.DeleteBatch.InFlight) > 0
 		h.SetBusy(len(c.DeleteBatch.InFlight) > 0)
-		h.SetStatus(fmt.Sprintf("delete batch aborted after %d/%d succeeded", len(c.DeleteBatch.Completed), len(c.DeleteBatch.Targets)))
+		h.SetStatus(fmt.Sprintf("%s batch aborted after %d/%d succeeded", c.DeleteBatch.Op.Noun(), len(c.DeleteBatch.Completed), len(c.DeleteBatch.Targets)))
 		return nil
 	case DeleteFailureRetry:
 		index := c.DeleteBatch.FailedIndex
@@ -245,9 +285,20 @@ func (c *Component) finishDeleteBatch(h Host) tea.Cmd {
 	total := len(c.DeleteBatch.Targets)
 	failed := len(c.DeleteBatch.Failures)
 	if failed > 0 {
-		h.SetStatus(fmt.Sprintf("deleted %d/%d resource(s); %d failed", total-failed, total, failed))
+		h.SetStatus(fmt.Sprintf("%s %d/%d resource(s); %d failed", c.DeleteBatch.Op.Verbed(), total-failed, total, failed))
 	} else {
-		h.SetStatus(fmt.Sprintf("deleted %d resource(s)", total))
+		h.SetStatus(fmt.Sprintf("%s %d resource(s)", c.DeleteBatch.Op.Verbed(), total))
+	}
+	// A tag batch leaves the rows in place with changed properties: drop each
+	// completed target's cached detail so the reloaded list (and its sparse
+	// tag columns) re-fetches fresh state instead of repainting the cache.
+	if c.DeleteBatch.Op == BatchTag {
+		if sess := h.Session(); sess.Fetch != nil {
+			for index := range c.DeleteBatch.Completed {
+				target := c.DeleteBatch.Targets[index]
+				sess.Fetch.Invalidate(target.Ref.Scope.CacheKey(), target.TypeName, target.Ref.Identifier)
+			}
+		}
 	}
 	h.Browse().List.ClearMarks(h)
 	return h.Reload()

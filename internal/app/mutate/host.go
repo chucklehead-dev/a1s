@@ -17,6 +17,7 @@ const (
 	OverlayDeleteError
 	OverlaySaveExport
 	OverlayPrefetchWarning
+	OverlayTagEditor
 )
 
 // BodySurface classifies the active body for target resolution: the write
