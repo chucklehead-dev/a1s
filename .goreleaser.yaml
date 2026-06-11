@@ -41,3 +41,67 @@ changelog:
 
 release:
   prerelease: auto
+
+# Note: Homebrew casks do not support a license stanza, so license is omitted
+# here (it is declared in the scoop and winget manifests below).
+homebrew_casks:
+  - name: a1s
+    ids:
+      - default
+    binaries:
+      - a1s
+    homepage: https://github.com/chucklehead-dev/a1s
+    description: Terminal UI for browsing AWS resources through the CloudControl API
+    skip_upload: auto
+    repository:
+      owner: chucklehead-dev
+      name: homebrew-tap
+      token: "{{ .Env.RELEASER_GITHUB_TOKEN }}"
+    # Binaries are not signed/notarized; strip the quarantine attribute on
+    # install (documented goreleaser snippet for unsigned binaries).
+    hooks:
+      post:
+        install: |
+          if system_command("/usr/bin/xattr", args: ["-h"]).exit_status == 0
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/a1s"]
+          end
+
+scoops:
+  - name: a1s
+    ids:
+      - default
+    directory: bucket
+    homepage: https://github.com/chucklehead-dev/a1s
+    description: Terminal UI for browsing AWS resources through the CloudControl API
+    license: Apache-2.0
+    skip_upload: auto
+    repository:
+      owner: chucklehead-dev
+      name: scoop-bucket
+      token: "{{ .Env.RELEASER_GITHUB_TOKEN }}"
+
+winget:
+  - name: a1s
+    ids:
+      - default
+    package_identifier: ChuckleheadDev.a1s
+    publisher: Chucklehead Dev
+    publisher_url: https://github.com/chucklehead-dev
+    publisher_support_url: https://github.com/chucklehead-dev/a1s/issues
+    homepage: https://github.com/chucklehead-dev/a1s
+    short_description: Terminal UI for browsing AWS resources through the CloudControl API
+    license: Apache-2.0
+    skip_upload: auto
+    # chucklehead-dev/winget-pkgs is a fork of microsoft/winget-pkgs: commit to
+    # a branch on the fork and open a pull request against upstream master.
+    repository:
+      owner: chucklehead-dev
+      name: winget-pkgs
+      branch: "a1s-{{ .Version }}"
+      token: "{{ .Env.RELEASER_GITHUB_TOKEN }}"
+      pull_request:
+        enabled: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
