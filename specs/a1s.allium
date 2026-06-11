@@ -2188,8 +2188,10 @@ rule InstanceSessionStartFails {
 
     @guidance
         -- A start_session failure (denied, throttled, target dropped
-        -- offline) fails the modal with the formatted reason; the operator
-        -- dismisses it back to the table.
+        -- offline) closes the session modal and routes the full formatted
+        -- error to the shared read-only error modal (see the ResourceTable
+        -- guidance). The modal shows the operation, instance id, region,
+        -- and identity; the operator dismisses it back to the resource table.
 }
 
 rule InstanceSessionEnds {
@@ -2552,13 +2554,13 @@ surface ResourceBrowser {
         -- detail lands, so a selected tag column makes the type eligible for
         -- background detail prefetch.
         -- Single-scope list failures, active detail-load failures, resource
-        -- mutation failures, and export failures open a read-only error modal
-        -- instead of placing the full error in footer status text. The modal
-        -- includes the operation, resource type when known, scope alias or cache
-        -- key, credential identity, region, identifier or output path when known,
-        -- and the formatted SDK/error reason. Grouped listing failures keep
-        -- accumulating in the grouped listing error table so partial successes
-        -- remain browseable.
+        -- mutation failures, export failures, and SSM session start failures
+        -- open a read-only error modal instead of placing the full error in
+        -- footer status text. The modal includes the operation, resource type
+        -- when known, scope alias or cache key, credential identity, region,
+        -- identifier or output path when known, and the formatted SDK/error
+        -- reason. Grouped listing failures keep accumulating in the grouped
+        -- listing error table so partial successes remain browseable.
 
     provides:
         RunBuiltInCommand(operator, command)
