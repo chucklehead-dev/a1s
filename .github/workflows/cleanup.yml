@@ -102,7 +102,7 @@ jobs:
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: "~1.9"
+          tofu_version: "~> 1.12"
 
       - name: Configure AWS credentials (lane A via OIDC)
         uses: aws-actions/configure-aws-credentials@v6.1.0
