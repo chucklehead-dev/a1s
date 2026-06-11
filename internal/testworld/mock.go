@@ -148,7 +148,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis":
 		return signingName, signingName, region
 	case "monitoring":
 		// CloudWatch's signing name is "monitoring"; the app's service id is
@@ -171,6 +171,8 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "cloudwatch", signingName, region
 	case "DescribeInstanceInformation", "StartSession":
 		return "ssm", signingName, region
+	case "ListShards", "GetShardIterator", "GetRecords", "PutRecord":
+		return "kinesis", signingName, region
 	default:
 		return signingName, signingName, region
 	}
@@ -238,6 +240,14 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.describeInstanceInformation(w, world, region, params)
 	case "ssm.StartSession":
 		return s.startSSMSession(w, world, region, params)
+	case "kinesis.ListShards":
+		return s.listShards(w, world, region, params)
+	case "kinesis.GetShardIterator":
+		return s.getShardIterator(w, world, region, params)
+	case "kinesis.GetRecords":
+		return s.getRecords(w, world, region, params)
+	case "kinesis.PutRecord":
+		return s.putRecord(w, world, region, params)
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":

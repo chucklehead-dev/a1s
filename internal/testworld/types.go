@@ -108,7 +108,11 @@ type World struct {
 	// Invoke is synchronous-by-design; there is no polling or WatchEventsMsg
 	// handoff (see docs/ARCHITECTURE.md "Mutations are asynchronous").
 	LambdaFunctions []LambdaFunctionFixture `json:"lambdaFunctions,omitempty"`
-	Errors          []MockError             `json:"errors,omitempty"`
+	// KinesisShards back kinesis:ListShards and gate kinesis:GetShardIterator.
+	// KinesisRecords back kinesis:GetRecords with deterministic ordering.
+	KinesisShards  []KinesisShardFixture  `json:"kinesisShards,omitempty"`
+	KinesisRecords []KinesisRecordFixture `json:"kinesisRecords,omitempty"`
+	Errors         []MockError            `json:"errors,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.

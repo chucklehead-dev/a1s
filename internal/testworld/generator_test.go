@@ -58,14 +58,31 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if len(world.Regions) != 1 {
 		t.Errorf("regions = %v, want a single region", world.Regions)
 	}
-	// Demo worlds carry two types: one primary photogenic type (the active
-	// type) plus the synthetic AWS::Lambda::Function secondary type for the
-	// invoke demo recording.
-	if len(world.ResourceTypes) != 2 {
-		t.Errorf("types = %d, want 2 (primary + Lambda secondary)", len(world.ResourceTypes))
+	// Demo worlds carry three types: one primary photogenic type (the active
+	// type) plus AWS::Lambda::Function (invoke demo) and AWS::Kinesis::Stream
+	// (shard tailer demo).
+	if len(world.ResourceTypes) != 3 {
+		t.Errorf("types = %d, want 3 (primary + Lambda + Kinesis)", len(world.ResourceTypes))
 	}
-	if world.ResourceTypes[len(world.ResourceTypes)-1].TypeName != "AWS::Lambda::Function" {
-		t.Errorf("last type = %q, want AWS::Lambda::Function secondary", world.ResourceTypes[len(world.ResourceTypes)-1].TypeName)
+	typeNames := make([]string, len(world.ResourceTypes))
+	for i, rt := range world.ResourceTypes {
+		typeNames[i] = rt.TypeName
+	}
+	wantLambda := false
+	wantKinesis := false
+	for _, tn := range typeNames {
+		if tn == "AWS::Lambda::Function" {
+			wantLambda = true
+		}
+		if tn == "AWS::Kinesis::Stream" {
+			wantKinesis = true
+		}
+	}
+	if !wantLambda {
+		t.Errorf("demo world missing AWS::Lambda::Function; types = %v", typeNames)
+	}
+	if !wantKinesis {
+		t.Errorf("demo world missing AWS::Kinesis::Stream; types = %v", typeNames)
 	}
 	if got := len(world.Oracle.Identifiers); got != 8 {
 		t.Errorf("rows = %d, want 8", got)
