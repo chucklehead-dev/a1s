@@ -1,0 +1,191 @@
+-- allium: 3
+-- DRAFT: service wave, not part of specs/a1s.allium.
+-- eks-handoff.allium — EKS update-kubeconfig into a TEMP kubeconfig, then a
+-- k9s ExecProcess handoff (the sessions handoff pattern). Live-tier-only for
+-- the k9s interaction itself.
+--
+-- Self-contained per the spec-module decision; externals mirror a1s.allium.
+
+------------------------------------------------------------
+-- Mirrored externals
+------------------------------------------------------------
+
+external entity Operator {}
+external entity EKS {}
+external entity LocalProcess {}
+external entity Account { id: String, name: String }
+external entity Region { name: String }
+
+external entity RegionScope {
+    alias: String
+    region: Region
+    account: Account
+    read_only: Boolean
+}
+
+external entity Cluster {
+    name: String
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- Contract
+------------------------------------------------------------
+
+contract EksApi {
+    describe_cluster: (cluster: Cluster) -> String
+
+    @invariant DescribeYieldsConnectionDetails
+        -- describe_cluster returns the endpoint, CA data, and auth config
+        -- needed to write a kubeconfig.
+}
+
+-- The local tools the handoff depends on. k9s is launched via ExecProcess; the
+-- kubeconfig is written to a temp path that is never the user's ~/.kube/config.
+contract K9sHandoff {
+    write_temp_kubeconfig: (cluster: Cluster, connection_details: String) -> String
+    launch_k9s: (kubeconfig_path: String) -> Boolean
+    probe_k9s: (path_env: String) -> Boolean
+
+    @invariant TempKubeconfigIsolated
+        -- The kubeconfig is written to a temp file; the user's kubeconfig is
+        -- never modified.
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- The handoff session. The modal closes before the terminal is handed to k9s,
+-- so the exit message matches the handoff id (the sessions-pattern stale
+-- guard), not a surface generation.
+entity EksHandoff {
+    operator: Operator
+    cluster: Cluster
+    handoff_id: String
+    kubeconfig_path: String?
+    status: preparing | handed_off | exited | unavailable
+
+    transitions status {
+        preparing -> handed_off
+        preparing -> unavailable
+        handed_off -> exited
+        terminal: exited, unavailable
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule BeginEksHandoff {
+    when: BeginEksHandoff(operator, cluster)
+    ensures:
+        EksHandoff.created(
+            operator: operator,
+            cluster: cluster,
+            status: preparing
+        )
+        EksClusterDescribed(cluster: cluster)
+
+    @guidance
+        -- describe_cluster resolves connection details, then a temp kubeconfig
+        -- is written. Uses the row's origin-scope credentials.
+}
+
+rule K9sUnavailable {
+    when: K9sUnavailable(handoff)
+    requires: handoff.status = preparing
+    ensures: handoff.status = unavailable
+
+    @guidance
+        -- If k9s is not on PATH, degrade with an install hint (the
+        -- session-manager-plugin missing-binary precedent).
+}
+
+rule LaunchEksK9s {
+    when: LaunchEksK9s(operator, handoff)
+    requires: handoff.status = preparing
+    ensures: handoff.status = handed_off
+
+    @guidance
+        -- ExecProcess hands the terminal to k9s with KUBECONFIG pointed at the
+        -- temp file. The modal closes before the handoff.
+}
+
+rule EksK9sExited {
+    when: EksK9sExited(handoff)
+    requires: handoff.status = handed_off
+    ensures: handoff.status = exited
+
+    @guidance
+        -- On exit the temp kubeconfig is removed. The exit message matches the
+        -- handoff id, not a surface generation, because the modal already
+        -- closed.
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant HandoffIdentifiesCluster {
+    for h in EksHandoffs:
+        h.cluster != null
+}
+
+invariant HandedOffImpliesKubeconfig {
+    for h in EksHandoffs:
+        h.status = handed_off implies h.kubeconfig_path != null
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface ClusterRow {
+    facing operator: Operator
+    context cluster: Cluster
+
+    exposes:
+        cluster.name
+        cluster.origin_scope.alias
+        cluster.origin_scope.region
+
+    provides:
+        BeginEksHandoff(operator, cluster)
+}
+
+surface EksHandoffModal {
+    facing operator: Operator
+    context handoff: EksHandoff
+
+    exposes:
+        handoff.cluster.name
+        handoff.status
+
+    provides:
+        LaunchEksK9s(operator, handoff)
+
+    @guidance
+        -- Read-only context handoff: it launches an external viewer (k9s) with
+        -- an isolated kubeconfig. Degrades with an install hint when k9s is
+        -- missing.
+}
+
+surface EksIntegration {
+    facing _: EKS
+
+    contracts:
+        demands EksApi
+
+    provides:
+        K9sUnavailable(handoff)
+        EksK9sExited(handoff)
+}
+
+surface K9sIntegration {
+    facing _: LocalProcess
+
+    contracts:
+        demands K9sHandoff
+}
