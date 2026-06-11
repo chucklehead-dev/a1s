@@ -35,3 +35,6 @@ crash.*.log
 .vscode/
 # per-package go build outputs
 cmd/a1s/a1s
+
+# local working notes, never published
+docs/recommendations/live-ci-accounts.md
