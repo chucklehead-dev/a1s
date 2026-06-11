@@ -77,21 +77,31 @@ constructs ARNs or role names itself.
 
 ## Bootstrap order (manual, once)
 
+Both stacks declare their `backend "s3"` block in `versions.tf`
+(`terraform/ci-foundation/versions.tf` and
+`terraform/ci-foundation/scps/versions.tf` — not `providers.tf`), pointed at
+the state bucket this stack creates in step 3. Until that bucket exists, each
+stack's first apply runs on LOCAL state with its backend block commented out,
+then migrates (steps 2–4).
+
 1. Create the central account, plus the `ci-sandbox` OU containing the four
    target accounts (the central account stays OUTSIDE the OU); note all five
    account IDs.
 2. From the management account, apply `scps/` (guardrails before
-   credentials):
+   credentials). The state bucket does not exist yet, so comment the
+   `backend "s3"` block out of `scps/versions.tf` first and apply on local
+   state:
    ```bash
    export TF_VAR_ou_id='<ou-id>'
    export TF_VAR_allowed_regions='["<region-1>","<region-2>"]'
    # optional: extend the role guard to the central account
    # export TF_VAR_protect_additional_target_ids='["<central-acct>"]'
-   terraform init && terraform apply
+   terraform init && terraform apply   # backend block commented out, local state
    ```
 3. Apply this stack with local state (comment the `backend "s3"` block out
-   for the very first apply, or pre-create the bucket by hand). Values via
-   env, or an `*.auto.tfvars` file — gitignored, never committed:
+   of `versions.tf` for the very first apply, or pre-create the bucket by
+   hand). Values via env, or an `*.auto.tfvars` file — gitignored, never
+   committed:
    ```bash
    export TF_VAR_central_account_id='<central-acct>'
    export TF_VAR_account_ids='["<target-1>","<target-2>","<target-3>","<target-4>"]'
@@ -102,20 +112,25 @@ constructs ARNs or role names itself.
    terraform init            # backend block commented out, local state
    terraform apply
    ```
-4. Restore the backend block and migrate state into the bucket the apply
-   just created:
+4. Restore the `backend "s3"` block in `versions.tf` and migrate state into
+   the bucket the apply just created:
    ```bash
    terraform init \
      -backend-config="bucket=<state_bucket output>" \
      -backend-config="region=<region-1>" \
      -migrate-state
    ```
+   Then do the same for `scps/` (restore the block in `scps/versions.tf`,
+   re-run `terraform init` there with the same `-backend-config` values and
+   `-migrate-state`) so both states land in the bucket.
 5. Set the GitHub repository variables/secrets from the table above using
    this stack's outputs.
 6. Point `terraform/live-bombadil-fixtures` at the per-account provisioner
    roles (`A1S_CI_PROVISIONER_ROLE_ARNS` = `provisioner_role_arns` output)
-   and add its `permissions_boundary`/backend patches before enabling
-   `.github/workflows/terraform-ci.yml`.
+   before enabling `.github/workflows/terraform-ci.yml`. The fixture stack's
+   `permissions_boundary` and S3-backend wiring are already committed; its
+   `backend "s3"` block likewise lives in its `versions.tf`, configured by
+   the workflow via `-backend-config`.
 
 ## Conventions
 
