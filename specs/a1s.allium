@@ -3344,6 +3344,9 @@ external entity Kinesis {}
 
 external entity KinesisStream {
     name: String
+    origin_scope: RegionScope
+}
+
 -- ==== SQS ====
 -- Integrated from specs/drafts/sqs-polling.allium (2026-06). Bounded
 -- polling only; no tailing. The visibility-timeout side effect is modeled.
@@ -3439,11 +3442,24 @@ entity KinesisProduceRequest {
     operator: Operator
     stream: KinesisStream
     partition_key: String
+    status: confirming | in_progress | succeeded | failed
+
+    transitions status {
+        confirming -> in_progress
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
 -- ==== DynamoDB ====
 ------------------------------------------------------------
 -- DynamoDB table viewer and item editor (service wave)
 -- Sources: specs/drafts/dynamodb-viewer.allium (integrated 2026-06)
 ------------------------------------------------------------
+
+-- The AWS DynamoDB service integration boundary (the contract counterparty).
+external entity DynamoDB {}
 
 -- A table or GSI key schema. index_name null means the base table.
 value DynamoKeySchema {
@@ -3490,6 +3506,11 @@ entity DynamoScan {
     transitions status {
         warning -> scanning
         scanning -> done
+        terminal: done
+    }
+}
+
+------------------------------------------------------------
 -- SQS Value Types and Enums
 ------------------------------------------------------------
 
@@ -3556,6 +3577,16 @@ entity DynamoWriteRequest {
     operator: Operator
     table: Resource
     operation: DynamoWriteOp
+    status: confirming | in_progress | succeeded | failed
+
+    transitions status {
+        confirming -> in_progress
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
 -- One request entity for every SQS mutation (consume/send/redrive), mirroring
 -- a1s.allium's single MutationRequest with an operation enum. receipt_handle is
 -- set for consume only.
@@ -3649,6 +3680,14 @@ rule BeginKinesisProduce {
             operator: operator,
             stream: stream,
             partition_key: partition_key,
+            status: confirming
+        )
+
+    @guidance
+        -- Produce via $EDITOR or a local file (the invoke-flow precedent) with
+        -- a partition-key prompt.
+}
+
 -- DynamoDB API integration contract.
 contract DynamoApiContract {
     describe_table: (table: Resource) -> List<DynamoKeySchema>
@@ -3742,6 +3781,15 @@ rule BeginDynamoEdit {
             operator: operator,
             table: table,
             operation: put_item,
+            status: confirming
+        )
+
+    @guidance
+        -- Edit loads the fresh item, opens $EDITOR, computes a unified diff,
+        -- confirms, then PutItem (the mutate pattern).
+}
+
+------------------------------------------------------------
 -- SQS Rules
 ------------------------------------------------------------
 
@@ -3806,14 +3854,14 @@ rule BeginConsumeMessage {
         )
 
     @guidance
-        -- Produce via $EDITOR with a partition-key prompt (the invoke-flow
-        -- precedent). Gated by the origin scope's read_only flag.
+        -- Consume (delete) is behind a confirm and read-only-gated. It uses the
+        -- receipt handle from the peek.
 }
 
 rule ConfirmKinesisProduce {
     when: ConfirmKinesisProduce(operator, request)
-        -- Edit loads the fresh item, opens $EDITOR, computes a unified diff,
-        -- confirms, then PutItem (the mutate pattern).
+    requires: request.status = confirming
+    ensures: request.status = in_progress
 }
 
 rule BeginDynamoCreate {
@@ -3824,8 +3872,12 @@ rule BeginDynamoCreate {
             operator: operator,
             table: table,
             operation: create_item,
-        -- Consume (delete) is behind a confirm and read-only-gated. It uses the
-        -- receipt handle from the peek.
+            status: confirming
+        )
+
+    @guidance
+        -- Item create uses the same editor->diff->confirm->PutItem flow seeded
+        -- with an empty skeleton; key attributes are prompted.
 }
 
 rule BeginSqsSend {
@@ -3840,8 +3892,8 @@ rule BeginSqsSend {
         )
 
     @guidance
-        -- Item create uses the same editor->diff->confirm->PutItem flow seeded
-        -- with an empty skeleton from the key schema.
+        -- SendMessage via $EDITOR or form. For FIFO queues a MessageGroupId is
+        -- prompted (optional dedup id).
 }
 
 rule ConfirmDynamoWrite {
@@ -3852,10 +3904,14 @@ rule ConfirmDynamoWrite {
 
 rule KinesisProduceSucceeded {
     when: KinesisProduceSucceeded(request)
+    requires: request.status = in_progress
+    ensures: request.status = succeeded
+}
+
 rule DynamoWriteSucceeded {
     when: DynamoWriteSucceeded(request)
-        -- SendMessage via $EDITOR or form. For FIFO queues a MessageGroupId is
-        -- prompted (optional dedup id).
+    requires: request.status = in_progress
+    ensures: request.status = succeeded
 }
 
 rule BeginSqsRedrive {
@@ -3892,8 +3948,16 @@ rule SqsRequestSucceeded {
 
 rule KinesisProduceFailed {
     when: KinesisProduceFailed(request, reason)
+    requires: request.status = in_progress
+    ensures: request.status = failed
+}
+
 rule DynamoWriteFailed {
     when: DynamoWriteFailed(request, reason)
+    requires: request.status = in_progress
+    ensures: request.status = failed
+}
+
 rule SqsRequestFailed {
     when: SqsRequestFailed(request, reason)
     requires: request.status = in_progress
@@ -3999,6 +4063,78 @@ invariant DynamoWritesIdentifyTable {
     for r in DynamoWriteRequests:
         r.table != null
 }
+
+------------------------------------------------------------
+-- DynamoDB Surfaces
+------------------------------------------------------------
+
+surface DynamoTableRow {
+    facing operator: Operator
+    context table: Resource
+
+    exposes:
+        table.identifier
+        table.origin_scope.alias
+        table.origin_scope.region
+
+    provides:
+        OpenDynamoQueryForm(operator, table)
+}
+
+surface DynamoQueryForm {
+    facing operator: Operator
+    context query: DynamoQuery
+
+    exposes:
+        query.table.identifier
+        query.index_name
+        for schema in DynamoKeySchemas:
+            schema.index_name
+            schema.partition_key
+            schema.sort_key
+
+    provides:
+        RunDynamoQuery(operator, query)
+        BeginDynamoScan(operator, query.table)
+        ConfirmDynamoScan(operator, scan)
+}
+
+surface DynamoResults {
+    facing operator: Operator
+    context query: DynamoQuery
+
+    exposes:
+        query.table.identifier
+        for item in DynamoItems:
+            item.partition_value
+            item.sort_value
+            item.attributes_json
+
+    provides:
+        ViewDynamoItem(operator, item)
+        BeginDynamoEdit(operator, query.table, item) when not config.read_only
+        BeginDynamoCreate(operator, query.table) when not config.read_only
+        ConfirmDynamoWrite(operator, request)
+        DynamoScanPageLoaded(scan, items)
+        FinishDynamoScan(operator, scan)
+
+    @guidance
+        -- PK/SK columns are pinned; remaining attributes fill picker-selectable
+        -- columns from the union seen across loaded items. The table comes from
+        -- the active query so edit/create carry the row's origin scope.
+}
+
+surface DynamoIntegration {
+    facing _: DynamoDB
+
+    contracts:
+        demands DynamoApiContract
+
+    provides:
+        DynamoQueryPageLoaded(query, items)
+        DynamoWriteSucceeded(request)
+        DynamoWriteFailed(request, reason)
+}
 -- ==== end DynamoDB ====
 -- SQS Invariants
 ------------------------------------------------------------
@@ -4069,7 +4205,7 @@ surface SqsIntegration {
         SqsPollEmpty(poll)
         SqsRequestSucceeded(request)
         SqsRequestFailed(request, reason)
-
+}
 
 -- ==== S3 ====
 ------------------------------------------------------------
@@ -4366,6 +4502,19 @@ invariant S3MarksAreObjects {
 ------------------------------------------------------------
 -- S3 surfaces
 ------------------------------------------------------------
+
+surface S3BucketRow {
+    facing operator: Operator
+    context bucket: Bucket
+
+    exposes:
+        bucket.name
+        bucket.origin_scope.alias
+        bucket.origin_scope.region
+
+    provides:
+        OpenS3Browser(operator, bucket)
+}
 
 surface S3ObjectBrowser {
     facing operator: Operator
