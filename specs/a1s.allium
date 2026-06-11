@@ -186,7 +186,7 @@ value SsmSessionHandle {
 value InvokeRequest {
     function_name: String
     payload: String               -- JSON document; validated client-side before submission
-    invocation_type: RequestResponse | Event
+    invocation_type: InvocationType
 }
 
 -- The result returned by Lambda for one invoke call. For Event invocations
