@@ -23,7 +23,17 @@ type resourceListMachine struct {
 	m       *model
 	nextID  int
 	columns []string
+	// memberIDs tracks ids delivered under memberRowScope in generation
+	// memberGen, for InvariantMemberRowOrigins (stale generations are skipped:
+	// a refresh resets the list and its RefIndex).
+	memberIDs map[string]bool
+	memberGen int
 }
+
+// memberRowScope is a member region scope distinct from the machine's browse
+// scope ("east"). Pages delivered with it model the group fan-out shape where
+// PageMsg.RowScope identifies the member scope that owns the returned rows.
+var memberRowScope = browse.RegionScope("member-west")
 
 var resourceListColumns = []string{
 	"PolicyArn",
@@ -100,6 +110,25 @@ func (rm *resourceListMachine) RuleAppendCurrentPage(tc hegel.TestCase) {
 	tc.Assume(rm.m.aws != nil)
 	n := hegel.Draw(tc, hegel.Integers(0, 4))
 	rm.step(rm.currentPageMsg(n))
+}
+
+// RuleAppendMemberScopePage delivers a page whose rows originate from a
+// member scope other than the browse target (the group fan-out shape).
+func (rm *resourceListMachine) RuleAppendMemberScopePage(tc hegel.TestCase) {
+	tc.Assume(rm.m.aws != nil)
+	if rm.memberGen != rm.m.gen {
+		rm.memberIDs = nil // the list (and RefIndex) reset with the generation
+		rm.memberGen = rm.m.gen
+	}
+	msg := rm.currentPageMsg(hegel.Draw(tc, hegel.Integers(1, 3)))
+	msg.RowScope = memberRowScope
+	rm.step(msg)
+	if rm.memberIDs == nil {
+		rm.memberIDs = make(map[string]bool)
+	}
+	for _, id := range msg.IDs {
+		rm.memberIDs[id] = true
+	}
 }
 
 func (rm *resourceListMachine) RuleDropStalePage(tc hegel.TestCase) {
@@ -231,6 +260,35 @@ func (rm *resourceListMachine) InvariantSelectedIDValid(tc hegel.TestCase) {
 	if !slices.Contains(rm.m.browse.List.IDs, id) {
 		tc.Errorf("selectedID = %q not in ids %v", id, rm.m.browse.List.IDs)
 		tc.FailNow()
+	}
+}
+
+// InvariantMemberRowOrigins: ResourceIdentityIncludesOrigin (specs/a1s.allium)
+// — a row's identity includes its origin scope. Every row delivered under
+// memberRowScope must be indexed in RefIndex by Ref{member scope, id}, and no
+// RefIndex entry may rebind such an id to a different scope (the browse-target
+// scope in particular).
+func (rm *resourceListMachine) InvariantMemberRowOrigins(tc hegel.TestCase) {
+	if rm.memberGen != rm.m.gen || len(rm.memberIDs) == 0 {
+		return
+	}
+	list := &rm.m.browse.List
+	for id := range rm.memberIDs {
+		idx, ok := list.RefIndex[browse.Ref{Scope: memberRowScope, Identifier: id}]
+		if !ok {
+			tc.Errorf("member row %q is not indexed under its origin scope", id)
+			tc.FailNow()
+		}
+		if idx < 0 || idx >= len(list.IDs) || list.IDs[idx] != id {
+			tc.Errorf("member row %q indexed at %d, ids=%v", id, idx, list.IDs)
+			tc.FailNow()
+		}
+	}
+	for ref := range list.RefIndex {
+		if rm.memberIDs[ref.Identifier] && !ref.Scope.Matches(memberRowScope) {
+			tc.Errorf("member row %q rebound to scope %+v", ref.Identifier, ref.Scope)
+			tc.FailNow()
+		}
 	}
 }
 
