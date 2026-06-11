@@ -3332,3 +3332,295 @@ open question "Is a created resource's identifier always available from the Crea
 -- superseding the old material. Manual authorization tries the
 -- refresh-token path first with device-authorization fallback. See the
 -- ReregisterSsoRegistration guidance.
+
+-- ==== SQS ====
+-- Integrated from specs/drafts/sqs-polling.allium (2026-06). Bounded
+-- polling only; no tailing. The visibility-timeout side effect is modeled.
+
+------------------------------------------------------------
+-- SQS Externals
+------------------------------------------------------------
+
+external entity SQS {}
+
+external entity Queue {
+    url: String
+    is_fifo: Boolean
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- SQS Value Types and Enums
+------------------------------------------------------------
+
+-- Bounded poll bounds: receive exactly one, or poll until N messages or N
+-- seconds, whichever comes first.
+enum PollMode { one | bounded }
+
+-- A received message. receipt_handle is required to delete (consume) it. While
+-- received, it is invisible to other consumers until visibility_deadline.
+value SqsMessage {
+    message_id: String
+    body: String
+    receipt_handle: String
+    message_group_id: String?
+    dedup_id: String?
+    visibility_deadline: Timestamp
+}
+
+------------------------------------------------------------
+-- SQS Contract
+------------------------------------------------------------
+
+contract SqsApi {
+    receive_message: (queue: Queue, max_messages: Integer, wait_seconds: Integer, visibility_seconds: Integer) -> List<SqsMessage>
+    delete_message: (queue: Queue, receipt_handle: String) -> Boolean
+    send_message: (queue: Queue, body: String, message_group_id: String) -> Boolean
+    start_message_move_task: (dlq: Queue, destination: Queue) -> Boolean
+
+    @invariant ReceiveStartsVisibilityTimeout
+        -- receive_message hides each returned message from other consumers
+        -- until its visibility_deadline. There is no side-effect-free peek.
+
+    @invariant DeleteRemovesMessage
+        -- delete_message is the only operation that permanently removes a
+        -- message; it requires the receipt_handle from a prior receive.
+}
+
+------------------------------------------------------------
+-- SQS Entities
+------------------------------------------------------------
+
+-- A bounded poll session. PEEK never deletes; the received messages reappear
+-- after their visibility deadline. CONSUME deletes behind a confirm.
+entity SqsPoll {
+    operator: Operator
+    queue: Queue
+    mode: PollMode
+    max_messages: Integer
+    wait_seconds: Integer
+    status: polling | displaying | done
+    generation: Integer
+
+    transitions status {
+        polling -> displaying
+        polling -> done
+        displaying -> done
+        terminal: done
+    }
+}
+
+-- One request entity for every SQS mutation (consume/send/redrive), mirroring
+-- a1s.allium's single MutationRequest with an operation enum. receipt_handle is
+-- set for consume only.
+enum SqsWriteOp { consume | send | redrive }
+
+entity SqsRequest {
+    operator: Operator
+    queue: Queue
+    operation: SqsWriteOp
+    receipt_handle: String?
+    status: confirming | in_progress | succeeded | failed
+
+    transitions status {
+        confirming -> in_progress
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
+------------------------------------------------------------
+-- SQS Rules
+------------------------------------------------------------
+
+rule OpenSqsPoll {
+    when: OpenSqsPoll(operator, queue)
+    ensures:
+        SqsPoll.created(
+            operator: operator,
+            queue: queue,
+            mode: one,
+            status: polling
+        )
+
+    @guidance
+        -- A form modal collects the bound: receive one message, or poll for N
+        -- seconds / N messages. Long-poll wait_seconds is honored. The form
+        -- exposes a visibility-timeout field defaulting to the queue's configured
+        -- value. Repeated peeking increments receiveCount; exceeding the queue's
+        -- maxReceiveCount triggers DLQ redrive — the surface documents this risk.
+}
+
+rule SqsMessagesReceived {
+    when: SqsMessagesReceived(poll, messages)
+    requires: poll.status = polling
+    ensures: poll.status = displaying
+
+    @guidance
+        -- PEEK semantics: the messages are now invisible to other consumers
+        -- until their visibility deadline. The surface documents this side
+        -- effect inline. For FIFO queues, peeking holds the message group's
+        -- head invisible until the deadline elapses.
+}
+
+rule SqsPollEmpty {
+    when: SqsPollEmpty(poll)
+    requires: poll.status = polling
+    ensures: poll.status = done
+}
+
+rule CloseSqsPoll {
+    when: CloseSqsPoll(operator, poll)
+    requires: poll.status = displaying
+    ensures: poll.status = done
+
+    @guidance
+        -- Closing the poll surface ends the session. Peeked messages reappear
+        -- to other consumers when their visibility deadline elapses.
+}
+
+rule BeginConsumeMessage {
+    when: BeginConsumeMessage(operator, poll, message)
+    requires:
+        not poll.queue.origin_scope.read_only
+        poll.status = displaying
+    ensures:
+        SqsRequest.created(
+            operator: operator,
+            queue: poll.queue,
+            operation: consume,
+            receipt_handle: message.receipt_handle,
+            status: confirming
+        )
+
+    @guidance
+        -- Consume (delete) is behind a confirm and read-only-gated. It uses the
+        -- receipt handle from the peek.
+}
+
+rule BeginSqsSend {
+    when: BeginSqsSend(operator, queue)
+    requires: not queue.origin_scope.read_only
+    ensures:
+        SqsRequest.created(
+            operator: operator,
+            queue: queue,
+            operation: send,
+            status: confirming
+        )
+
+    @guidance
+        -- SendMessage via $EDITOR or form. For FIFO queues a MessageGroupId is
+        -- prompted (optional dedup id).
+}
+
+rule BeginSqsRedrive {
+    when: BeginSqsRedrive(operator, dlq)
+    requires: not dlq.origin_scope.read_only
+    ensures:
+        SqsRequest.created(
+            operator: operator,
+            queue: dlq,
+            operation: redrive,
+            status: confirming
+        )
+
+    @guidance
+        -- DLQ redrive moves messages back to the source queue via
+        -- StartMessageMoveTask, behind a confirm.
+}
+
+rule ConfirmSqsRequest {
+    when: ConfirmSqsRequest(operator, request)
+    requires: request.status = confirming
+    ensures: request.status = in_progress
+
+    @guidance
+        -- Consume, send, and redrive all route through the shared confirm
+        -- overlay before submission.
+}
+
+rule SqsRequestSucceeded {
+    when: SqsRequestSucceeded(request)
+    requires: request.status = in_progress
+    ensures: request.status = succeeded
+}
+
+rule SqsRequestFailed {
+    when: SqsRequestFailed(request, reason)
+    requires: request.status = in_progress
+    ensures: request.status = failed
+}
+
+------------------------------------------------------------
+-- SQS Invariants
+------------------------------------------------------------
+
+invariant SqsRequestsRespectReadOnly {
+    for r in SqsRequests:
+        not r.queue.origin_scope.read_only
+}
+
+invariant ConsumeRequiresReceiptHandle {
+    for r in SqsRequests:
+        r.operation = consume implies r.receipt_handle != null
+}
+
+------------------------------------------------------------
+-- SQS Surfaces
+------------------------------------------------------------
+
+surface QueueRow {
+    facing operator: Operator
+    context queue: Queue
+
+    exposes:
+        queue.url
+        queue.is_fifo
+        queue.origin_scope.alias
+        queue.origin_scope.region
+
+    provides:
+        OpenSqsPoll(operator, queue)
+        BeginSqsSend(operator, queue) when not queue.origin_scope.read_only
+        BeginSqsRedrive(operator, queue) when not queue.origin_scope.read_only
+}
+
+surface SqsPollSurface {
+    facing operator: Operator
+    context poll: SqsPoll
+
+    exposes:
+        poll.queue.url
+        poll.queue.is_fifo
+        poll.mode
+        for message in SqsMessages:
+            message.message_id
+            message.body
+            message.message_group_id
+            message.dedup_id
+            message.visibility_deadline
+
+    provides:
+        BeginConsumeMessage(operator, poll, message) when not poll.queue.origin_scope.read_only
+        ConfirmSqsRequest(operator, request)
+        CloseSqsPoll(operator, poll)
+
+    @guidance
+        -- Bounded polling only; no tailing. The surface states the
+        -- visibility-timeout side effect of peeking and that consume deletes.
+}
+
+surface SqsIntegration {
+    facing _: SQS
+
+    contracts:
+        demands SqsApi
+
+    provides:
+        SqsMessagesReceived(poll, messages)
+        SqsPollEmpty(poll)
+        SqsRequestSucceeded(request)
+        SqsRequestFailed(request, reason)
+}
