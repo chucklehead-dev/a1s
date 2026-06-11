@@ -291,7 +291,14 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.openTypePalette(), true
 	}
 
-	// Browser-only navigation hotkeys (no overlay already open).
+	return m.handleBrowserKeys(msg)
+}
+
+// handleBrowserKeys dispatches the browser-only navigation hotkeys (list and
+// detail screens, no overlay open). Unhandled keys fall through to the
+// screens so overloads like l (logs on log-capable types, column panning
+// otherwise) keep working.
+func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.overlay == overlayNone && (m.state == screenResourceList || m.state == screenResourceDetail) {
 		switch {
 		case key.Matches(msg, m.browse.Session.Keys.Columns):
@@ -307,32 +314,11 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			if m.state == screenResourceList {
 				return m.beginPrefetchAll(), true
 			}
-		case key.Matches(msg, m.browse.Session.Keys.Create):
-			// Create is list-only: it seeds a new resource of the current type.
-			if m.state == screenResourceList {
-				if m.readOnlyGate() {
-					return nil, true
-				}
-				return m.mutate.OpenCreate(m), true
-			}
-		case key.Matches(msg, m.browse.Session.Keys.Edit):
-			// Edit works from the list (selected row) AND the detail view (the open
-			// resource), like Delete. A no-op with no target (openEdit returns nil).
-			if m.readOnlyGate() {
-				return nil, true
-			}
-			return m.mutate.OpenEdit(m), true
-		case key.Matches(msg, m.browse.Session.Keys.Delete):
-			// Delete works from the list (selected row) AND the detail view (the open
-			// resource). A no-op with no target (openDeleteOverlay returns nil).
-			if m.readOnlyGate() {
-				return nil, true
-			}
-			return m.openDeleteOverlay(), true
-		case key.Matches(msg, m.browse.Session.Keys.Save):
-			if m.state == screenResourceList {
-				return m.mutate.OpenSaveExport(m), true
-			}
+		case key.Matches(msg, m.browse.Session.Keys.Create),
+			key.Matches(msg, m.browse.Session.Keys.Edit),
+			key.Matches(msg, m.browse.Session.Keys.Delete),
+			key.Matches(msg, m.browse.Session.Keys.Save):
+			return m.handleMutationEntryKeys(msg)
 		case relatedKey(msg):
 			// Related references work from the list (selected row) AND the
 			// detail view (the open resource). A no-op with no target. The
@@ -353,6 +339,41 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	}
 
+	return nil, false
+}
+
+// handleMutationEntryKeys dispatches the write-surface entry hotkeys
+// (create/edit/delete/save-export), each behind the read-only gate where it
+// mutates AWS.
+func (m *model) handleMutationEntryKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	switch {
+	case key.Matches(msg, m.browse.Session.Keys.Create):
+		// Create is list-only: it seeds a new resource of the current type.
+		if m.state == screenResourceList {
+			if m.readOnlyGate() {
+				return nil, true
+			}
+			return m.mutate.OpenCreate(m), true
+		}
+	case key.Matches(msg, m.browse.Session.Keys.Edit):
+		// Edit works from the list (selected row) AND the detail view (the open
+		// resource), like Delete. A no-op with no target (openEdit returns nil).
+		if m.readOnlyGate() {
+			return nil, true
+		}
+		return m.mutate.OpenEdit(m), true
+	case key.Matches(msg, m.browse.Session.Keys.Delete):
+		// Delete works from the list (selected row) AND the detail view (the open
+		// resource). A no-op with no target (openDeleteOverlay returns nil).
+		if m.readOnlyGate() {
+			return nil, true
+		}
+		return m.openDeleteOverlay(), true
+	case key.Matches(msg, m.browse.Session.Keys.Save):
+		if m.state == screenResourceList {
+			return m.mutate.OpenSaveExport(m), true
+		}
+	}
 	return nil, false
 }
 
