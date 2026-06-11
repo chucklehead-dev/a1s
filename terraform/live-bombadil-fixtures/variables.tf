@@ -9,9 +9,8 @@ variable "fixture_account_ids" {
 }
 
 variable "fixture_regions" {
-  description = "Exactly four AWS regions, one per fixture account."
+  description = "Exactly four AWS regions, one per fixture account. No default: the region choice is an account decision (and must satisfy the OU region-allowlist SCP); supply via TF_VAR_fixture_regions."
   type        = list(string)
-  default     = ["us-east-1", "us-west-2", "eu-west-1", "ap-southeast-2"]
 
   validation {
     condition     = length(var.fixture_regions) == 4

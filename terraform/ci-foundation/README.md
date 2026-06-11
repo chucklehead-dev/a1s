@@ -5,13 +5,16 @@ the two pipeline roles (terraform lane A, test lane B), per-account
 provisioner/poweruser/readonly roles with permissions boundaries, the
 Terraform state bucket, per-account budgets, and the OU SCPs.
 
-Design rationale, gap analysis, and the bombadil-live.yml migration note live
-in `docs/recommendations/live-ci-accounts.md`.
+Nothing account-specific is committed to this repo — no account IDs, OU ID,
+ARNs, region choices, or emails, not even as defaults or placeholders. CI
+feeds values from GitHub Actions variables/secrets as `TF_VAR_*`; local
+admin runs use `TF_VAR_*` env or a gitignored `*.auto.tfvars` file
+(`terraform/.gitignore` covers `*.auto.tfvars` and `terraform.tfvars`).
 
 ## Topology
 
 ```
-GitHub Actions (OIDC, sub-pinned to chucklehead-dev/a1s)
+GitHub Actions (OIDC, sub-pinned to var.github_org/var.github_repo)
         │ AssumeRoleWithWebIdentity        central account (account_ids[0])
         ▼
   a1s-ci-terraform (lane A) ──sts:AssumeRole──▶ a1s-ci-provisioner   (x4 accounts)
@@ -32,38 +35,68 @@ and a1s's own config validation enforces the same 3600s ceiling on chained
 - `scps/` — OU service control policies. Applied by an admin from the org
   management account.
 
+## GitHub Actions configuration (the complete list)
+
+Repository **variables** (identifiers, not credentials — OIDC means no AWS
+keys are stored anywhere):
+
+| Variable                       | Consumed by                  | Value                                                  |
+| ------------------------------ | ---------------------------- | ------------------------------------------------------ |
+| `A1S_CI_TERRAFORM_ROLE_ARN`    | terraform-ci.yml (OIDC step) | `terraform_lane_role_arn` output                        |
+| `A1S_CI_LIVE_ROLE_ARN`         | terraform-ci.yml (`TF_VAR_ci_principal_arns`), bombadil-live lane B | `test_lane_role_arn` output |
+| `A1S_CI_REGION`                | terraform-ci.yml             | OIDC session + state backend region                     |
+| `A1S_CI_TFSTATE_BUCKET`        | terraform-ci.yml             | `state_bucket` output                                   |
+| `A1S_CI_ACCOUNT_IDS`           | terraform-ci.yml (`TF_VAR_fixture_account_ids`) | comma-separated four account IDs     |
+| `A1S_CI_FIXTURE_REGIONS`       | terraform-ci.yml (`TF_VAR_fixture_regions`) | comma-separated four regions; must satisfy the region-allowlist SCP |
+| `A1S_CI_PROVISIONER_ROLE_ARNS` | terraform-ci.yml (`TF_VAR_terraform_role_arns`) | comma-separated `provisioner_role_arns` output |
+
+Repository **secrets**:
+
+| Secret                | Consumed by                                                  | Value                       |
+| --------------------- | ------------------------------------------------------------ | --------------------------- |
+| `A1S_CI_BUDGET_EMAIL` | admin applies of this stack only (`TF_VAR_budget_emails`); no workflow reads it today | budget notification address |
+
+The workflow converts comma-separated variables to terraform list syntax and
+exports them as `TF_VAR_*`; it never writes tfvars files and never
+constructs ARNs or role names itself.
+
 ## Bootstrap order (manual, once)
 
 1. Create the `ci-sandbox` OU and the four accounts; note the four account
    IDs. Index 0 of `account_ids` is the central account.
-2. From the management account, apply `scps/` with `-var ou_id=ou-...`.
-   (Do this first: the guardrails should exist before any credentials do.)
-3. Apply this stack with local state (`terraform init` without backend
-   config fails fast; bootstrap with `-backend=false` is not supported for
-   apply, so comment the `backend "s3"` block out for the very first apply,
-   or pre-create the bucket by hand):
+2. From the management account, apply `scps/` (guardrails before
+   credentials):
    ```bash
+   export TF_VAR_ou_id='<ou-id>'
+   export TF_VAR_allowed_regions='["<region-1>","<region-2>"]'
+   terraform init && terraform apply
+   ```
+3. Apply this stack with local state (comment the `backend "s3"` block out
+   for the very first apply, or pre-create the bucket by hand). Values via
+   env, or an `*.auto.tfvars` file — gitignored, never committed:
+   ```bash
+   export TF_VAR_account_ids='["<acct-1>","<acct-2>","<acct-3>","<acct-4>"]'
+   export TF_VAR_allowed_regions='["<region-1>","<region-2>"]'
+   export TF_VAR_github_org='<github-org>'
+   export TF_VAR_github_repo='<github-repo>'
+   export TF_VAR_budget_emails='["<budget-email>"]'   # optional
    terraform init            # backend block commented out, local state
-   terraform apply -var 'account_ids=["...","...","...","..."]'
+   terraform apply
    ```
 4. Restore the backend block and migrate state into the bucket the apply
    just created:
    ```bash
    terraform init \
-     -backend-config="bucket=a1s-ci-tfstate-<central-account-id>" \
-     -backend-config="region=us-east-1" \
+     -backend-config="bucket=<state_bucket output>" \
+     -backend-config="region=<region-1>" \
      -migrate-state
    ```
-5. Set GitHub repository variables from the outputs:
-   - `A1S_CI_TERRAFORM_ROLE_ARN` = `terraform_lane_role_arn`
-   - `A1S_CI_LIVE_ROLE_ARN` = `test_lane_role_arn`
-   - `A1S_CI_TFSTATE_BUCKET` = `state_bucket`
-   - `A1S_CI_REGION` = the first allowed region
-   - `A1S_CI_ACCOUNT_IDS` = comma-separated `account_ids`
+5. Set the GitHub repository variables/secrets from the table above using
+   this stack's outputs.
 6. Point `terraform/live-bombadil-fixtures` at the per-account provisioner
-   roles (`terraform_role_arns` = `provisioner_role_arns` output) and add the
-   `permissions_boundary`/backend patches described in the recommendations
-   doc before enabling `.github/workflows/terraform-ci.yml`.
+   roles (`A1S_CI_PROVISIONER_ROLE_ARNS` = `provisioner_role_arns` output)
+   and add its `permissions_boundary`/backend patches before enabling
+   `.github/workflows/terraform-ci.yml`.
 
 ## Conventions
 
@@ -72,5 +105,5 @@ and a1s's own config validation enforces the same 3600s ceiling on chained
 - The provisioner may only manage resources named `a1s-*` (fixtures use
   `a1s-bombadil-*`), and any role it creates must carry the
   `a1s-ci-resource-boundary` permissions boundary.
-- Regions are `us-east-1`/`us-west-2` by default and must match between this
-  stack's `allowed_regions` and the SCP stack's.
+- `allowed_regions` has no default and must be supplied identically to this
+  stack and the SCP stack, and must cover every `fixture_regions` entry.

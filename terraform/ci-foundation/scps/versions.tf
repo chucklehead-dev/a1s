@@ -16,7 +16,8 @@ terraform {
 
 # SCPs can only be managed from the org management account (or a delegated
 # administrator). This stack is applied manually by an admin; it is NOT in
-# the CI lanes' reach.
+# the CI lanes' reach. Organizations is a global API — the provider region
+# is plumbing only, so reuse the first allowed region.
 provider "aws" {
-  region = "us-east-1"
+  region = var.allowed_regions[0]
 }

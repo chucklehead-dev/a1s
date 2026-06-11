@@ -26,15 +26,13 @@ variable "bootstrap_role_name" {
 }
 
 variable "github_org" {
-  description = "GitHub organization/owner for OIDC subject claims."
+  description = "GitHub organization/owner for OIDC subject claims. No default: supply via TF_VAR_github_org (nothing account-specific is committed)."
   type        = string
-  default     = "chucklehead-dev"
 }
 
 variable "github_repo" {
-  description = "GitHub repository name for OIDC subject claims."
+  description = "GitHub repository name for OIDC subject claims. No default: supply via TF_VAR_github_repo."
   type        = string
-  default     = "a1s"
 }
 
 variable "terraform_lane_subjects" {
@@ -58,9 +56,13 @@ variable "test_lane_subjects" {
 }
 
 variable "allowed_regions" {
-  description = "Regions CI roles may operate in. Must match the region-allowlist SCP."
+  description = "Regions CI roles may operate in. Must match the region-allowlist SCP. No default: the region choice is an account decision, supplied via TF_VAR_allowed_regions."
   type        = list(string)
-  default     = ["us-east-1", "us-west-2"]
+
+  validation {
+    condition     = length(var.allowed_regions) > 0
+    error_message = "allowed_regions must contain at least one region."
+  }
 }
 
 variable "name_prefix" {

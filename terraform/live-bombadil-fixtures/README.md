@@ -18,14 +18,19 @@ Prerequisites:
   `terraform_role_arns`
 - one or more CI principal ARNs allowed to assume the read-only fixture roles
 
-Example:
+Account-specific values (account IDs, regions, role ARNs) are never
+committed to this repo. In CI, `.github/workflows/terraform-ci.yml` feeds
+them as `TF_VAR_*` environment variables from GitHub repository variables.
+For a local run, export the same `TF_VAR_*` variables (or put them in a
+`*.auto.tfvars` file, which `terraform/.gitignore` keeps out of git):
 
 ```bash
+export TF_VAR_fixture_account_ids='["<acct-1>","<acct-2>","<acct-3>","<acct-4>"]'
+export TF_VAR_fixture_regions='["<region-1>","<region-2>","<region-3>","<region-4>"]'
+export TF_VAR_terraform_role_arns='["arn:aws:iam::<acct-1>:role/<deployer-role>","arn:aws:iam::<acct-2>:role/<deployer-role>","arn:aws:iam::<acct-3>:role/<deployer-role>","arn:aws:iam::<acct-4>:role/<deployer-role>"]'
+export TF_VAR_ci_principal_arns='["arn:aws:iam::<central-acct>:role/<test-lane-role>"]'
 terraform init
-terraform apply \
-  -var 'fixture_account_ids=["111111111111","222222222222","333333333333","444444444444"]' \
-  -var 'terraform_role_arns=["arn:aws:iam::111111111111:role/TerraformAdmin","arn:aws:iam::222222222222:role/TerraformAdmin","arn:aws:iam::333333333333:role/TerraformAdmin","arn:aws:iam::444444444444:role/TerraformAdmin"]' \
-  -var 'ci_principal_arns=["arn:aws:iam::111111111111:role/GitHubActionsA1S"]'
+terraform apply
 ```
 
 Use the `fixture_account_ids`, `fixture_regions`, and `fixture_role_name`
