@@ -10,6 +10,14 @@ applied to the resource's detail Properties JSON. Columns are Field, Target
 Type, and Identifier; arrays fan out to one row per value with the concrete
 index in the Field path.
 
+It renders as a CENTERED MODAL (`overlayRenderCenteredModal`, the column
+picker's pattern): the modal frame carries the "Related references" title
+while the body border keeps the title of whatever the modal covers — the
+list, the open detail, or (when chaining) the peek, which `shellBody`
+composes as the modal's backdrop. The breadcrumb shows `<related>` as the
+trailing crumb, REPLACING the detail's `<yaml>` crumb; the full crumb
+semantics, including peek chains, live in [peek.md](peek.md).
+
 ## Opening
 
 `o` from the resource list (selected row) or the resource detail view (open

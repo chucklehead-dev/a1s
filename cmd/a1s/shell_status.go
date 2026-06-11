@@ -10,21 +10,41 @@ import (
 	"charm.land/bubbles/v2/key"
 )
 
+// shellBreadcrumbs derives the crumb trail from m.state + m.overlay + the
+// peek stack on every frame — crumbs are never stored (the load-bearing
+// "no third stored breadcrumb" rule in docs/ARCHITECTURE.md).
 func (m model) shellBreadcrumbs() string {
 	parts := []string{}
 	resourceCrumbs := m.aws != nil && m.aws.typeName != "" && (m.state == screenResourceList || m.state == screenResourceDetail)
+	// Related/peek crumbs are TRAILING (rendered after the type crumb below),
+	// like save/export's.
+	trailingOverlay := m.overlay == overlaySaveExport || m.overlay == overlayRelated || m.overlay == overlayPeek
 	switch m.state {
 	case screenContextTable:
 		parts = append(parts, m.breadcrumbBox(m.contexts.Table.Title()))
 	}
-	if m.overlay != overlayNone && !(m.overlay == overlaySaveExport && resourceCrumbs) {
+	if m.overlay != overlayNone && !(trailingOverlay && resourceCrumbs) {
 		if m.overlay != overlayTypePalette && m.overlay != overlayResourceFilter {
 			parts = append(parts, m.breadcrumbBox(overlayLabel(m.overlay)))
 		}
 	}
 	if resourceCrumbs {
 		parts = append(parts, m.breadcrumbBox(m.aws.typeName))
-		if m.state == screenResourceDetail {
+		switch {
+		case len(m.peeks) > 0:
+			// An open peek chain: <peek> replaces <related> (which replaced
+			// <yaml>), and the rightmost crumb names the TOP of the stack —
+			// chained peeks REPLACE that crumb rather than extending the
+			// trail (depth renders in the peek body's own "peek N · type"
+			// line). A chained related modal appends its crumb to the right.
+			parts = append(parts, m.breadcrumbBox(overlayLabel(overlayPeek)), m.breadcrumbBox(m.peekCrumbLabel()))
+			if m.overlay == overlayRelated {
+				parts = append(parts, m.breadcrumbBox(overlayLabel(overlayRelated)))
+			}
+		case m.overlay == overlayRelated:
+			// The related modal's crumb replaces the detail's <yaml>.
+			parts = append(parts, m.breadcrumbBox(overlayLabel(overlayRelated)))
+		case m.state == screenResourceDetail:
 			parts = append(parts, m.breadcrumbBox("yaml"))
 		}
 		if m.overlay == overlaySaveExport {
@@ -32,6 +52,32 @@ func (m model) shellBreadcrumbs() string {
 		}
 	}
 	return strings.Join(parts, "  ")
+}
+
+// peekCrumbLabel names the top of the peek stack for the rightmost crumb:
+// the peeked resource type's command alias when one is configured, else the
+// full type name.
+func (m model) peekCrumbLabel() string {
+	top := m.peekTop()
+	if top == nil {
+		return ""
+	}
+	if alias := m.resourceTypeAliasFor(top.typeName); alias != "" {
+		return alias
+	}
+	return top.typeName
+}
+
+// resourceTypeAliasFor reverse-resolves a type name through the validated
+// alias index, picking the alphabetically-first alias for determinism.
+func (m model) resourceTypeAliasFor(typeName string) string {
+	best := ""
+	for alias, t := range m.contexts.Index.ResourceTypeAliases {
+		if t == typeName && (best == "" || alias < best) {
+			best = alias
+		}
+	}
+	return best
 }
 
 func (m model) breadcrumbBox(label string) string {

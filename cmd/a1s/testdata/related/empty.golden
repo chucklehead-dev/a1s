@@ -2,8 +2,20 @@ Scope:      east [Region]                           <enter> peek
 Credential: sdk                                                                                     
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
-┌──────────────────────────────────────────── related ─────────────────────────────────────────────┐
-│no populated references                                                                           │
+┌─────────────────────────────────────── instance(east)[3] ────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌─────────────────────────────── Related references ───────────────────────────────┐       │
+│       │no populated references                                                           │       │
+│       │                                                                                  │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -12,19 +24,7 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
+│3 loaded                                                                                          │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <related>    <AWS::EC2::Instance>                                                                  
+ <AWS::EC2::Instance>    <related>                                                                  
 ↑/k up • ↓/j down • enter peek • esc back • ? help                                                  

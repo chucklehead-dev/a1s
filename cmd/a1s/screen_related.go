@@ -4,12 +4,14 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/refs"
+	tuimodal "github.com/chucklehead-dev/a1s/internal/tui/modal"
 )
 
 // relatedSource identifies the resource whose references the overlay shows:
@@ -23,8 +25,9 @@ type relatedSource struct {
 // relatedScreen is the related-references overlay: a read-only table of the
 // populated inter-resource references (embedded catalog applied to the
 // resource's detail JSON), one row per referenced value after array fan-out.
-// Rows whose value is not the target's primary identifier render dimmed with
-// a "(secondary key)" marker and are not jumpable.
+// It renders as a centered modal over the list/detail (overlayRenderCenteredModal,
+// the column-picker pattern). Rows whose value is not the target's primary
+// identifier render dimmed with a "(secondary key)" marker and are not jumpable.
 type relatedScreen struct {
 	tbl           table.Model
 	src           relatedSource
@@ -84,29 +87,51 @@ func (s *relatedScreen) rebuildTable(m *model) {
 	s.tbl.SetRows(nil)
 	s.tbl.SetColumns(s.columns())
 	s.tbl.SetRows(rows)
+	s.tbl.SetHeight(s.tableHeight())
 	s.tbl.SetCursor(0)
 }
 
+// SetSize receives the BODY dimensions and sizes the table for the centered
+// modal frame it renders inside (overlayRenderCenteredModal), mirroring the
+// column picker: the table gets the modal's content width, and the height
+// cap leaves room for the modal title line, its separator, and the borders.
 func (s *relatedScreen) setSize(w, h int) {
-	s.width, s.height = w, h
-	s.tbl.SetWidth(w)
-	if h < 1 {
-		h = 1
-	}
-	s.tbl.SetHeight(h)
+	s.width, s.height = tuimodal.ContentWidth(w), h
+	s.tbl.SetWidth(s.width)
+	s.tbl.SetHeight(s.tableHeight())
 	s.tbl.SetColumns(s.columns())
+}
+
+// tableHeight tracks the row count so the modal box hugs its content, capped
+// to leave room for the title line, its blank separator, and the frame.
+func (s *relatedScreen) tableHeight() int {
+	max := s.height - 4
+	if max < 2 {
+		max = 2 // bubbles table floor: header + one viewport line
+	}
+	want := len(s.rows) + 1
+	if want > max {
+		want = max
+	}
+	if want < 2 {
+		want = 2
+	}
+	return want
 }
 
 func (s *relatedScreen) columns() []table.Column {
 	w := s.width
 	if w <= 0 {
-		w = 100
+		w = tuimodal.ContentWidth(0)
 	}
-	const target = 34
+	// The Identifier column gets the widest share: it carries the value the
+	// jump fetches plus the "(secondary key)" marker; type names truncate
+	// more gracefully.
+	const target = 30
 	rest := w - target
 	field := rest * 2 / 5
-	if field < 16 {
-		field = 16
+	if field < 14 {
+		field = 14
 	}
 	value := rest - field
 	if value < 16 {
@@ -148,17 +173,26 @@ func (s *relatedScreen) update(m *model, msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
+// view renders the modal content. The first line is the modal frame's title
+// (tuimodal.TitleAndBody splits it off); the list/detail/peek underneath
+// stays visible behind the centered box.
 func (s *relatedScreen) view(m *model) string {
-	if s.errText != "" {
-		return m.styles.Err.Render("⚠ could not load resource detail:\n\n" + s.errText)
+	var body string
+	switch {
+	case s.errText != "":
+		body = m.styles.Err.Render("⚠ could not load resource detail:\n\n" + s.errText)
+	case s.loading:
+		body = m.styles.Dim.Render("loading detail…")
+	case len(s.rows) == 0:
+		body = m.styles.Dim.Render("no populated references")
+	default:
+		body = s.tbl.View()
 	}
-	if s.loading {
-		return m.styles.Dim.Render("loading detail…")
-	}
-	if len(s.rows) == 0 {
-		return m.styles.Dim.Render("no populated references")
-	}
-	return s.tbl.View()
+	return lipgloss.JoinVertical(lipgloss.Left,
+		m.styles.Accent.Render("Related references"),
+		"",
+		body,
+	)
 }
 
 func (s *relatedScreen) helpBindings(m *model) []key.Binding {

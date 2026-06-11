@@ -220,8 +220,9 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.contexts.Encryption.TextEntryFocused() },
 	},
 	overlayRelated: {
-		get:   func(m *model) screenController { return &m.related },
-		label: "related",
+		get:    func(m *model) screenController { return &m.related },
+		label:  "related",
+		render: overlayRenderCenteredModal,
 		// filterActive nil: read-only table overlay with no text entry.
 	},
 	overlayPeek: {
