@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -417,15 +418,20 @@ type jsonPatchOp struct {
 	Value json.RawMessage `json:"value"`
 }
 
-// applyJSONPatch applies the patch subset the app's edit flow emits — add,
-// replace, remove over object paths (RFC 6901 pointers with ~0/~1
-// unescaping). Array element addressing is not modeled; replace on a
-// missing key behaves as add (the mock is lenient where real handlers
-// would reject).
-func applyJSONPatch(properties, patchDocument string) (string, error) {
-	var doc map[string]any
+// ApplyJSONPatch applies the patch subset the app's edit and bulk-tag flows
+// emit — add, replace, remove over RFC 6901 pointers (~0/~1 unescaping),
+// including array element addressing and the "-" append form the tag editor
+// uses against list-shaped Tags. Replace on a missing object key behaves as
+// add (the mock is lenient where real handlers would reject). Exported so
+// the mutate package's tag-patch property test can run against the SAME
+// applicator the mock's UpdateResource uses.
+func ApplyJSONPatch(properties, patchDocument string) (string, error) {
+	var doc any
 	if err := json.Unmarshal([]byte(properties), &doc); err != nil {
 		return "", fmt.Errorf("resource properties: %w", err)
+	}
+	if _, ok := doc.(map[string]any); !ok {
+		return "", fmt.Errorf("resource properties are not a JSON object")
 	}
 	var ops []jsonPatchOp
 	if err := json.Unmarshal([]byte(patchDocument), &ops); err != nil {
@@ -436,25 +442,24 @@ func applyJSONPatch(properties, patchDocument string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		parent, key, err := resolvePatchParent(doc, segments)
-		if err != nil {
-			return "", err
-		}
-		switch op.Op {
-		case "add", "replace":
-			var value any
+		var value any
+		if op.Op == "add" || op.Op == "replace" {
 			if err := json.Unmarshal(op.Value, &value); err != nil {
 				return "", fmt.Errorf("patch value for %s: %w", op.Path, err)
 			}
-			parent[key] = value
-		case "remove":
-			delete(parent, key)
-		default:
-			return "", fmt.Errorf("unsupported patch op %q", op.Op)
+		}
+		doc, err = applyPatchOp(doc, segments, op.Op, value)
+		if err != nil {
+			return "", fmt.Errorf("%s %s: %w", op.Op, op.Path, err)
 		}
 	}
 	out, err := json.Marshal(doc)
 	return string(out), err
+}
+
+// applyJSONPatch is the internal spelling the mock's UpdateResource calls.
+func applyJSONPatch(properties, patchDocument string) (string, error) {
+	return ApplyJSONPatch(properties, patchDocument)
 }
 
 func pointerSegments(path string) ([]string, error) {
@@ -470,17 +475,119 @@ func pointerSegments(path string) ([]string, error) {
 	return segments, nil
 }
 
-func resolvePatchParent(doc map[string]any, segments []string) (map[string]any, string, error) {
+// applyPatchOp applies one add/replace/remove at the pointer segments inside
+// container (a decoded map or slice), returning the possibly-reallocated
+// container — Go slices must be reassigned on insert/append, so mutation
+// flows back up the recursion instead of happening in place.
+func applyPatchOp(container any, segments []string, op string, value any) (any, error) {
 	if len(segments) == 0 {
-		return nil, "", fmt.Errorf("empty JSON pointer")
+		return nil, fmt.Errorf("empty JSON pointer")
 	}
-	parent := doc
-	for _, segment := range segments[:len(segments)-1] {
-		child, ok := parent[segment].(map[string]any)
-		if !ok {
-			return nil, "", fmt.Errorf("pointer segment %q does not address an object", segment)
+	key := segments[0]
+	if len(segments) > 1 {
+		child, err := childAt(container, key)
+		if err != nil {
+			return nil, err
 		}
-		parent = child
+		fresh, err := applyPatchOp(child, segments[1:], op, value)
+		if err != nil {
+			return nil, err
+		}
+		return setChild(container, key, fresh)
 	}
-	return parent, segments[len(segments)-1], nil
+	switch parent := container.(type) {
+	case map[string]any:
+		switch op {
+		case "add", "replace":
+			parent[key] = value
+		case "remove":
+			delete(parent, key)
+		default:
+			return nil, fmt.Errorf("unsupported patch op %q", op)
+		}
+		return parent, nil
+	case []any:
+		switch op {
+		case "add":
+			if key == "-" {
+				return append(parent, value), nil
+			}
+			idx, err := arrayIndex(key, len(parent), true)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]any, 0, len(parent)+1)
+			out = append(out, parent[:idx]...)
+			out = append(out, value)
+			return append(out, parent[idx:]...), nil
+		case "replace":
+			idx, err := arrayIndex(key, len(parent), false)
+			if err != nil {
+				return nil, err
+			}
+			parent[idx] = value
+			return parent, nil
+		case "remove":
+			idx, err := arrayIndex(key, len(parent), false)
+			if err != nil {
+				return nil, err
+			}
+			return append(parent[:idx:idx], parent[idx+1:]...), nil
+		default:
+			return nil, fmt.Errorf("unsupported patch op %q", op)
+		}
+	default:
+		return nil, fmt.Errorf("pointer segment %q does not address a container", key)
+	}
+}
+
+// childAt reads the container member a pointer segment addresses.
+func childAt(container any, key string) (any, error) {
+	switch parent := container.(type) {
+	case map[string]any:
+		return parent[key], nil
+	case []any:
+		idx, err := arrayIndex(key, len(parent), false)
+		if err != nil {
+			return nil, err
+		}
+		return parent[idx], nil
+	default:
+		return nil, fmt.Errorf("pointer segment %q does not address a container", key)
+	}
+}
+
+// setChild writes a recursed child back into its parent container.
+func setChild(container any, key string, child any) (any, error) {
+	switch parent := container.(type) {
+	case map[string]any:
+		parent[key] = child
+		return parent, nil
+	case []any:
+		idx, err := arrayIndex(key, len(parent), false)
+		if err != nil {
+			return nil, err
+		}
+		parent[idx] = child
+		return parent, nil
+	default:
+		return nil, fmt.Errorf("pointer segment %q does not address a container", key)
+	}
+}
+
+// arrayIndex parses an array pointer segment and bounds-checks it; add may
+// address one past the end (an insert at the tail).
+func arrayIndex(key string, length int, add bool) (int, error) {
+	idx, err := strconv.Atoi(key)
+	if err != nil {
+		return 0, fmt.Errorf("array index %q is not a number", key)
+	}
+	limit := length
+	if add {
+		limit = length + 1
+	}
+	if idx < 0 || idx >= limit {
+		return 0, fmt.Errorf("array index %d out of bounds (len %d)", idx, length)
+	}
+	return idx, nil
 }
