@@ -33,8 +33,13 @@ type Map struct {
 	Logs     key.Binding // 'l' event-stream logs pane (log-capable types only)
 	History  key.Binding // 'H' CloudTrail history pane
 	Session  key.Binding // '!' SSM instance session (AWS::EC2::Instance rows only)
-	Help     key.Binding // '?' toggle full help
-	Quit     key.Binding // retained for stale config validation; no default binding
+	// Invoke opens the Lambda payload editor and invoke flow (AWS::Lambda::Function
+	// rows only). 'i' is free in every browse context: the only other 'i' binding
+	// is the "ignore" hotkey in the delete-error overlay, which is a different
+	// overlay context that is never active during normal browser navigation.
+	Invoke key.Binding // 'i' invoke Lambda function (AWS::Lambda::Function rows only)
+	Help   key.Binding // '?' toggle full help
+	Quit   key.Binding // retained for stale config validation; no default binding
 }
 
 func Default() Map {
@@ -110,6 +115,10 @@ func Default() Map {
 			key.WithKeys("!"),
 			key.WithHelp("!", "ssm session"),
 		),
+		Invoke: key.NewBinding(
+			key.WithKeys("i"),
+			key.WithHelp("i", "invoke"),
+		),
 		Help: key.NewBinding(
 			key.WithKeys("?"),
 			key.WithHelp("?", "help"),
@@ -129,7 +138,7 @@ func Default() Map {
 // entangled with the list's filter handling). Listing those would rebind only the
 // help hint, not the behaviour — a misleading no-op — so they are not overridable.
 var RebindableActions = []string{
-	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "session", "help",
+	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "session", "invoke", "help",
 }
 
 // BindingFor returns a pointer to the Map field an action name rebinds, or
@@ -164,6 +173,8 @@ func (k *Map) BindingFor(action string) (*key.Binding, bool) {
 		return &k.History, true
 	case "session":
 		return &k.Session, true
+	case "invoke":
+		return &k.Invoke, true
 	case "help":
 		return &k.Help, true
 	}
@@ -263,7 +274,7 @@ func (k Map) FullHelp() [][]key.Binding {
 		{k.Up, k.Down, k.Select, k.Back},
 		{k.Filter, k.Refresh, k.Columns},
 		{k.Errors, k.Prefetch, k.Save},
-		{k.Logs, k.History, k.Tag, k.Session},
+		{k.Logs, k.History, k.Tag, k.Session, k.Invoke},
 		{k.Create, k.Edit, k.Delete, k.Help},
 	}
 }
