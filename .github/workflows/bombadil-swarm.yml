@@ -84,6 +84,7 @@ jobs:
             .tmp/swarm-batch/mine-report.json
             .tmp/swarm-batch/**/run-identity.json
             .tmp/swarm-batch/**/trace.jsonl
+            .tmp/swarm-batch/**/bombadil.log
           if-no-files-found: warn
 
       - name: Fail if any run failed
