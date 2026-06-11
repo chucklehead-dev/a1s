@@ -9,8 +9,8 @@ write-path handling, or stale-result guards.
 The dependency direction is:
 
 ```text
-cmd/a1s -> internal/app/{browse, mutate, contexts, keys, theme, awserror,
-                          editbuf, progress}
+cmd/a1s -> internal/app/{browse, mutate, contexts, streams, keys, theme,
+                          awserror, editbuf, progress}
 internal/app/browse -> {awsclient, fetch, config, props, typecache,
                         prefetchstate, app/keys, app/theme, tui/tableview, ...}
 internal/app/mutate -> {app/browse, app/editbuf, app/awserror, app/keys,
@@ -18,6 +18,8 @@ internal/app/mutate -> {app/browse, app/editbuf, app/awserror, app/keys,
 internal/app/contexts -> {app/mutate (ExportSlug, NewIdempotencyToken),
                           app/{browse, keys, theme, awserror}, awsclient,
                           fetch, config, scopecache, tui/*, ...}
+internal/app/streams -> {awsclient, fetch, app/{keys, theme, awserror},
+                         props, tui/prompt}
 runtime -> {config, fetch, prefetchstate, scopecache, typecache}
 config -> fetch
 fetch -> props
@@ -136,6 +138,17 @@ persistence path requires. Cross-cluster status reads (activity text,
 text-entry focus, mode checks) are exported Component methods read directly
 by the shell — `cmd/a1s` → `contexts` is the free direction, so the Host
 never grows for status taps.
+
+The streams cluster (`internal/app/streams`) is NEW functionality built to
+the carve conventions rather than carved out of `cmd/a1s`: the event-stream
+pane over CloudWatch Logs and CloudTrail event history, plus the scope
+change watch. `streams.Host` is three methods (`SetStatus`/`SetBusy`/
+`CloseStreamOverlay`, compile-asserted) — sources resolve app-side at open
+time through the row's origin scope, and async results stale-guard inside
+the package on the pane's own generation. `streams.Session` is the single
+source for the shared CloudTrail 2 TPS `fetch.KeyedLimiter`; every
+`LookupEvents` caller (pane source, watch) paces through it per
+credential+region bucket.
 
 Every cluster boundary carries TWO channels. Host interfaces carry app-effect
 WRITES: capped, compile-asserted facades whose growth is the leak alarm.
@@ -468,6 +481,11 @@ Known exceptions:
 - Credential region load messages are keyed by `CredentialID` plus a credential
   fingerprint because they derive from the selected credential provider payload.
 - Editor close messages match the current create/edit session path.
+- Event-stream pane results carry the PANE generation (`streams.Pane.Gen`,
+  bumped on open/refresh/range/filter/close): the pane is a function of its
+  own life, not the browse target — the browse target cannot change beneath
+  the open overlay. Live tail sessions arriving under a stale generation are
+  closed on arrival so the stream never leaks.
 - Device-auth polling is deliberately unguarded. Only the SSO registration
   modal rearms polling, so navigation away strands the chain harmlessly.
 

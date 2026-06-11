@@ -115,6 +115,10 @@ func (m *model) trailEventsListerForScope(scope browseScope) (trailEventsLister,
 	return resolveForScope(m, scope, m.providers.trail, (*contexts.RegionRuntime).TrailEventsLister, m.trailEventsLister)
 }
 
+func (m *model) liveTailStarterForScope(scope browseScope) (liveTailStarter, error) {
+	return resolveForScope(m, scope, m.providers.liveTail, (*contexts.RegionRuntime).LiveTailStarter, m.liveTailStarter)
+}
+
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
 	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {

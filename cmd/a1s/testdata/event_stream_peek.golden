@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <r> refresh   <f> follow                        
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌───────────────────────────────────────────── events ─────────────────────────────────────────────┐
+│logs(bucket-alpha)[1h] 2 events · peek (esc to return)                                            │
+│service started                                                                                   │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <events>    <AWS::Logs::LogGroup>                                                                  
+↑/k up • ↓/j down • enter peek • esc back • ? help                                                  

@@ -32,9 +32,10 @@ type LogEventsPage struct {
 }
 
 // LogEventsLister reads log events for one log group over a bounded time
-// window, continuing from nextToken.
+// window, continuing from nextToken. pattern is an optional server-side
+// CloudWatch filter pattern ("" = no filter).
 type LogEventsLister interface {
-	FilterLogEvents(ctx context.Context, logGroup string, start, end time.Time, nextToken *string, limit int) (LogEventsPage, error)
+	FilterLogEvents(ctx context.Context, logGroup string, start, end time.Time, pattern string, nextToken *string, limit int) (LogEventsPage, error)
 }
 
 // TrailResource is one resource reference attached to a CloudTrail event.
@@ -82,12 +83,15 @@ type TrailEventsLister interface {
 // Logs client.
 type CWLLogEventsLister struct{ Logs *cloudwatchlogs.Client }
 
-func (l CWLLogEventsLister) FilterLogEvents(ctx context.Context, logGroup string, start, end time.Time, nextToken *string, limit int) (LogEventsPage, error) {
+func (l CWLLogEventsLister) FilterLogEvents(ctx context.Context, logGroup string, start, end time.Time, pattern string, nextToken *string, limit int) (LogEventsPage, error) {
 	input := &cloudwatchlogs.FilterLogEventsInput{
 		LogGroupName: &logGroup,
 		StartTime:    aws.Int64(start.UnixMilli()),
 		EndTime:      aws.Int64(end.UnixMilli()),
 		NextToken:    nextToken,
+	}
+	if pattern != "" {
+		input.FilterPattern = &pattern
 	}
 	if limit > 0 {
 		input.Limit = aws.Int32(int32(limit))

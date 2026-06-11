@@ -269,6 +269,10 @@ func (r *RegionRuntime) TrailEventsLister() awsclient.TrailEventsLister {
 	return awsclient.CTTrailEventsLister{CT: r.ctClient()}
 }
 
+func (r *RegionRuntime) LiveTailStarter() awsclient.LiveTailStarter {
+	return awsclient.CWLLiveTailStarter{Logs: r.cwlClient(), Region: r.Context.Region, AccountID: r.Identity.AccountID}
+}
+
 func describeScopeRef(ref config.ScopeRef) string {
 	if ref.Kind == "" && ref.ID == "" {
 		return "<empty>"

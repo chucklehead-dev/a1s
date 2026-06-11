@@ -217,6 +217,11 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		label:        "encryption",
 		filterActive: func(m *model) bool { return m.contexts.Encryption.TextEntryFocused() },
 	},
+	overlayEventStream: {
+		get:          func(m *model) screenController { return streamsPaneAdapter{m} },
+		label:        "events",
+		filterActive: func(m *model) bool { return m.streams.Pane.FilterFocused() },
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

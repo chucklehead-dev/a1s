@@ -116,6 +116,31 @@ value AccountRoleChoice {
     existing_credential: Credential?
 }
 
+-- One time-ordered event row in the event-stream pane, source-agnostic.
+-- detail carries the raw document (CloudTrailEvent JSON or the full log
+-- message); resources carries CloudTrail's typed resource references so a
+-- future row matcher can correlate events against loaded rows.
+value StreamEvent {
+    timestamp: Timestamp
+    kind: EventStreamKind
+    actor: String?
+    summary: String
+    detail: String
+    resources: List<EventResourceRef>
+}
+
+value EventResourceRef {
+    resource_type: String
+    resource_name: String
+}
+
+-- One bounded time range an event-stream read covers. The pane steps
+-- through a fixed preset ladder (15m, 1h, 6h, 1d, 7d).
+value EventWindow {
+    start: Timestamp
+    end: Timestamp
+}
+
 ------------------------------------------------------------
 -- Contracts
 ------------------------------------------------------------
@@ -142,6 +167,39 @@ contract CloudControlApi {
         -- returns.
 }
 
+-- The CloudWatch Logs operations the event-stream pane consumes: bounded,
+-- token-paged window reads with an optional server-side filter pattern, and
+-- a push live-tail stream for follow mode.
+contract CloudWatchLogsApi {
+    filter_log_events: (region_scope: RegionScope, log_group: String, window: EventWindow, pattern: String?, page_token: String?) -> List<StreamEvent>
+    start_live_tail: (region_scope: RegionScope, log_group: String, pattern: String?) -> List<StreamEvent>
+
+    @invariant LogReadsAreWindowBounded
+        -- Every filter_log_events call carries an explicit start/end window;
+        -- the pane never issues an unbounded read.
+
+    @invariant LiveTailIsOptional
+        -- start_live_tail is a streaming transport that may be unavailable or
+        -- fail mid-session; follow mode must degrade to repeated forward
+        -- filter_log_events polls with backoff without operator data loss.
+}
+
+-- The CloudTrail event-history operations the pane and the scope change
+-- watch consume. Event history is the built-in 90-day management-event
+-- record: no trail discovery or configuration is read.
+contract CloudTrailApi {
+    lookup_events: (region_scope: RegionScope, resource_name: String?, window: EventWindow, page_token: String?) -> List<StreamEvent>
+
+    @invariant LookupEventsRateCap
+        -- lookup_events is hard-capped at two calls per second per
+        -- credential+region; every caller shares one client-side pacing
+        -- bucket per credential+region pair.
+
+    @invariant TrailIsPollOnly
+        -- Event history delivery lags the underlying activity by minutes;
+        -- there is no follow mode, only manual refresh and bounded windows.
+}
+
 ------------------------------------------------------------
 -- Enumerations
 ------------------------------------------------------------
@@ -155,6 +213,7 @@ enum DeleteBatchStatus { confirming | running | paused_on_error | completed | ab
 enum DeleteFailureDecision { abort | retry | continue }
 enum ExportColumnMode { shown_columns | all_properties }
 enum ExportFormat { jsonl | csv | sqlite | duckdb }
+enum EventStreamKind { logs | history }
 enum MutationOp { create | update | delete }
 enum PrefetchJobStatus { running | paused_for_warning | completed | cancelled }
 enum ExportJobStatus { collecting | paused_for_warning | completed | cancelled | failed }
@@ -1570,6 +1629,93 @@ rule MutationFails {
         -- resubmit. Delete failures are handled by DeleteBatch rules.
 }
 
+rule OpenResourceLogStream {
+    when: OpenResourceLogStream(operator, resource)
+    requires: log_capable_type(resource.resource_type)
+    ensures: EventStreamOpened(
+        kind: logs,
+        region_scope: resource.origin_scope,
+        target: derived_log_group(resource)
+    )
+
+    @guidance
+        -- `l` on a resource row, available only for log-capable types:
+        -- AWS::Logs::LogGroup rows stream their own group; AWS::Lambda::Function
+        -- rows stream /aws/lambda/<function-name>. On those types `l` no longer
+        -- pans the table right (the right-arrow pan remains); on every other
+        -- type `l` keeps panning. Reads go through the row's origin scope.
+}
+
+rule OpenResourceHistory {
+    when: OpenResourceHistory(operator, resource)
+    ensures: EventStreamOpened(
+        kind: history,
+        region_scope: resource.origin_scope,
+        target: resource.identifier
+    )
+
+    @guidance
+        -- `H` on any resource row: CloudTrail event history filtered by the
+        -- ResourceName lookup attribute = the row identifier, through the
+        -- row's origin scope.
+}
+
+rule RefreshEventStream {
+    when: RefreshEventStream(operator)
+    ensures: EventStreamReloaded()
+
+    @guidance
+        -- `r` re-reads the pane's current window re-anchored to now, under a
+        -- fresh staleness generation so in-flight pages of the previous load
+        -- are dropped, never merged.
+}
+
+rule ChangeEventWindow {
+    when: ChangeEventWindow(operator, direction)
+    ensures: EventStreamReloaded()
+
+    @guidance
+        -- `[` widens and `]` narrows the window through the preset ladder
+        -- (clamped at both ends; a clamped press does not reload). Logs panes
+        -- open at 1h, history panes at 1d.
+}
+
+rule ToggleEventFollow {
+    when: ToggleEventFollow(operator)
+    ensures: EventStreamFollowToggled()
+
+    @guidance
+        -- `f` is available only when the pane's source can follow (logs).
+        -- Follow prefers a live-tail push stream when the transport is wired;
+        -- otherwise (or after a tail failure) it polls the forward window
+        -- repeatedly, doubling the poll interval while polls come back empty
+        -- and snapping back when new events arrive. Disabling follow (or
+        -- closing the pane, or refreshing) closes any open tail stream.
+}
+
+rule FilterEventStream {
+    when: FilterEventStream(operator, pattern)
+    ensures: EventStreamReloaded()
+
+    @guidance
+        -- `/` opens an in-pane filter prompt (logs panes only). Enter commits
+        -- the pattern and reloads server-side via the CloudWatch filter-pattern
+        -- parameter — grep-like search without client-side scanning; esc
+        -- cancels, keeping the committed pattern. The committed pattern also
+        -- rides any live-tail session.
+}
+
+rule PeekEventDetail {
+    when: PeekEventDetail(operator, event)
+    ensures: EventDetailShown(event: event)
+
+    @guidance
+        -- Enter shows the selected event's raw document in-pane through the
+        -- detail/YAML machinery (JSON documents render as YAML; plain log
+        -- text renders as-is). Esc steps back to the table; esc again closes
+        -- the pane.
+}
+
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------
@@ -1894,6 +2040,8 @@ surface ResourceBrowser {
         ClearResourceMarks(operator)
         CopyResourceIdentifier(operator, resource)
         ShowResourceConsoleURL(operator, resource)
+        OpenResourceLogStream(operator, resource) when log_capable_type(resource.resource_type)
+        OpenResourceHistory(operator, resource)
         BeginPrefetchAll(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
         BeginResourceExport(operator, app.active_region_scope, app.active_group_scope, resource.resource_type, column_mode)
         BeginResourceCreation(operator, app.active_region_scope, resource.resource_type) when app.active_region_scope != null
@@ -2022,6 +2170,33 @@ surface CredentialPrompt {
         SubmitCredentialChallenge(operator, credential, challenge_kind, response)
 }
 
+surface EventStreamPane {
+    facing operator: Operator
+
+    exposes:
+        for event in StreamEvents:
+            event.timestamp
+            event.actor
+            event.summary
+
+    provides:
+        RefreshEventStream(operator)
+        ChangeEventWindow(operator, direction)
+        ToggleEventFollow(operator)
+        FilterEventStream(operator, pattern)
+        PeekEventDetail(operator, event)
+
+    @guidance
+        -- One overlay (k9s logs-style) shared by both sources: a time-ordered
+        -- table — Timestamp | Actor | Summary for history, Timestamp | Summary
+        -- for logs (log rows have no actor) — under a header line carrying the
+        -- source kind, target, window preset, committed filter pattern, event
+        -- count, and follow/loading state. Events merge oldest-first and
+        -- deduplicate by source event id across overlapping reads. Esc closes
+        -- (from the peek it first returns to the table). Async results are
+        -- guarded by a pane generation bumped on open/refresh/close.
+}
+
 surface ApplicationRuntime {
     facing _: Operator
 
@@ -2040,6 +2215,8 @@ surface AwsIntegration {
 
     contracts:
         demands CloudControlApi
+        demands CloudWatchLogsApi
+        demands CloudTrailApi
 
     provides:
         RegionScopePageLoaded(region_scope, resource_type, page)

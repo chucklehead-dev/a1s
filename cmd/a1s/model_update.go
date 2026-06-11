@@ -4,6 +4,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
+	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -62,6 +63,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case browse.FilterDebouncedMsg:
 		return m, m.handleResourceFilterDebounced(msg)
+
+	case streams.EventsMsg:
+		// Handled at the top level like other async results; the pane's own
+		// generation (bumped on open/refresh/close) is the stale-guard.
+		return m, m.streams.HandleEvents(&m, msg)
+
+	case streams.FollowTickMsg:
+		return m, m.streams.HandleFollowTick(msg)
+
+	case streams.TailStartedMsg:
+		return m, m.streams.HandleTailStarted(&m, msg)
+
+	case streams.TailEventsMsg:
+		return m, m.streams.HandleTailEvents(&m, msg)
 
 	case mutate.CreateSchemaLoadedMsg:
 		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
@@ -288,6 +303,17 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		case key.Matches(msg, m.browse.Session.Keys.Save):
 			if m.state == screenResourceList {
 				return m.mutate.OpenSaveExport(m), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.Logs):
+			// Logs are gated to log-capable types; everywhere else the key
+			// falls through so the list's h/l column panning keeps working.
+			if m.logStreamAvailable() {
+				return m.openLogStream(), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.History):
+			// CloudTrail history is available on any selected list row.
+			if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
+				return m.openTrailStream(), true
 			}
 		}
 	}

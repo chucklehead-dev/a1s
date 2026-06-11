@@ -219,3 +219,48 @@ func TestTrailSourceLooksUpByResourceAndWaitsOnLimiter(t *testing.T) {
 		t.Fatalf("limiter waits = %d, want %d (one per LookupEvents page)", len(limiter.keys), wantWaits)
 	}
 }
+
+func TestLogsSourceAppliesServerSidePattern(t *testing.T) {
+	world, endpoint := streamWorld(t)
+	group := world.LogEvents[0].LogGroup
+	all := world.Oracle.LogMessagesByGroup[group]
+	if len(all) < 2 {
+		t.Fatalf("want at least 2 fixture messages, got %d", len(all))
+	}
+	// Generated messages embed "event <n>"; "event 2" matches exactly one.
+	const pattern = "event 2"
+
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+	base := LogsSource{
+		Lister: awsclient.CWLLogEventsLister{Logs: cloudwatchlogs.New(cloudwatchlogs.Options{Region: "us-east-1", Credentials: creds, BaseEndpoint: aws.String(endpoint)})},
+		Group:  group,
+	}
+	src := base.WithPattern(pattern)
+
+	window := WindowEnding(time.Now().UTC(), WindowPresets[DefaultLogsPreset])
+	events, next, err := src.Fetch(context.Background(), window, nil)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if next != nil {
+		t.Fatal("unexpected continuation cursor")
+	}
+	want := 0
+	for _, msg := range all {
+		if strings.Contains(msg, pattern) {
+			want++
+		}
+	}
+	if len(events) != want {
+		t.Fatalf("pattern %q matched %d events, want %d (server-side filter)", pattern, len(events), want)
+	}
+	for _, e := range events {
+		if !strings.Contains(e.Detail, pattern) {
+			t.Errorf("event %q does not contain the pattern", e.Summary)
+		}
+	}
+	// The derived source must not mutate the original.
+	if base.Pattern != "" {
+		t.Fatal("WithPattern mutated the receiver")
+	}
+}

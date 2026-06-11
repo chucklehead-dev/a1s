@@ -32,6 +32,11 @@ func (s *MockServer) filterLogEvents(w http.ResponseWriter, world World, region 
 	}
 	start, hasStart := valueInt64(params, "startTime")
 	end, hasEnd := valueInt64(params, "endTime")
+	// filterPattern divergence: the real service implements the full
+	// CloudWatch filter-pattern syntax; the mock models it as plain
+	// case-sensitive substring matching on the message, which covers the
+	// app's grep-like use without reimplementing the pattern language.
+	pattern := valueString(params, "filterPattern")
 	matched := make([]LogEventFixture, 0, len(world.LogEvents))
 	for _, e := range world.LogEvents {
 		if e.LogGroup != group || (e.Region != "" && e.Region != region) {
@@ -39,6 +44,9 @@ func (s *MockServer) filterLogEvents(w http.ResponseWriter, world World, region 
 		}
 		// The wire contract: startTime inclusive, endTime exclusive.
 		if (hasStart && e.Timestamp < start) || (hasEnd && e.Timestamp >= end) {
+			continue
+		}
+		if pattern != "" && !strings.Contains(e.Message, pattern) {
 			continue
 		}
 		matched = append(matched, e)
