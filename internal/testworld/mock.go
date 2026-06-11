@@ -25,6 +25,13 @@ type MockServer struct {
 	// errorHits counts matches per world.Errors index so Times-bounded
 	// (transient) errors stop firing once consumed. Guarded by mu.
 	errorHits map[int]int
+	// mutationRequests tracks issued CloudControl mutation tokens for
+	// GetResourceRequestStatus polling, and mutationSeq mints them.
+	// Guarded by mu, like errorHits. Mutations rewrite world rows
+	// copy-on-write under the same mutex (see mock_mutations.go), so row
+	// reads must also hold mu.
+	mutationRequests map[string]*mutationRequest
+	mutationSeq      int
 }
 
 func NewMockHandler(world World, callsPath string) http.Handler {
@@ -106,7 +113,8 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "sts", signingName, region
 	case "ListTypes", "DescribeType":
 		return "cloudformation", signingName, region
-	case "ListResources", "GetResource":
+	case "ListResources", "GetResource",
+		"CreateResource", "UpdateResource", "DeleteResource", "GetResourceRequestStatus":
 		return "cloudcontrol", signingName, region
 	default:
 		return signingName, signingName, region
@@ -157,6 +165,14 @@ func (s *MockServer) dispatch(w http.ResponseWriter, service, operation, region 
 		return s.listResources(w, region, valueString(params, "TypeName"), valueString(params, "NextToken"))
 	case "cloudcontrol.GetResource":
 		return s.getResource(w, region, valueString(params, "TypeName"), valueString(params, "Identifier"))
+	case "cloudcontrol.CreateResource":
+		return s.createResource(w, region, params)
+	case "cloudcontrol.UpdateResource":
+		return s.updateResource(w, region, params)
+	case "cloudcontrol.DeleteResource":
+		return s.deleteResource(w, region, params)
+	case "cloudcontrol.GetResourceRequestStatus":
+		return s.getResourceRequestStatus(w, params)
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":
@@ -193,15 +209,17 @@ func (s *MockServer) listResources(w http.ResponseWriter, region, typeName, next
 		// error-bearing world fails CheckCalls on its own deliberate 403s.
 		return errFixture.Status, ""
 	}
-	for _, page := range s.world.ListResources {
-		if page.Region == region && page.TypeName == typeName && page.PageToken == nextToken {
-			writeAWSJSON(w, map[string]any{
-				"TypeName":             typeName,
-				"NextToken":            emptyToNil(page.NextPageToken),
-				"ResourceDescriptions": wireResources(page.Resources),
-			})
-			return http.StatusOK, ""
-		}
+	// Row reads hold mu: mutations rewrite pages copy-on-write under it.
+	s.mu.Lock()
+	page, found := s.findListPageLocked(region, typeName, nextToken)
+	s.mu.Unlock()
+	if found {
+		writeAWSJSON(w, map[string]any{
+			"TypeName":             typeName,
+			"NextToken":            emptyToNil(page.NextPageToken),
+			"ResourceDescriptions": wireResources(page.Resources),
+		})
+		return http.StatusOK, ""
 	}
 	writeAWSJSONError(w, http.StatusBadRequest, "TypeNotFoundException", "resource page not found")
 	return http.StatusBadRequest, "resource page not found " + region + " " + typeName
@@ -214,17 +232,19 @@ func (s *MockServer) getResource(w http.ResponseWriter, region, typeName, identi
 		// Modeled fixture error — matched; see listResources.
 		return errFixture.Status, ""
 	}
-	for _, detail := range s.world.Details {
-		if detail.Region == region && detail.TypeName == typeName && detail.Identifier == identifier {
-			writeAWSJSON(w, map[string]any{
-				"TypeName": typeName,
-				"ResourceDescription": wireResource(Resource{
-					Identifier: detail.Identifier,
-					Properties: detail.Properties,
-				}),
-			})
-			return http.StatusOK, ""
-		}
+	// Row reads hold mu: mutations rewrite details copy-on-write under it.
+	s.mu.Lock()
+	detail, found := s.findDetailLocked(region, typeName, identifier)
+	s.mu.Unlock()
+	if found {
+		writeAWSJSON(w, map[string]any{
+			"TypeName": typeName,
+			"ResourceDescription": wireResource(Resource{
+				Identifier: detail.Identifier,
+				Properties: detail.Properties,
+			}),
+		})
+		return http.StatusOK, ""
 	}
 	writeAWSJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "resource detail not found")
 	return http.StatusNotFound, "resource detail not found " + region + " " + typeName + " " + identifier

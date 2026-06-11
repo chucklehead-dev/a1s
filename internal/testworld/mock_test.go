@@ -2,9 +2,13 @@ package testworld
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
+	cctypes "github.com/aws/aws-sdk-go-v2/service/cloudcontrol/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/sso"
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
@@ -291,6 +296,191 @@ func TestMockServerModelsSSODeviceAuthAndPortal(t *testing.T) {
 			t.Errorf("call report did not observe %s: %#v", key, report.Observed)
 		}
 	}
+}
+
+// TestMockServerModelsCloudControlMutations drives create → poll → refresh,
+// update → poll → re-read, and delete → poll → vanish through the REAL
+// generated cloudcontrol.Client, proving the awsJson1.0 ProgressEvent wire
+// shape (enums, epoch-seconds EventTime, request tokens) against the SDK's
+// own deserializer and that mutations rewrite the served world's rows.
+func TestMockServerModelsCloudControlMutations(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileMutationCancel, CorpusDir: writeMiniCorpus(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+	server := httptest.NewServer(NewMockHandler(world, callsPath))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+	cc := cloudcontrol.New(cloudcontrol.Options{Region: "us-east-1", Credentials: creds, BaseEndpoint: aws.String(server.URL)})
+
+	typeName := world.Oracle.ActiveType
+	idName := testSchemaPrimaryIdentifier(t, world, typeName)
+
+	pollToSuccess := func(token *string) {
+		t.Helper()
+		status, err := cc.GetResourceRequestStatus(ctx, &cloudcontrol.GetResourceRequestStatusInput{RequestToken: token})
+		if err != nil {
+			t.Fatalf("GetResourceRequestStatus: %v", err)
+		}
+		if got := status.ProgressEvent.OperationStatus; got != cctypes.OperationStatusSuccess {
+			t.Fatalf("poll status = %v, want SUCCESS", got)
+		}
+	}
+	listIdentifiers := func() []string {
+		t.Helper()
+		out, err := cc.ListResources(ctx, &cloudcontrol.ListResourcesInput{TypeName: aws.String(typeName)})
+		if err != nil {
+			t.Fatalf("ListResources: %v", err)
+		}
+		ids := make([]string, 0, len(out.ResourceDescriptions))
+		for _, rd := range out.ResourceDescriptions {
+			ids = append(ids, aws.ToString(rd.Identifier))
+		}
+		return ids
+	}
+	baseline := len(listIdentifiers())
+
+	// CREATE: accepted IN_PROGRESS, polled to SUCCESS, visible on refresh.
+	created, err := cc.CreateResource(ctx, &cloudcontrol.CreateResourceInput{
+		TypeName:     aws.String(typeName),
+		DesiredState: aws.String(fmt.Sprintf(`{"%s":"vhs-created","Name":"vhs-created"}`, idName)),
+	})
+	if err != nil {
+		t.Fatalf("CreateResource: %v", err)
+	}
+	event := created.ProgressEvent
+	if event.Operation != cctypes.OperationCreate || event.OperationStatus != cctypes.OperationStatusInProgress {
+		t.Fatalf("create event = %v/%v, want CREATE IN_PROGRESS", event.Operation, event.OperationStatus)
+	}
+	if aws.ToString(event.Identifier) != "vhs-created" || aws.ToString(event.RequestToken) == "" {
+		t.Fatalf("create event = %#v, want identifier and request token", event)
+	}
+	if event.EventTime == nil {
+		t.Fatal("create event has no EventTime")
+	}
+	pollToSuccess(event.RequestToken)
+	if ids := listIdentifiers(); len(ids) != baseline+1 || !slices.Contains(ids, "vhs-created") {
+		t.Fatalf("post-create list = %v, want %d rows including vhs-created", ids, baseline+1)
+	}
+	got, err := cc.GetResource(ctx, &cloudcontrol.GetResourceInput{
+		TypeName:   aws.String(typeName),
+		Identifier: aws.String("vhs-created"),
+	})
+	if err != nil {
+		t.Fatalf("GetResource after create: %v", err)
+	}
+	if props := aws.ToString(got.ResourceDescription.Properties); !strings.Contains(props, "vhs-created") {
+		t.Errorf("created detail = %q, want the desired state", props)
+	}
+
+	// UPDATE: patch applied to the detail and reflected on re-read.
+	target := world.Oracle.Identifiers[0]
+	updated, err := cc.UpdateResource(ctx, &cloudcontrol.UpdateResourceInput{
+		TypeName:      aws.String(typeName),
+		Identifier:    aws.String(target),
+		PatchDocument: aws.String(`[{"op":"replace","path":"/Name","value":"vhs-renamed"}]`),
+	})
+	if err != nil {
+		t.Fatalf("UpdateResource: %v", err)
+	}
+	if updated.ProgressEvent.Operation != cctypes.OperationUpdate {
+		t.Fatalf("update event operation = %v, want UPDATE", updated.ProgressEvent.Operation)
+	}
+	pollToSuccess(updated.ProgressEvent.RequestToken)
+	reread, err := cc.GetResource(ctx, &cloudcontrol.GetResourceInput{
+		TypeName:   aws.String(typeName),
+		Identifier: aws.String(target),
+	})
+	if err != nil {
+		t.Fatalf("GetResource after update: %v", err)
+	}
+	var props map[string]any
+	if err := json.Unmarshal([]byte(aws.ToString(reread.ResourceDescription.Properties)), &props); err != nil {
+		t.Fatal(err)
+	}
+	if props["Name"] != "vhs-renamed" {
+		t.Errorf("updated Name = %v, want vhs-renamed", props["Name"])
+	}
+
+	// DELETE: row and detail vanish; the detail read 404s with the
+	// generated exception type.
+	deleted, err := cc.DeleteResource(ctx, &cloudcontrol.DeleteResourceInput{
+		TypeName:   aws.String(typeName),
+		Identifier: aws.String(target),
+	})
+	if err != nil {
+		t.Fatalf("DeleteResource: %v", err)
+	}
+	if deleted.ProgressEvent.Operation != cctypes.OperationDelete {
+		t.Fatalf("delete event operation = %v, want DELETE", deleted.ProgressEvent.Operation)
+	}
+	pollToSuccess(deleted.ProgressEvent.RequestToken)
+	if ids := listIdentifiers(); slices.Contains(ids, target) {
+		t.Errorf("post-delete list still contains %s: %v", target, ids)
+	}
+	_, err = cc.GetResource(ctx, &cloudcontrol.GetResourceInput{
+		TypeName:   aws.String(typeName),
+		Identifier: aws.String(target),
+	})
+	var notFound *cctypes.ResourceNotFoundException
+	if !errors.As(err, &notFound) {
+		t.Errorf("post-delete GetResource error = %v, want ResourceNotFoundException", err)
+	}
+
+	// Unknown tokens 404 with the generated exception type.
+	_, err = cc.GetResourceRequestStatus(ctx, &cloudcontrol.GetResourceRequestStatusInput{
+		RequestToken: aws.String("no-such-token"),
+	})
+	var badToken *cctypes.RequestTokenNotFoundException
+	if !errors.As(err, &badToken) {
+		t.Errorf("unknown token error = %v, want RequestTokenNotFoundException", err)
+	}
+
+	// Modeled mutation responses are Matched; the only unmatched calls are
+	// the two deliberate not-found probes above.
+	calls, err := LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := CheckCalls(world, calls)
+	if len(report.UnexpectedServices) != 0 {
+		t.Fatalf("unexpected services: %#v", report.UnexpectedServices)
+	}
+	for _, call := range report.Unmatched {
+		if call.Operation != "GetResource" && call.Operation != "GetResourceRequestStatus" {
+			t.Errorf("mutation call unmatched: %#v", call)
+		}
+	}
+	for _, key := range []string{
+		"cloudcontrol.CreateResource",
+		"cloudcontrol.UpdateResource",
+		"cloudcontrol.DeleteResource",
+		"cloudcontrol.GetResourceRequestStatus",
+	} {
+		if report.Observed[key] == 0 {
+			t.Errorf("call report did not observe %s: %#v", key, report.Observed)
+		}
+	}
+}
+
+func testSchemaPrimaryIdentifier(t *testing.T, world World, typeName string) string {
+	t.Helper()
+	for _, schema := range world.Schemas {
+		if schema.TypeName != typeName {
+			continue
+		}
+		var doc struct {
+			PrimaryIdentifier []string `json:"primaryIdentifier"`
+		}
+		if err := json.Unmarshal([]byte(schema.Schema), &doc); err != nil || len(doc.PrimaryIdentifier) == 0 {
+			t.Fatalf("schema for %s has no primary identifier: %v", typeName, err)
+		}
+		return strings.TrimPrefix(doc.PrimaryIdentifier[0], "/properties/")
+	}
+	t.Fatalf("no schema for %s", typeName)
+	return ""
 }
 
 func TestCheckCallsReportsMissingUnexpectedAndUnmatched(t *testing.T) {
