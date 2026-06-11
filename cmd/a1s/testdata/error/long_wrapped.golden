@@ -1,0 +1,30 @@
+Scope:      east [Region]                                                                           
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌───────────────────────────────────────────── error ──────────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket┌──────────────────────────────────────────────────────────────────────────────────┐       │
+│       │Could not start SSM session                                                       │       │
+│       │                                                                                  │       │
+│       │operation: StartSession                                                           │       │
+│       │instance: i-0abc                                                                  │       │
+│       │region: us-east-1                                                                 │       │
+│       │                                                                                  │       │
+│       │reason:                                                                           │       │
+│       │AccessDeniedException: User: arn:aws:sts::111111111111:assumed-                   │       │
+│       │role/AdministratorAccess/session is not authorized to perform: ssm:StartSession on│       │
+│       │resource: arn:aws:ec2:us-east-1:111111111111:instance/i-0abc because no identity- │       │
+│       │based policy allows the ssm:StartSession action                                   │       │
+│       │                                                                                  │       │
+│       │esc/enter close                                                                   │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│3 loaded                                                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <error>    <AWS::EC2::Instance>                                                                    
+esc back • enter select • ? help                                                                    

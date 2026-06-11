@@ -18,9 +18,11 @@ import (
 // fakeHost records app effects; the package tests assert on them plus modal
 // state, never on a real model.
 type fakeHost struct {
-	status string
-	busy   bool
-	closed int
+	status     string
+	busy       bool
+	closed     int
+	errorTitle string
+	errorErr   error
 }
 
 func (h *fakeHost) SetStatus(status string) { h.status = status }
@@ -29,6 +31,10 @@ func (h *fakeHost) SetBusy(busy bool) tea.Cmd {
 	return nil
 }
 func (h *fakeHost) CloseSessionOverlay() { h.closed++ }
+func (h *fakeHost) ShowSessionError(title string, _ Target, err error) {
+	h.errorTitle = title
+	h.errorErr = err
+}
 
 type fakeAPI struct {
 	info     awsclient.SSMInstanceInfo
@@ -303,11 +309,11 @@ func TestStaleResultsAreDropped(t *testing.T) {
 	}
 }
 
-func TestStartFailureParksOnFailureScreen(t *testing.T) {
+func TestStartFailureRoutesToAppErrorModal(t *testing.T) {
 	c := testComponent()
 	h := &fakeHost{}
 	api := onlineAPI()
-	api.startErr = errors.New("AccessDeniedException")
+	api.startErr = errors.New("AccessDeniedException: user is not authorized to perform: ssm:StartSession")
 
 	c.OpenModal(h, testTarget(), api, "/usr/bin/session-manager-plugin")
 	verify(t, c, h, api)
@@ -318,11 +324,19 @@ func TestStartFailureParksOnFailureScreen(t *testing.T) {
 	if cmd := c.HandleStarted(h, StartedMsg{Gen: c.Modal.Gen, Err: api.startErr}); cmd != nil {
 		t.Error("a failed start produced a handoff command")
 	}
-	if c.Modal.Phase != PhaseFailed {
-		t.Fatalf("phase = %v, want failed", c.Modal.Phase)
+	// The modal closes so the operator returns to the resource table.
+	if h.closed != 1 {
+		t.Errorf("overlay closed %d times, want 1 (modal must close on start failure)", h.closed)
 	}
-	if h.closed != 0 {
-		t.Error("a failed start closed the overlay (the operator should read the reason)")
+	// The full error is routed to the app error modal, not the session modal.
+	if h.errorErr == nil {
+		t.Fatal("ShowError was not called for a start failure")
+	}
+	if !strings.Contains(h.errorErr.Error(), "AccessDeniedException") {
+		t.Errorf("error = %q, want the AccessDeniedException forwarded", h.errorErr)
+	}
+	if !strings.Contains(h.errorTitle, "SSM") {
+		t.Errorf("error title = %q, want SSM in title", h.errorTitle)
 	}
 	if h.busy {
 		t.Error("a failed start left the spinner armed")

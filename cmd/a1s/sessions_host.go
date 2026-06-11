@@ -17,6 +17,20 @@ var _ sessions.Host = (*model)(nil)
 
 func (m *model) CloseSessionOverlay() { m.closeOverlay() }
 
+func (m *model) ShowSessionError(title string, target sessions.Target, err error) {
+	fields := []errorModalField{
+		{Label: "operation", Value: "StartSession"},
+		{Label: "instance", Value: target.InstanceID},
+	}
+	if target.Region != "" {
+		fields = append(fields, errorModalField{Label: "region", Value: target.Region})
+	}
+	if target.RoleLabel != "" {
+		fields = append(fields, errorModalField{Label: "identity", Value: target.RoleLabel})
+	}
+	m.showErrorModal(title, err, fields...)
+}
+
 // sessionModalAdapter binds the carved session modal (which takes
 // sessions.Host) onto the registry's screenController contract, constructed
 // per-lookup from the passed model.

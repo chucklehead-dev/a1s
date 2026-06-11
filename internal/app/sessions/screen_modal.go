@@ -326,7 +326,10 @@ func (c *Component) HandleVerified(h Host, msg VerifiedMsg) tea.Cmd {
 
 // HandleStarted lands the StartSession result: stale generations drop; on
 // success the modal closes and the terminal is handed to
-// session-manager-plugin with the AWS-CLI-shaped argv.
+// session-manager-plugin with the AWS-CLI-shaped argv. On failure the modal
+// closes and the full error is routed to the app error modal via h.ShowError,
+// so a long AWS SDK error is readable rather than truncated in the session
+// modal's PhaseFailed view.
 func (c *Component) HandleStarted(h Host, msg StartedMsg) tea.Cmd {
 	s := &c.Modal
 	if msg.Gen != s.Gen {
@@ -334,7 +337,9 @@ func (c *Component) HandleStarted(h Host, msg StartedMsg) tea.Cmd {
 	}
 	h.SetBusy(false)
 	if msg.Err != nil {
-		s.fail("could not start the session: " + msg.Err.Error())
+		target := s.Target
+		c.closeModal(h)
+		h.ShowSessionError("Could not start SSM session", target, msg.Err)
 		return nil
 	}
 	args, err := PluginArgs(msg.Session, s.Target.Region, s.Target.Profile, s.req, awsclient.SSMEndpoint(s.Target.Region))

@@ -267,7 +267,7 @@ func Center(s string, width int) string {
 		return ""
 	}
 	if lipgloss.Width(s) > width {
-		return ansi.Truncate(s, width, "")
+		return ansi.Truncate(s, width, "…")
 	}
 	left := (width - lipgloss.Width(s)) / 2
 	return strings.Repeat(" ", left) + s + strings.Repeat(" ", width-left-lipgloss.Width(s))
