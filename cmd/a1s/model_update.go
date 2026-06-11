@@ -60,6 +60,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case browse.DetailReadyMsg:
 		return m, m.handleResourceDetailReady(msg)
 
+	case peekDetailReadyMsg:
+		m.handlePeekDetailReady(msg)
+		return m, nil
+
 	case browse.FilterDebouncedMsg:
 		return m, m.handleResourceFilterDebounced(msg)
 

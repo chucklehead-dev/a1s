@@ -7,6 +7,7 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/refs"
 )
@@ -131,7 +132,15 @@ func (s *relatedScreen) update(m *model, msg tea.Msg) tea.Cmd {
 	if km, ok := msg.(tea.KeyPressMsg); ok {
 		switch km.String() {
 		case "esc":
+			// Opened from a peek (chaining): esc returns to that peek rather
+			// than tearing the whole chain down.
+			if len(m.peeks) > 0 {
+				m.setOverlay(overlayPeek)
+				return nil
+			}
 			return m.goBack()
+		case "enter":
+			return m.openPeekFromRelated()
 		}
 	}
 	var cmd tea.Cmd
@@ -154,7 +163,7 @@ func (s *relatedScreen) view(m *model) string {
 
 func (s *relatedScreen) helpBindings(m *model) []key.Binding {
 	km := m.browse.Session.Keys
-	return []key.Binding{km.Up, km.Down, km.Back}
+	return []key.Binding{km.Up, km.Down, keys.RelatedPeek, km.Back}
 }
 
 // matchesDetail reports whether a streamed detail result is the one this

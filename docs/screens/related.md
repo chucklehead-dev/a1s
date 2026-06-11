@@ -40,8 +40,11 @@ Empty state: `no populated references`.
 
 This overlay is read-only over the embedded catalog plus already-fetched (or
 priority-fetched) detail JSON. It must not mutate the browse target, scope
-state, or rows; jump navigation (enter) opens a peek and is owned by the peek
-machinery, not this table.
+state, or rows; jump navigation (enter on a jumpable row) opens a
+[peek](peek.md) and is owned by the peek machinery, not this table. Enter on
+a secondary-key row sets a status notice and stays put. When the overlay was
+opened from a peek (chaining), esc returns to that peek instead of closing
+the overlay layer.
 
 ## Tests
 

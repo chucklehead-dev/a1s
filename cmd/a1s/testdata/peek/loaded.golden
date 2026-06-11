@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <o> related                                     
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌────────────────────────────────────────────── peek ──────────────────────────────────────────────┐
+│peek 1 · AWS::EC2::Subnet                                                                         │
+│subnet-12345                                                                                      │
+│SubnetId: subnet-12345                                                                            │
+│VpcId: vpc-9                                                                                      │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <peek>    <AWS::EC2::Instance>                                                                     
+↑/k up • ↓/j down • o related • esc back • ? help                                                   

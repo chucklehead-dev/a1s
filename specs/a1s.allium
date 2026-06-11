@@ -1036,6 +1036,39 @@ rule OpenResourceDetail {
         -- per-resource read through the resource's origin scope.
 }
 
+rule ShowRelatedReferences {
+    when: ShowRelatedReferences(operator, resource)
+    ensures: RelatedReferencesShown(resource: resource)
+
+    @guidance
+        -- Derived from the embedded relationship catalog applied to the
+        -- resource's full Properties document (priority-fetched first when not
+        -- already cached). Array-valued reference properties fan out to one
+        -- row per element. A resource with no populated reference properties
+        -- shows "no populated references".
+}
+
+rule PeekRelatedResource {
+    when: PeekRelatedResource(operator, resource, reference)
+    requires: reference.is_primary_identifier
+    ensures: RelatedResourcePeeked(
+        source: resource,
+        region_scope: resource.origin_scope,
+        resource_type: reference.target_type,
+        identifier: reference.value
+    )
+
+    @guidance
+        -- The peeked resource is read in the SOURCE row's origin scope (same
+        -- credential and region — v1 rule) and rendered as a read-only YAML
+        -- peek layered over the browser. The active browse target (scope,
+        -- resource type, listing) does not change. Esc unwinds one peek
+        -- level; peeks chain (a peeked resource's own references can be
+        -- shown and peeked in turn). References whose value is not the
+        -- target type's CloudControl primary identifier are not peekable:
+        -- CloudControl reads fetch by primary identifier only.
+}
+
 rule RefreshResourceDetail {
     when: RefreshResourceDetail(operator, resource)
     ensures: ResourceDetailLoaded(resource: resource)
@@ -1876,9 +1909,11 @@ surface ResourceBrowser {
         BeginMarkedResourceDeletion(operator) when ResourceMarks.count > 0
         RefreshListing(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
         ShowGroupedListingErrors(operator, app.active_group_scope, resource.resource_type) when app.active_group_scope != null
+        ShowRelatedReferences(operator, resource)
 
     related:
         ResourceDetail(resource)
+        RelatedReferences(resource)
 
     @guidance
         -- Group tables include origin columns for scope alias,
@@ -1902,6 +1937,41 @@ surface ResourceDetail {
         BeginResourceEdit(operator, resource)
         ConfirmResourceUpdate(operator, edit_draft)
         BeginResourceDeletion(operator, resource)
+        ShowRelatedReferences(operator, resource)
+
+    related:
+        RelatedReferences(resource)
+}
+
+-- The related-references table for one resource: the embedded relationship
+-- catalog (source type + property path -> target type, with the jumpable
+-- primary-identifier flag) applied to the resource's full Properties
+-- document. Reachable from the resource table, the detail view, and a peek
+-- (chaining).
+surface RelatedReferences {
+    facing operator: Operator
+    context resource: Resource
+
+    exposes:
+        for reference in populated_references(resource):
+            reference.field_path
+            reference.target_type
+            reference.value
+            reference.is_primary_identifier
+
+    provides:
+        PeekRelatedResource(operator, resource, reference) when reference.is_primary_identifier
+
+    @guidance
+        -- Columns: Field | Target Type | Identifier. Array-valued reference
+        -- properties fan out to one row per element, the concrete index shown
+        -- in the field path. References whose value is not the target type's
+        -- CloudControl primary identifier render dimmed with a
+        -- "(secondary key)" marker and cannot be peeked (v1: CloudControl
+        -- fetches by primary identifier only). Empty state:
+        -- "no populated references". The catalog is heuristic+LLM derived
+        -- (see tools/refs/README.md): rows are navigation hints, and a wrong
+        -- hint surfaces as a visible failed peek, never a mutation.
 }
 
 surface CreateTargetSelection {

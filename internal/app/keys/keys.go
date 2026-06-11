@@ -268,6 +268,10 @@ var (
 		key.WithKeys("o"),
 		key.WithHelp("o", "related"),
 	)
+	RelatedPeek = key.NewBinding(
+		key.WithKeys("enter"),
+		key.WithHelp("enter", "peek"),
+	)
 	RowMarkRange = key.NewBinding(
 		key.WithKeys("ctrl+space"),
 		key.WithHelp("ctrl+space", "range"),

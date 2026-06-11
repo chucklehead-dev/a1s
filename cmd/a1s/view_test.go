@@ -351,6 +351,30 @@ var viewCases = []viewCase{
 		m.propagateSize()
 		return m
 	}},
+
+	// ---- related references + peek ----
+	{"related", "populated", func(t *testing.T) model {
+		// The related-references table over the browser: a scalar ref, a
+		// fanned-out array, and a dimmed secondary-key row.
+		m := browsingWithRows(t)
+		m = cacheActiveDetail(m, "bucket-alpha", instanceDetailJSON)
+		return drive(m, hotkey('o'))
+	}},
+	{"related", "empty", func(t *testing.T) model {
+		m := browsingWithRows(t)
+		m = cacheActiveDetail(m, "bucket-alpha", `{"InstanceId":"i-1"}`)
+		return drive(m, hotkey('o'))
+	}},
+	{"peek", "loaded", func(t *testing.T) model {
+		// Enter on the jumpable SubnetId row peeks the subnet's YAML in the
+		// row's origin scope; the browse list stays the active target.
+		m := browsingWithRows(t)
+		m = cacheActiveDetail(m, "bucket-alpha", instanceDetailJSON)
+		m.fetch.Store(m.browseScope().CacheKey(), "AWS::EC2::Subnet", "subnet-12345", subnetDetailJSON)
+		m = drive(m, hotkey('o'))
+		m.related.tbl.SetCursor(3) // SubnetId row
+		return drive(m, keyName(tea.KeyEnter))
+	}},
 }
 
 // TestViews renders every viewCase and asserts its golden under

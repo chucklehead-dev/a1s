@@ -222,6 +222,11 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		label: "related",
 		// filterActive nil: read-only table overlay with no text entry.
 	},
+	overlayPeek: {
+		get:   func(m *model) screenController { return peekAdapter{m} },
+		label: "peek",
+		// filterActive nil: read-only YAML viewport with no text entry.
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

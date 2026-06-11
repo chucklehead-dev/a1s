@@ -53,6 +53,7 @@ const (
 	overlayCredentialPrompt
 	overlayCredentialEncryption
 	overlayRelated
+	overlayPeek
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -95,6 +96,8 @@ type model struct {
 	groupedErrs  groupedErrorsScreen
 	errorModal   errorModalScreen
 	related      relatedScreen
+	peeks        []peekEntry // related-resource peek stack; top renders under overlayPeek
+	peekSeq      int         // monotonically increasing peek token source
 }
 
 type listingError struct {
