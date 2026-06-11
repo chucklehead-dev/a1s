@@ -141,6 +141,19 @@ data "aws_iam_policy_document" "resource_boundary" {
     ]
     resources = ["*"]
   }
+
+  # The SSM session fixture's INSTANCE role wears this boundary, and the SSM
+  # agent registers/runs sessions through ssm + the ssmmessages/ec2messages
+  # channels. A boundary is an upper bound: without these the agent gets
+  # AccessDenied on registration and the instance never becomes a managed
+  # node, regardless of AmazonSSMManagedInstanceCore. The SCP allowlist and
+  # the role's identity policy remain the effective fences.
+  statement {
+    sid       = "SsmAgentChannels"
+    effect    = "Allow"
+    actions   = ["ssm:*", "ssmmessages:*", "ec2messages:*"]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_policy" "resource_boundary" {
