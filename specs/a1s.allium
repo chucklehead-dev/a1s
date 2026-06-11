@@ -211,6 +211,7 @@ enum CredentialProviderKind { sdk | sso_registration | sso_role | assumed_role }
 enum ScopeDeleteStatus { confirming | completed | cancelled }
 enum DeleteBatchStatus { confirming | running | paused_on_error | completed | aborted }
 enum DeleteFailureDecision { abort | retry | continue }
+enum TagOperation { set_value | remove }
 enum ExportColumnMode { shown_columns | all_properties }
 enum ExportFormat { jsonl | csv | sqlite | duckdb }
 enum EventStreamKind { logs | history }
@@ -426,6 +427,24 @@ entity DeleteBatch {
     last_error: String?
 }
 
+-- A confirmed bulk tag edit over many rows: one tag key set to a value (or
+-- removed) on every target resource. Runs on the same chunked row-batch
+-- machinery as DeleteBatch — parallel chunks, pause on the first failure
+-- unless ignore_further_errors — sharing the delete config's chunk size and
+-- error-policy defaults.
+entity TagBatch {
+    operator: Operator
+    resources: List<Resource>
+    operation: TagOperation
+    tag_key: String
+    tag_value: String?  -- absent for remove
+    status: DeleteBatchStatus
+    ignore_further_errors: Boolean
+    chunk_size: Integer
+    failed_resource: Resource?
+    last_error: String?
+}
+
 -- An asynchronous create / update / delete, tracked from submission to a
 -- terminal state. region_scope is always the scope used for the AWS call.
 entity MutationRequest {
@@ -437,6 +456,7 @@ entity MutationRequest {
     create_draft: CreateDraft?
     edit_draft: EditDraft?
     delete_batch: DeleteBatch?
+    tag_batch: TagBatch?
 
     transitions status {
         in_progress -> succeeded
@@ -1662,6 +1682,132 @@ rule ResolveDeleteBatchFailure {
                 )
 }
 
+-- ---- Bulk tag editing -------------------------------------------------------
+
+rule BeginBulkTagEdit {
+    when: BeginBulkTagEdit(operator, operation, key, value)
+    requires: not config.read_only
+    requires: key != ""
+    ensures: TagBatch.created(
+        operator: operator,
+        resources: tag_targets(),
+        operation: operation,
+        tag_key: key,
+        tag_value: value,
+        status: confirming,
+        ignore_further_errors: config.delete_ignore_further_errors_default,
+        chunk_size: config.delete_parallel_chunk_size
+    )
+
+    @guidance
+        -- Raised by submitting the tag editor form (opened with T from the
+        -- resource table only). tag_targets() is marked_resources() when any
+        -- row is marked, else the selected row. Cancelling the form (esc)
+        -- abandons the flow without creating a batch.
+}
+
+rule ConfirmTagBatch {
+    when: ConfirmTagBatch(operator, batch)
+    requires: batch.status = confirming
+    ensures:
+        batch.status = running
+        for resource in next_tag_chunk(batch.resources, batch.chunk_size):
+            MutationRequest.created(
+                operation: update,
+                region_scope: resource.origin_scope,
+                resource_type: resource.resource_type,
+                identifier: resource.identifier,
+                tag_batch: batch,
+                status: in_progress
+            )
+
+    @guidance
+        -- Each request routes through the ROW's origin scope (exactly like
+        -- delete) and submits an RFC 6902 patch built against the resource's
+        -- FRESH current state — list rows are sparse and often omit Tags.
+        -- Both CloudFormation Tags shapes are patched shape-preservingly:
+        -- the [{Key,Value}] object list (replace the matching element's
+        -- value in place, or append) and the plain map (replace/add/remove
+        -- the member). A resource without a Tags property gains one in the
+        -- canonical list shape on set_value. A resource already satisfying
+        -- the edit is counted done WITHOUT an update call, so re-running a
+        -- batch is idempotent.
+}
+
+rule TagBatchRequestFails {
+    when: RequestFailed(request, reason)
+    requires: request.status = in_progress
+    requires: request.operation = update
+    requires: request.tag_batch != null
+    requires: not request.tag_batch.ignore_further_errors
+    ensures:
+        request.status = failed
+        request.tag_batch.status = paused_on_error
+        request.tag_batch.failed_resource = Resource{
+            identifier: request.identifier,
+            resource_type: request.resource_type,
+            origin_scope: request.region_scope
+        }
+        request.tag_batch.last_error = reason
+
+    @guidance
+        -- The same pause-on-first-failure decision flow as the delete batch:
+        -- abort, retry the failed row, or continue, with the batch-scoped
+        -- ignore-further-errors checkbox.
+}
+
+rule TagBatchRequestFailsIgnored {
+    when: RequestFailed(request, reason)
+    requires: request.status = in_progress
+    requires: request.operation = update
+    requires: request.tag_batch != null
+    requires: request.tag_batch.ignore_further_errors
+    ensures:
+        request.status = failed
+        TagFailureRecorded(
+            batch: request.tag_batch,
+            region_scope: request.region_scope,
+            identifier: request.identifier,
+            reason: reason
+        )
+}
+
+rule ResolveTagBatchFailure {
+    when: ResolveTagBatchFailure(operator, batch, decision, ignore_further_errors)
+    requires: batch.status = paused_on_error
+    ensures:
+        batch.ignore_further_errors = ignore_further_errors
+        if decision = abort:
+            batch.status = aborted
+        if decision = retry:
+            batch.status = running
+            for resource in retry_tag_targets(batch):
+                MutationRequest.created(
+                    operation: update,
+                    region_scope: resource.origin_scope,
+                    resource_type: resource.resource_type,
+                    identifier: resource.identifier,
+                    tag_batch: batch,
+                    status: in_progress
+                )
+        if decision = continue:
+            batch.status = running
+            for resource in remaining_tag_targets(batch):
+                MutationRequest.created(
+                    operation: update,
+                    region_scope: resource.origin_scope,
+                    resource_type: resource.resource_type,
+                    identifier: resource.identifier,
+                    tag_batch: batch,
+                    status: in_progress
+                )
+
+    @guidance
+        -- When the batch completes, marks clear, each updated resource's
+        -- cached detail is invalidated, and the listing reloads so selected
+        -- tag columns repaint the new values.
+}
+
 -- ---- Mutation completion (monitored asynchronously) -------------------------
 
 rule MutationSucceeds {
@@ -1704,6 +1850,7 @@ rule MutationFails {
     when: RequestFailed(request, reason)
     requires: request.status = in_progress
     requires: request.operation in {create, update}
+    requires: request.tag_batch = null
     ensures:
         request.status = failed
         if exists request.create_draft:
@@ -1713,7 +1860,8 @@ rule MutationFails {
 
     @guidance
         -- A failed create/update keeps its draft so the operator can re-edit and
-        -- resubmit. Delete failures are handled by DeleteBatch rules.
+        -- resubmit. Delete failures are handled by DeleteBatch rules; bulk tag
+        -- update failures by TagBatch rules.
 }
 
 rule OpenResourceLogStream {
@@ -2304,6 +2452,67 @@ surface DeleteErrorPrompt {
         -- The prompt offers abort, retry, and continue, plus a checkbox for
         -- ignoring further errors in this batch. The checkbox default comes from
         -- config.yaml but the operator's choice is job-scoped.
+}
+
+surface TagEditor {
+    facing operator: Operator
+
+    exposes:
+        for mark in ResourceMarks:
+            mark.resource.identifier
+            mark.resource.origin_scope.alias
+
+    provides:
+        BeginBulkTagEdit(operator, operation, key, value)
+
+    @guidance
+        -- A centered modal form opened with T from the resource table (only)
+        -- when not in read-only mode, over the marked rows — else the
+        -- selected row. An operation selector (set value | remove), a tag
+        -- key input, and a value input hidden for remove. enter submits (the
+        -- key is required); esc cancels the flow without creating a batch.
+        -- While a text input is focused, typed characters never trigger
+        -- global single-character hotkeys.
+}
+
+surface TagBatchConfirmation {
+    facing operator: Operator
+    context batch: TagBatch where status = confirming
+
+    exposes:
+        batch.operation
+        batch.tag_key
+        batch.tag_value
+        for resource in batch.resources:
+            resource.origin_scope.alias
+            resource.identifier
+
+    provides:
+        ConfirmTagBatch(operator, batch)
+
+    @guidance
+        -- Reuses the marked-delete confirm pattern: the target count, each
+        -- row's origin scope and identifier, and the danger line "modifies N
+        -- resources". esc cancels the whole flow — the armed batch is
+        -- discarded, no update is submitted.
+}
+
+surface TagErrorPrompt {
+    facing operator: Operator
+    context batch: TagBatch where status = paused_on_error
+
+    exposes:
+        batch.failed_resource
+        batch.last_error
+        batch.ignore_further_errors
+
+    provides:
+        ResolveTagBatchFailure(operator, batch, decision, ignore_further_errors)
+
+    @guidance
+        -- The delete error prompt's machinery with a tag-flavored title:
+        -- abort, retry, continue, and the batch-scoped ignore-further-errors
+        -- checkbox.
 }
 
 surface GroupedListingErrorTable {
