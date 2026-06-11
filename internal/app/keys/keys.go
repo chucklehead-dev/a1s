@@ -32,6 +32,7 @@ type Map struct {
 	Save     key.Binding // 'ctrl+s' save/export current resource list
 	Logs     key.Binding // 'l' event-stream logs pane (log-capable types only)
 	History  key.Binding // 'H' CloudTrail history pane
+	Metrics  key.Binding // 'M' CloudWatch metrics pane (catalogued types only)
 	Session  key.Binding // '!' SSM instance session (AWS::EC2::Instance rows only)
 	Help     key.Binding // '?' toggle full help
 	Quit     key.Binding // retained for stale config validation; no default binding
@@ -103,6 +104,12 @@ func Default() Map {
 			key.WithKeys("H"),
 			key.WithHelp("shift+h", "history"),
 		),
+		// 'M' (uppercase): the lowercase 'm'/space marks rows on the list, so
+		// the metrics pane takes the shifted key — free on every browse surface.
+		Metrics: key.NewBinding(
+			key.WithKeys("M"),
+			key.WithHelp("shift+m", "metrics"),
+		),
 		// '!' (shell-bang): chosen over 's' (the contexts table's sdk verb,
 		// and too close to the save/sort vocabulary) and 'ctrl+t' (terminal
 		// tab conventions). Free on every browse surface.
@@ -129,7 +136,7 @@ func Default() Map {
 // entangled with the list's filter handling). Listing those would rebind only the
 // help hint, not the behaviour — a misleading no-op — so they are not overridable.
 var RebindableActions = []string{
-	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "session", "help",
+	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "metrics", "session", "help",
 }
 
 // BindingFor returns a pointer to the Map field an action name rebinds, or
@@ -162,6 +169,8 @@ func (k *Map) BindingFor(action string) (*key.Binding, bool) {
 		return &k.Logs, true
 	case "history":
 		return &k.History, true
+	case "metrics":
+		return &k.Metrics, true
 	case "session":
 		return &k.Session, true
 	case "help":

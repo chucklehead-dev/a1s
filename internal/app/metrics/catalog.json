@@ -1,0 +1,78 @@
+{
+ "AWS::Lambda::Function": {
+  "namespace": "AWS/Lambda",
+  "metrics": [
+   {"label": "Invocations", "metricName": "Invocations", "stat": "Sum", "dimensions": [{"name": "FunctionName", "source": "identifier"}]},
+   {"label": "Errors", "metricName": "Errors", "stat": "Sum", "dimensions": [{"name": "FunctionName", "source": "identifier"}]},
+   {"label": "Duration", "metricName": "Duration", "stat": "Average", "dimensions": [{"name": "FunctionName", "source": "identifier"}]},
+   {"label": "Throttles", "metricName": "Throttles", "stat": "Sum", "dimensions": [{"name": "FunctionName", "source": "identifier"}]}
+  ]
+ },
+ "AWS::DynamoDB::Table": {
+  "namespace": "AWS/DynamoDB",
+  "metrics": [
+   {"label": "Read capacity", "metricName": "ConsumedReadCapacityUnits", "stat": "Sum", "dimensions": [{"name": "TableName", "source": "identifier"}]},
+   {"label": "Write capacity", "metricName": "ConsumedWriteCapacityUnits", "stat": "Sum", "dimensions": [{"name": "TableName", "source": "identifier"}]},
+   {"label": "Throttled requests", "metricName": "ThrottledRequests", "stat": "Sum", "dimensions": [{"name": "TableName", "source": "identifier"}]},
+   {"label": "Conditional check fails", "metricName": "ConditionalCheckFailedRequests", "stat": "Sum", "dimensions": [{"name": "TableName", "source": "identifier"}]}
+  ]
+ },
+ "AWS::SQS::Queue": {
+  "namespace": "AWS/SQS",
+  "metrics": [
+   {"label": "Messages sent", "metricName": "NumberOfMessagesSent", "stat": "Sum", "dimensions": [{"name": "QueueName", "source": "queue-name"}]},
+   {"label": "Messages received", "metricName": "NumberOfMessagesReceived", "stat": "Sum", "dimensions": [{"name": "QueueName", "source": "queue-name"}]},
+   {"label": "Visible messages", "metricName": "ApproximateNumberOfMessagesVisible", "stat": "Average", "dimensions": [{"name": "QueueName", "source": "queue-name"}]},
+   {"label": "Oldest message age", "metricName": "ApproximateAgeOfOldestMessage", "stat": "Maximum", "dimensions": [{"name": "QueueName", "source": "queue-name"}]}
+  ]
+ },
+ "AWS::SNS::Topic": {
+  "namespace": "AWS/SNS",
+  "metrics": [
+   {"label": "Published", "metricName": "NumberOfMessagesPublished", "stat": "Sum", "dimensions": [{"name": "TopicName", "source": "arn-final-segment"}]},
+   {"label": "Delivered", "metricName": "NumberOfNotificationsDelivered", "stat": "Sum", "dimensions": [{"name": "TopicName", "source": "arn-final-segment"}]},
+   {"label": "Failed", "metricName": "NumberOfNotificationsFailed", "stat": "Sum", "dimensions": [{"name": "TopicName", "source": "arn-final-segment"}]}
+  ]
+ },
+ "AWS::EC2::Instance": {
+  "namespace": "AWS/EC2",
+  "metrics": [
+   {"label": "CPU utilization", "metricName": "CPUUtilization", "stat": "Average", "dimensions": [{"name": "InstanceId", "source": "identifier"}]},
+   {"label": "Network in", "metricName": "NetworkIn", "stat": "Sum", "dimensions": [{"name": "InstanceId", "source": "identifier"}]},
+   {"label": "Network out", "metricName": "NetworkOut", "stat": "Sum", "dimensions": [{"name": "InstanceId", "source": "identifier"}]},
+   {"label": "Status check failed", "metricName": "StatusCheckFailed", "stat": "Maximum", "dimensions": [{"name": "InstanceId", "source": "identifier"}]}
+  ]
+ },
+ "AWS::RDS::DBInstance": {
+  "namespace": "AWS/RDS",
+  "metrics": [
+   {"label": "CPU utilization", "metricName": "CPUUtilization", "stat": "Average", "dimensions": [{"name": "DBInstanceIdentifier", "source": "identifier"}]},
+   {"label": "Connections", "metricName": "DatabaseConnections", "stat": "Average", "dimensions": [{"name": "DBInstanceIdentifier", "source": "identifier"}]},
+   {"label": "Freeable memory", "metricName": "FreeableMemory", "stat": "Average", "dimensions": [{"name": "DBInstanceIdentifier", "source": "identifier"}]},
+   {"label": "Read IOPS", "metricName": "ReadIOPS", "stat": "Average", "dimensions": [{"name": "DBInstanceIdentifier", "source": "identifier"}]}
+  ]
+ },
+ "AWS::ECS::Service": {
+  "namespace": "AWS/ECS",
+  "metrics": [
+   {"label": "CPU utilization", "metricName": "CPUUtilization", "stat": "Average", "dimensions": [{"name": "ClusterName", "source": "ecs-cluster"}, {"name": "ServiceName", "source": "ecs-service"}]},
+   {"label": "Memory utilization", "metricName": "MemoryUtilization", "stat": "Average", "dimensions": [{"name": "ClusterName", "source": "ecs-cluster"}, {"name": "ServiceName", "source": "ecs-service"}]}
+  ]
+ },
+ "AWS::ElasticLoadBalancingV2::LoadBalancer": {
+  "namespace": "AWS/ApplicationELB",
+  "metrics": [
+   {"label": "Request count", "metricName": "RequestCount", "stat": "Sum", "dimensions": [{"name": "LoadBalancer", "source": "alb-id"}]},
+   {"label": "5XX (target)", "metricName": "HTTPCode_Target_5XX_Count", "stat": "Sum", "dimensions": [{"name": "LoadBalancer", "source": "alb-id"}]},
+   {"label": "Target response time", "metricName": "TargetResponseTime", "stat": "Average", "dimensions": [{"name": "LoadBalancer", "source": "alb-id"}]},
+   {"label": "Active connections", "metricName": "ActiveConnectionCount", "stat": "Sum", "dimensions": [{"name": "LoadBalancer", "source": "alb-id"}]}
+  ]
+ },
+ "AWS::Logs::LogGroup": {
+  "namespace": "AWS/Logs",
+  "metrics": [
+   {"label": "Incoming bytes", "metricName": "IncomingBytes", "stat": "Sum", "dimensions": [{"name": "LogGroupName", "source": "identifier"}]},
+   {"label": "Incoming events", "metricName": "IncomingLogEvents", "stat": "Sum", "dimensions": [{"name": "LogGroupName", "source": "identifier"}]}
+  ]
+ }
+}
