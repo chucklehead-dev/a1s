@@ -55,6 +55,12 @@ func init() {
 			run:  func(m *model) tea.Cmd { return m.openContextTable(contexts.TableAliases) },
 		},
 		{
+			// The scope change watch's companion: the event pane in
+			// scope-wide CloudTrail mode, clearing the "N changes" badge.
+			name: "changes",
+			run:  func(m *model) tea.Cmd { return m.openScopeChanges() },
+		},
+		{
 			name: "alias",
 			resolve: func(s *resourceTypeScreen, m *model, fields []string) commandPaletteIntent {
 				return s.resolveCreateAliasCommand(m, fields)

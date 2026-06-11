@@ -136,8 +136,8 @@ func themesDirForStore(st *config.Store) string {
 }
 
 // applyStyles writes one Styles value into EVERY live copy: the model's, the
-// help model's key/desc styles, and each cluster Session's (browse and
-// contexts; mutate reads the browse Session through its embedded Host). This
+// help model's key/desc styles, and each cluster Session's (browse, contexts,
+// and streams; mutate reads the browse Session through its embedded Host). This
 // is the single styles-propagation path — construction, the :theme live
 // switch, and per-scope accent changes all funnel through it, so a Session's
 // value copy can never go stale relative to m.styles.
@@ -149,6 +149,7 @@ func (m *model) applyStyles(s Styles) {
 	m.help.Styles.FullDesc = s.HotkeyDesc
 	m.browse.Session.Styles = s
 	m.contexts.Session.Styles = s
+	m.streams.Session.Styles = s
 }
 
 // refreshStyles recomputes the live Styles value from the base palette plus

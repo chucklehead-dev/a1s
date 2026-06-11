@@ -7,6 +7,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
+	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 
 	"github.com/chucklehead-dev/a1s/internal/fetch"
 )
@@ -36,6 +38,10 @@ type awsSession struct {
 	ccPrioKey clientKey
 	cfn       *cloudformation.Client
 	cfnKey    clientKey
+	cwl       *cloudwatchlogs.Client
+	cwlKey    clientKey
+	ct        *cloudtrail.Client
+	ctKey     clientKey
 }
 
 // clientKey captures the inputs a memoized client was built from, so an
@@ -132,6 +138,40 @@ func (s *awsSession) cfnClient() *cloudformation.Client {
 		s.cfnKey = key
 	}
 	return s.cfn
+}
+
+// cwlClient returns the CloudWatch Logs client for the current (creds, region),
+// rebuilding + memoizing it only when those inputs change.
+func (s *awsSession) cwlClient() *cloudwatchlogs.Client {
+	key := newClientKey(s.creds, s.region)
+	if s.cwl == nil || s.cwlKey != key {
+		opts := cloudwatchlogs.Options{
+			Region:      s.region,
+			Credentials: s.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDWATCH_LOGS")
+		s.cwl = cloudwatchlogs.New(opts)
+		s.cwlKey = key
+	}
+	return s.cwl
+}
+
+// ctClient returns the CloudTrail client for the current (creds, region),
+// rebuilding + memoizing it only when those inputs change.
+func (s *awsSession) ctClient() *cloudtrail.Client {
+	key := newClientKey(s.creds, s.region)
+	if s.ct == nil || s.ctKey != key {
+		opts := cloudtrail.Options{
+			Region:      s.region,
+			Credentials: s.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDTRAIL")
+		s.ct = cloudtrail.New(opts)
+		s.ctKey = key
+	}
+	return s.ct
 }
 
 func applyBaseEndpoint(dst **string, service string) {
