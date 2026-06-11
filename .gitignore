@@ -11,7 +11,8 @@
 
 # hegel-go's local example database (property-test counterexample cache)
 /.hegel/
-/.agents/
+/.agents/*
+!/.agents/skills/
 /.claude/
 /.worktrees/
 
