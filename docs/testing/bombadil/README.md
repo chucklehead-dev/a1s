@@ -371,11 +371,19 @@ live generators.
 ## GitHub Actions Live Workflow
 
 `.github/workflows/bombadil-live.yml` is a manual `workflow_dispatch` workflow
-for live read-only Bombadil runs. It assumes the repository owner has configured
-GitHub OIDC trust to an AWS role accepted by
-`aws-actions/configure-aws-credentials`. The workflow installs Bombadil through
-Nix, builds `a1s`, writes a temporary v3 config with one SDK credential plus
-four assume-role credentials, and uploads Bombadil trace output as an artifact.
+for live read-only Bombadil runs using the lane-B CI topology. The OIDC step
+assumes the lane-B role pinned by the `A1S_CI_LIVE_ROLE_ARN` repository
+variable (session region from `A1S_CI_REGION`); there is no manual role-ARN
+input. The workflow then writes a real AWS config file with per-account
+`sandbox-N-readonly` and `sandbox-N-poweruser` profiles (`role_arn` +
+`credential_source = Environment` chaining over the `A1S_CI_ACCOUNT_IDS` and
+`A1S_CI_FIXTURE_REGIONS` repository variables, session name
+`a1s-bombadil-live`), exported via `AWS_CONFIG_FILE`. It installs Bombadil
+through Nix, builds `a1s`, and writes a temporary v3 config whose region
+scopes browse through `sdkProfile` credentials pointing at the readonly
+profiles, plus one a1s-native `assumeRole` credential against the fixture role
+so both credential providers stay covered. Bombadil trace output is uploaded
+as an artifact.
 
 Terraform fixtures live under `terraform/live-bombadil-fixtures/`. Apply them
 outside the workflow in four AWS accounts to create free-tier/no-charge resources

@@ -1,22 +1,19 @@
+# Live Bombadil, lane-B CI topology: the OIDC step assumes the lane-B role
+# pinned from the A1S_CI_LIVE_ROLE_ARN repository variable (no manual ARN
+# input to mis-paste). The workflow then writes a real AWS config file with
+# per-account/per-role profiles — role_arn + credential_source = Environment
+# chaining over the A1S_CI_ACCOUNT_IDS / A1S_CI_FIXTURE_REGIONS repository
+# variables — and points a1s sdkProfile credentials at the readonly profiles.
+# One a1s-native assumeRole credential against the fixture role is kept so
+# both credential providers (SDK profile chaining and a1s's internal
+# assume-role) stay covered. The poweruser profiles are written for a future
+# mutation lane and are NOT referenced by the read-only a1s config.
+
 name: Live Bombadil
 
 on:
   workflow_dispatch:
     inputs:
-      aws-region:
-        description: AWS region used for the initial GitHub OIDC session.
-        required: true
-        default: us-east-1
-      oidc-role-arn:
-        description: IAM role ARN trusted by GitHub Actions OIDC.
-        required: true
-      fixture-account-ids:
-        description: Comma-separated list of four fixture AWS account IDs.
-        required: true
-      fixture-regions:
-        description: Comma-separated list of regions for the four fixture accounts.
-        required: true
-        default: us-east-1,us-west-2,eu-west-1,ap-southeast-2
       fixture-role-name:
         description: Read-only role name created by terraform/live-bombadil-fixtures.
         required: true
@@ -55,11 +52,48 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Configure AWS credentials
+      - name: Configure AWS credentials (lane B via OIDC)
         uses: aws-actions/configure-aws-credentials@v6.1.0
         with:
-          role-to-assume: ${{ inputs.oidc-role-arn }}
-          aws-region: ${{ inputs.aws-region }}
+          role-to-assume: ${{ vars.A1S_CI_LIVE_ROLE_ARN }}
+          aws-region: ${{ vars.A1S_CI_REGION }}
+
+      # Real AWS config profiles, two per target account: lane B's env
+      # credentials chain into a1s-ci-readonly / a1s-ci-poweruser via
+      # role_arn + credential_source = Environment. Exported through
+      # AWS_CONFIG_FILE for every later step.
+      - name: Write AWS config profiles
+        shell: bash
+        env:
+          FIXTURE_ACCOUNT_IDS: ${{ vars.A1S_CI_ACCOUNT_IDS }}
+          FIXTURE_REGIONS: ${{ vars.A1S_CI_FIXTURE_REGIONS }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a accounts <<< "$FIXTURE_ACCOUNT_IDS"
+          IFS=',' read -r -a regions <<< "$FIXTURE_REGIONS"
+          if [[ "${#accounts[@]}" -ne 4 ]]; then
+            echo "A1S_CI_ACCOUNT_IDS must contain exactly four account IDs" >&2
+            exit 2
+          fi
+          if [[ "${#regions[@]}" -ne 4 ]]; then
+            echo "A1S_CI_FIXTURE_REGIONS must contain exactly four regions" >&2
+            exit 2
+          fi
+          mkdir -p .tmp/aws
+          : > .tmp/aws/config
+          for i in 0 1 2 3; do
+            for role in readonly poweruser; do
+              {
+                echo "[profile sandbox-$((i + 1))-${role}]"
+                echo "role_arn = arn:aws:iam::${accounts[$i]}:role/a1s-ci-${role}"
+                echo "credential_source = Environment"
+                echo "role_session_name = a1s-bombadil-live"
+                echo "region = ${regions[$i]}"
+                echo
+              } >> .tmp/aws/config
+            done
+          done
+          echo "AWS_CONFIG_FILE=$GITHUB_WORKSPACE/.tmp/aws/config" >> "$GITHUB_ENV"
 
       - name: Install Nix
         uses: DeterminateSystems/determinate-nix-action@v3
@@ -75,25 +109,21 @@ jobs:
       - name: Build a1s
         run: go build -o .tmp/bombadil-bin/a1s ./cmd/a1s
 
+      # The read-only lane browses through the sandbox-N-readonly SDK
+      # profiles (sdkProfile credentials), plus one a1s-native assumeRole
+      # credential against the fixture role in the first account so a1s's
+      # internal assume-role provider keeps live coverage.
       - name: Write live a1s config
         shell: bash
         env:
-          FIXTURE_ACCOUNT_IDS: ${{ inputs.fixture-account-ids }}
-          FIXTURE_REGIONS: ${{ inputs.fixture-regions }}
+          FIXTURE_ACCOUNT_IDS: ${{ vars.A1S_CI_ACCOUNT_IDS }}
+          FIXTURE_REGIONS: ${{ vars.A1S_CI_FIXTURE_REGIONS }}
           FIXTURE_ROLE_NAME: ${{ inputs.fixture-role-name }}
           RESOURCE_TYPE: ${{ inputs.resource-type }}
         run: |
           set -euo pipefail
           IFS=',' read -r -a accounts <<< "$FIXTURE_ACCOUNT_IDS"
           IFS=',' read -r -a regions <<< "$FIXTURE_REGIONS"
-          if [[ "${#accounts[@]}" -ne 4 ]]; then
-            echo "fixture-account-ids must contain exactly four account IDs" >&2
-            exit 2
-          fi
-          if [[ "${#regions[@]}" -ne 4 ]]; then
-            echo "fixture-regions must contain exactly four regions" >&2
-            exit 2
-          fi
           mkdir -p .tmp/bombadil-live-config
           {
             echo "version: 3"
@@ -103,34 +133,47 @@ jobs:
             echo "    provider: sdkProfile"
             echo "    sdkProfile: {}"
             for i in 0 1 2 3; do
-              echo "  - id: fixture-$((i + 1))"
-              echo "    alias: fixture-$((i + 1))"
-              echo "    provider: assumeRole"
-              echo "    assumeRole:"
-              echo "      sourceCredentialId: gha-sdk"
-              echo "      roleArn: arn:aws:iam::${accounts[$i]}:role/${FIXTURE_ROLE_NAME}"
-              echo "      sessionName: a1s-bombadil-live"
+              echo "  - id: sandbox-$((i + 1))"
+              echo "    alias: sandbox-$((i + 1))"
+              echo "    provider: sdkProfile"
+              echo "    sdkProfile:"
+              echo "      profile: sandbox-$((i + 1))-readonly"
             done
+            echo "  - id: fixture-assume"
+            echo "    alias: fixture-assume"
+            echo "    provider: assumeRole"
+            echo "    assumeRole:"
+            echo "      sourceCredentialId: gha-sdk"
+            echo "      roleArn: arn:aws:iam::${accounts[0]}:role/${FIXTURE_ROLE_NAME}"
+            echo "      sessionName: a1s-bombadil-live"
             echo "regionScopes:"
             for i in 0 1 2 3; do
-              echo "  - id: fixture-$((i + 1))-${regions[$i]}"
-              echo "    alias: fixture-$((i + 1))-${regions[$i]}"
-              echo "    credentialId: fixture-$((i + 1))"
+              echo "  - id: sandbox-$((i + 1))-${regions[$i]}"
+              echo "    alias: sandbox-$((i + 1))-${regions[$i]}"
+              echo "    credentialId: sandbox-$((i + 1))"
               echo "    region: ${regions[$i]}"
             done
+            echo "  - id: fixture-assume-${regions[0]}"
+            echo "    alias: fixture-assume-${regions[0]}"
+            echo "    credentialId: fixture-assume"
+            echo "    region: ${regions[0]}"
             echo "groupScopes:"
             echo "  - id: fixtures"
             echo "    alias: fixtures"
             echo "    regionScopeIds:"
             for i in 0 1 2 3; do
-              echo "      - fixture-$((i + 1))-${regions[$i]}"
+              echo "      - sandbox-$((i + 1))-${regions[$i]}"
             done
+            echo "      - fixture-assume-${regions[0]}"
             echo "scopeAliasReservations:"
             for i in 0 1 2 3; do
-              echo "  - alias: fixture-$((i + 1))-${regions[$i]}"
+              echo "  - alias: sandbox-$((i + 1))-${regions[$i]}"
               echo "    ownerKind: regionScope"
-              echo "    ownerId: fixture-$((i + 1))-${regions[$i]}"
+              echo "    ownerId: sandbox-$((i + 1))-${regions[$i]}"
             done
+            echo "  - alias: fixture-assume-${regions[0]}"
+            echo "    ownerKind: regionScope"
+            echo "    ownerId: fixture-assume-${regions[0]}"
             echo "  - alias: fixtures"
             echo "    ownerKind: groupScope"
             echo "    ownerId: fixtures"
