@@ -51,6 +51,8 @@ func restRouteForRequest(r *http.Request) (string, string, bool) {
 		return "sso", "ListAccounts", true
 	case "/assignment/roles":
 		return "sso", "ListAccountRoles", true
+	case "/listRegions":
+		return "account", "ListRegions", true
 	}
 	return "", "", false
 }

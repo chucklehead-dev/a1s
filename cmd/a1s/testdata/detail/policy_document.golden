@@ -1,6 +1,6 @@
-Scope:      east [Region]                           <ctrl+r> refresh   <e>      edit                
-Credential: sdk                                     <ctrl+d> delete    <o>      related             
-Account:    Production [111111111111]                                                               
+Scope:      east [Region]                           <ctrl+r>  refresh   <e>       edit              
+Credential: sdk                                     <ctrl+d>  delete    <shift+y> copy id           
+Account:    Production [111111111111]               <o>       related                               
 Region:     us-east-1                                                                               
 ┌────────────────────────────────────── YAML(east/app-role) ───────────────────────────────────────┐
 │app-role                                                                                          │

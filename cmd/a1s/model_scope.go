@@ -73,6 +73,18 @@ func (m *model) activeResourceID() string {
 	return m.activeResourceRef().Identifier
 }
 
+// copyActiveIdentifier copies the active row's identifier to the system
+// clipboard via OSC 52 (tea.SetClipboard) and sets a status confirmation.
+// A no-op when no row is selected or open.
+func (m *model) copyActiveIdentifier() tea.Cmd {
+	id := m.activeResourceID()
+	if id == "" {
+		return nil
+	}
+	m.status = "copied " + id
+	return tea.SetClipboard(id)
+}
+
 func (m *model) activeResourceRef() resourceRef {
 	if m.state == screenResourceDetail {
 		return m.browse.Detail.Ref(m.browseScope())
