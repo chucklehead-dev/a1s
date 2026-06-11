@@ -4574,3 +4574,234 @@ surface S3Integration {
         S3WriteSucceeded(request)
         S3WriteFailed(request, reason)
 }
+
+-- ==== SNS ====
+-- SNS publish surface (service wave: extras). Integrated 2026-06.
+-- The `p` row action on AWS::SNS::Topic rows opens a parameter form
+-- (optional Subject; for FIFO topics, required MessageGroupId and optional
+-- MessageDeduplicationId), drops into $EDITOR for the message body, shows a
+-- confirm modal with the topic ARN, byte size, and approximate subscriber
+-- count, then calls sns:Publish. The resulting MessageId is surfaced in the
+-- status line.
+--
+-- FIFO detection: ARN suffix ".fifo" (lowercase, case-sensitive).
+-- Read-only gate: publish is gated on not origin_scope.read_only.
+-- Stale guard: Gen-based on async results; path-match for the editor-close
+-- message (the documented exception from docs/ARCHITECTURE.md).
+
+------------------------------------------------------------
+-- SNS Externals
+------------------------------------------------------------
+
+external entity SNS {}
+
+external entity Topic {
+    arn: String
+    is_fifo: Boolean
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- SNS Value Types
+------------------------------------------------------------
+
+value SnsTopicAttributes {
+    display_name: String
+    subscriptions_confirmed: Integer
+}
+
+------------------------------------------------------------
+-- SNS Contract
+------------------------------------------------------------
+
+contract SnsApi {
+    publish: (topic: Topic, message: String, subject: String, message_group_id: String, deduplication_id: String) -> String
+    get_topic_attributes: (topic: Topic) -> SnsTopicAttributes
+
+    @invariant FifoRequiresMessageGroupId
+        -- publish on a FIFO topic requires a non-empty message_group_id;
+        -- the surface enforces this before calling the API.
+
+    @invariant PublishReturnsMessageId
+        -- publish returns the MessageId assigned by SNS on success.
+}
+
+------------------------------------------------------------
+-- SNS Entities
+------------------------------------------------------------
+
+entity SnsPublishRequest {
+    operator: Operator
+    topic: Topic
+    message: String
+    subject: String?
+    message_group_id: String?
+    deduplication_id: String?
+    status: form | editing | confirming | in_progress | succeeded | failed
+    generation: Integer
+
+    transitions status {
+        form -> editing
+        editing -> confirming
+        confirming -> in_progress
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
+------------------------------------------------------------
+-- SNS Rules
+------------------------------------------------------------
+
+rule BeginSnsPublish {
+    when: BeginSnsPublish(operator, topic)
+    requires: not topic.origin_scope.read_only
+    ensures:
+        SnsPublishRequest.created(
+            operator: operator,
+            topic: topic,
+            status: form
+        )
+
+    @guidance
+        -- A small form modal collects Subject (optional) and, for FIFO topics,
+        -- MessageGroupId (required) and MessageDeduplicationId (optional). Then
+        -- $EDITOR opens for the message body (the invoke-flow precedent). On
+        -- save, a confirm modal shows the topic ARN, body byte size, and
+        -- approximate subscriber count before submission.
+}
+
+rule SnsPublishEditorOpened {
+    when: SnsPublishEditorOpened(operator, request)
+    requires: request.status = form
+    ensures: request.status = editing
+
+    @guidance
+        -- Form validation passes and the editor session begins. For FIFO topics,
+        -- form validation requires MessageGroupId before opening the editor.
+}
+
+rule SnsBodyEdited {
+    when: SnsBodyEdited(operator, request)
+    requires: request.status = editing
+    ensures: request.status = confirming
+
+    @guidance
+        -- Editor exit with a non-empty body advances to the confirm step.
+        -- An empty body cancels the request.
+}
+
+rule ConfirmSnsPublish {
+    when: ConfirmSnsPublish(operator, request)
+    requires: request.status = confirming
+    ensures: request.status = in_progress
+}
+
+rule CancelSnsPublish {
+    when: CancelSnsPublish(operator, request)
+    requires: request.status != in_progress
+    ensures: request.status = failed
+
+    @guidance
+        -- Esc or 'n' at any pre-submission step cancels the publish.
+}
+
+rule SnsPublishSucceeded {
+    when: SnsPublishSucceeded(request, message_id)
+    requires: request.status = in_progress
+    ensures: request.status = succeeded
+}
+
+rule SnsPublishFailed {
+    when: SnsPublishFailed(request, reason)
+    requires: request.status = in_progress
+    ensures: request.status = failed
+}
+
+------------------------------------------------------------
+-- SNS Invariants
+------------------------------------------------------------
+
+invariant SnsPublishRespectsReadOnly {
+    for r in SnsPublishRequests:
+        not r.topic.origin_scope.read_only
+}
+
+invariant FifoPublishRequiresGroupId {
+    for r in SnsPublishRequests:
+        r.topic.is_fifo implies r.message_group_id != null
+}
+
+invariant SnsPublishHasNonEmptyMessage {
+    for r in SnsPublishRequests:
+        r.message != null and r.message != ""
+}
+
+------------------------------------------------------------
+-- SNS Surfaces
+------------------------------------------------------------
+
+surface TopicRow {
+    facing operator: Operator
+    context topic: Topic
+
+    exposes:
+        topic.arn
+        topic.is_fifo
+        topic.origin_scope.alias
+        topic.origin_scope.region
+
+    provides:
+        BeginSnsPublish(operator, topic) when not topic.origin_scope.read_only
+}
+
+surface SnsPublishForm {
+    facing operator: Operator
+    context request: SnsPublishRequest
+
+    exposes:
+        request.topic.arn
+        request.topic.is_fifo
+
+    provides:
+        SnsPublishEditorOpened(operator, request)
+        CancelSnsPublish(operator, request)
+
+    @guidance
+        -- Subject is optional for all topics. For FIFO topics, MessageGroupId is
+        -- required (validated inline before opening the editor) and
+        -- MessageDeduplicationId is optional. FIFO detection is by ARN suffix
+        -- ".fifo"; the surface labels the topic type.
+}
+
+surface SnsConfirmPublish {
+    facing operator: Operator
+    context request: SnsPublishRequest
+
+    exposes:
+        request.topic.arn
+        request.message
+        request.subject
+        request.message_group_id
+
+    provides:
+        ConfirmSnsPublish(operator, request)
+        CancelSnsPublish(operator, request)
+
+    @guidance
+        -- Shows the topic ARN, message byte size, and approximate subscriber
+        -- count (from get_topic_attributes; displayed as "fetching..." until
+        -- resolved). Confirms with y/enter, cancels with n/esc.
+}
+
+surface SnsIntegration {
+    facing _: SNS
+
+    contracts:
+        demands SnsApi
+
+    provides:
+        SnsPublishSucceeded(request, message_id)
+        SnsPublishFailed(request, reason)
+}

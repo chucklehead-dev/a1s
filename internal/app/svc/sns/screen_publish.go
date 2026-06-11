@@ -56,11 +56,11 @@ type PublishScreen struct {
 	IsFIFO   bool // detected from ARN suffix ".fifo"
 
 	// Form state (PhaseForm).
-	paramForm   form.Model
-	subject     string // optional subject
-	groupID     string // FIFO: required MessageGroupId
-	dedupID     string // FIFO: optional MessageDeduplicationId
-	formErr     string // inline validation error
+	paramForm form.Model
+	subject   string // optional subject
+	groupID   string // FIFO: required MessageGroupId
+	dedupID   string // FIFO: optional MessageDeduplicationId
+	formErr   string // inline validation error
 
 	// Editor state (path-matched for stale-close detection).
 	bodyPath string

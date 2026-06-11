@@ -38,8 +38,8 @@ type Session struct {
 	Styles theme.Styles
 
 	// Clients are set by the ServiceAction Factory before OpenPublish is called.
-	Publisher   awsclient.SNSPublisher
-	Attributer  awsclient.SNSTopicAttributer
+	Publisher  awsclient.SNSPublisher
+	Attributer awsclient.SNSTopicAttributer
 }
 
 // Options are Component construction inputs; all construction-stable.

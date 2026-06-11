@@ -80,7 +80,7 @@ const (
 	overlayS3FilePicker
 	overlayHelp
 	overlayDynamo
-	overlaySQSPoll   // SQS bounded-poll form + results modal
+	overlaySQSPoll    // SQS bounded-poll form + results modal
 	overlaySNSPublish // SNS publish form + confirm modal
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;

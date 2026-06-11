@@ -215,7 +215,7 @@ func (m *model) handleServiceMessages(msg tea.Msg) (tea.Cmd, bool) {
 		return m.snsPublish.HandlePublishResult(m, msg), true
 	case svcsns.EditorClosedMsg:
 		return m.snsPublish.HandleEditorClosed(m, msg), true
-	// --- end SNS ---
+		// --- end SNS ---
 	}
 	return nil, false
 }

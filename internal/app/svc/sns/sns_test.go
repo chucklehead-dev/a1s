@@ -55,10 +55,10 @@ type fakePublisher struct {
 }
 
 type publishCall struct {
-	topicARN       string
-	message        string
-	subject        string
-	messageGroupID string
+	topicARN        string
+	message         string
+	subject         string
+	messageGroupID  string
 	deduplicationID string
 }
 

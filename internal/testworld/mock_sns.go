@@ -29,12 +29,12 @@ import (
 
 // snsPublishedMessage is the mutable record appended on each Publish call.
 type snsPublishedMessage struct {
-	TopicARN       string
-	Message        string
-	Subject        string
-	MessageGroupID string
+	TopicARN        string
+	Message         string
+	Subject         string
+	MessageGroupID  string
 	DeduplicationID string
-	MessageID      string
+	MessageID       string
 }
 
 // snsPublish serves sns.Publish. Returns a deterministic MessageId.

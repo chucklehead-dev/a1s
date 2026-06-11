@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	testTopicARN    = "arn:aws:sns:us-east-1:123456789012:test-topic"
+	testTopicARN     = "arn:aws:sns:us-east-1:123456789012:test-topic"
 	testFIFOTopicARN = "arn:aws:sns:us-east-1:123456789012:test-topic.fifo"
 )
 

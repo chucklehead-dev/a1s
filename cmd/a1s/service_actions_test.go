@@ -175,6 +175,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"Kinesis", 1},                 // shard table (enter on stream row)
 		{"DynamoDB", 1},                // table viewer (enter on table row)
 		{"SQS", 1},                     // poll
+		{"SNS", 1},                     // publish
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)
@@ -198,6 +199,11 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 	if note := sections[6].rows[0].note; note != "SQS queue rows only" {
 		t.Fatalf("SQS note = %q, want the SQS constraint", note)
 	}
+	// --- SNS (service wave: extras) ---
+	if note := sections[7].rows[0].note; note != "SNS topic rows only" {
+		t.Fatalf("SNS note = %q, want the SNS constraint", note)
+	}
+	// --- end SNS ---
 }
 
 // TestHelpServiceSectionsSpliceHelpOnlyRows: helpServiceSections (the help
