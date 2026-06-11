@@ -48,23 +48,32 @@ for seed in "${seeds[@]}"; do
     total=$((total + 1))
     output_path="$output_root/${profile}-seed-${seed}"
     scenario_dir="$output_path/scenario"
+    run_log="$output_path/bombadil.log"
+    mkdir -p "$output_path"
     start="$(date +%s)"
 
     printf '== profile=%s seed=%s output=%s ==\n' "$profile" "$seed" "$output_path"
+    # Each run's full stdout+stderr lands in bombadil.log inside the per-run
+    # output dir, so violation reports survive as durable batch artifacts
+    # instead of scrolling away; the console keeps one PASS/FAIL line per run.
     set +e
     A1S_BOMBADIL_SWARM_PROFILE="$profile" \
       A1S_BOMBADIL_SWARM_SEED="$seed" \
       A1S_BOMBADIL_SCENARIO_DIR="$scenario_dir" \
       BOMBADIL_OUTPUT_PATH="$output_path" \
-      bash "$repo_root/tests/bombadil/run-sdk-mock.sh"
+      bash "$repo_root/tests/bombadil/run-sdk-mock.sh" > "$run_log" 2>&1
     status="$?"
     set -e
 
     duration="$(($(date +%s) - start))"
     if [[ "$status" -eq 0 ]]; then
-      printf 'PASS\t%s\t%s\t%s\t%s\n' "$profile" "$seed" "$duration" "$output_path" >> "$summary"
+      verdict="PASS"
     else
-      printf 'FAIL\t%s\t%s\t%s\t%s\n' "$profile" "$seed" "$duration" "$output_path" >> "$summary"
+      verdict="FAIL"
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$verdict" "$profile" "$seed" "$duration" "$output_path" >> "$summary"
+    printf '%s profile=%s seed=%s duration=%ss log=%s\n' "$verdict" "$profile" "$seed" "$duration" "$run_log"
+    if [[ "$status" -ne 0 ]]; then
       failures+=("$profile:$seed")
       if [[ "${A1S_BOMBADIL_SWARM_FAIL_FAST:-0}" == "1" ]]; then
         break 2
