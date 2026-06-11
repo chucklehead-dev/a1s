@@ -27,11 +27,21 @@ func (m *model) handleResourceFilterDebounced(msg browse.FilterDebouncedMsg) tea
 	return m.applyResourceFilter(msg.Query)
 }
 
+const filterStatusPrefix = "⚠ filter: "
+
 func (m *model) applyResourceFilter(query string) tea.Cmd {
 	if m.state != screenResourceList {
 		return nil
 	}
 	m.browse.List.ApplyFilter(m, strings.TrimSpace(query))
+	// Surface a regex compile error in the global status (the filter itself is
+	// inert — all rows shown — until the pattern compiles). Only clear a
+	// status THIS path wrote, so unrelated notices survive live filtering.
+	if errText := m.browse.List.FilterError(); errText != "" {
+		m.status = filterStatusPrefix + errText
+	} else if strings.HasPrefix(m.status, filterStatusPrefix) {
+		m.status = ""
+	}
 	return m.browse.List.EnsureDetails(m)
 }
 

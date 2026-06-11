@@ -152,22 +152,29 @@ func distributeDataColumnWidths(width, count int) []int {
 
 func (s *ListScreen) filteredRowIndexes(window columnWindowSpec, rows []table.Row) []int {
 	out := make([]int, 0, len(rows))
-	query := strings.ToLower(strings.TrimSpace(s.FilterQuery))
-	if query == "" {
+	query := strings.TrimSpace(s.FilterQuery)
+	spec := parseFilterQuery(query)
+	// An empty query or a not-yet-valid regex (spec.err) leaves the filter
+	// inert: every row stays visible.
+	if query == "" || spec.err != nil {
 		for i := range rows {
 			out = append(out, i)
 		}
 		return out
 	}
 	for i, row := range rows {
-		if rowMatchesFilter(row, window, query) {
+		if rowMatchesFilter(row, window, spec) {
 			out = append(out, i)
 		}
 	}
 	return out
 }
 
-func rowMatchesFilter(row table.Row, window columnWindowSpec, query string) bool {
+// rowMatchesFilter reports whether the row stays visible: any visible cell
+// (mark column excluded) matching the pattern, XOR'd with the spec's `!`
+// inversion — so inverse(X) shows exactly the complement of match(X).
+func rowMatchesFilter(row table.Row, window columnWindowSpec, spec filterSpec) bool {
+	matched := false
 	for i, idx := range window.indexes {
 		if i < len(window.columns) && window.columns[i].Title == "M" {
 			continue
@@ -175,11 +182,12 @@ func rowMatchesFilter(row table.Row, window columnWindowSpec, query string) bool
 		if idx < 0 || idx >= len(row) {
 			continue
 		}
-		if strings.Contains(strings.ToLower(row[idx]), query) {
-			return true
+		if spec.matchCell(row[idx]) {
+			matched = true
+			break
 		}
 	}
-	return false
+	return matched != spec.invert
 }
 
 func (s *ListScreen) visibleRowsForIndexes(rows []table.Row, window columnWindowSpec, indexes []int) []table.Row {
