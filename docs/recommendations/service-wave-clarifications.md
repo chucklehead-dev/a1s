@@ -123,3 +123,17 @@ this branch. Confirming the integration assumption:
 **Decision needed:** confirm Kinesis is a stream *source* (A) — the design
 assumes A. If the stream-source interface can't carry per-shard local offsets,
 flag it so the pane gets a small extension instead of a new surface.
+
+---
+
+## Maintainer resolutions (2026-06-11)
+
+- **C-1** → A: registry exposes `[]HelpSection{Title,Bindings}` provider; root model owns it.
+- **C-2** → A: shared upload hotkey is **`U`** (uppercase), reused by all future upload-capable modes.
+- **C-3** → A APPROVED: `Y` copies a presigned URL on S3 objects, copy-identifier elsewhere (type-modal override, sanctioned).
+- **C-4** → A: ship self-contained per-service `.allium` drafts now; collapse to a `use` base when allium symbol-import lands.
+- **C-5** → A: S3 object-view cap **5 MiB**, config key `s3.maxViewBytes`.
+- **C-6** → user-specified with defaults: the SQS poll form EXPOSES a visibility-timeout field (and the peek/consume choice); default = the queue's configured visibility timeout. Document the receive-count/DLQ-redrive side effect prominently.
+- **C-7** → A: Kinesis records flow through the existing stream pane as a new source; if the source interface cannot carry per-shard local offsets, the implementing agent reports back before forking to a dedicated surface.
+
+Bonus scope confirmed: the props shape-detector generalization (slice 1) covers Step Functions `Definition`, EventBridge `EventPattern`, CloudWatch `DashboardBody`, and API Gateway OpenAPI `Body` alongside the existing IAM `Statement` — all render-time-only, export-faithful.
