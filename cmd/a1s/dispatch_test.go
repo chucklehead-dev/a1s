@@ -54,8 +54,8 @@ func TestSlashHotkeyOpensResourceFilterPrompt(t *testing.T) {
 	if !strings.Contains(out, "🍖/ _") {
 		t.Fatalf("frame missing filter prompt:\n%s", out)
 	}
-	if got := m.shellStyles().PromptBorderColor; got != filterFrameColor {
-		t.Fatalf("filter prompt border = %q, want %q", got, filterFrameColor)
+	if got := m.shellStyles().PromptBorderColor; got != m.styles.FilterFrame {
+		t.Fatalf("filter prompt border = %q, want %q", got, m.styles.FilterFrame)
 	}
 	if !strings.Contains(out, sampleIDs[0]) {
 		t.Fatalf("filter prompt should render over resource table:\n%s", out)

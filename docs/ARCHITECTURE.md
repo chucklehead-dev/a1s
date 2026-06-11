@@ -242,16 +242,18 @@ with `lipgloss.Width`.
 
 ## Styles
 
-`styles.go` owns the ANSI16 palette, `Styles` value form, theme application, and
-package-global shims such as `accentStyle` and `dimStyle`, populated by
-`installStyles`.
+Styles are a value object with a single source and no package globals. The
+palette and `Styles` types live in `internal/app/theme`; `cmd/a1s/styles.go`
+derives one `Styles` value from the config theme (`stylesForTheme`, pure:
+valid ANSI16 overrides overlay `theme.Default`). `newModel` wires that value
+into `m.styles` and value-copies it into the cluster Sessions — theme
+application rides the config into construction, so there is no startup
+ordering to get wrong. Render paths read `m.styles` (or their Session's
+copy); helpers that need styles take the model or a `Styles` value.
 
 The shell receives header label/value/logo styles plus body and prompt border
 colors from this value object. Table and modal body borders use the body border
-color; the command prompt uses the prompt border color. This is still a
-deliberate migration state. Convert render paths gradually, one surface at a
-time, and keep byte-identical assertions where defaults should not visibly
-change.
+color; the command prompt uses the prompt border color.
 
 Table constructors use `appTableStyles()` so selected rows render consistently
 with Lip Gloss reverse video. Shell body titles render the table name, optional

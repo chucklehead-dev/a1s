@@ -40,15 +40,15 @@ func (m model) shellView() string {
 }
 
 func (m model) shellStyles() tuishell.RenderStyles {
-	promptBorder := paletteBorderColor
+	promptBorder := m.styles.PaletteBorder
 	if e, ok := overlayRegistry[m.overlay]; ok && e.promptBorder != nil {
-		promptBorder = e.promptBorder()
+		promptBorder = e.promptBorder(&m)
 	}
 	return tuishell.RenderStyles{
-		HeaderLabel:       headerLabelStyle,
-		HeaderValue:       headerValueStyle,
-		HeaderLogo:        headerLogoStyle,
-		BodyBorderColor:   tableBorderColor,
+		HeaderLabel:       m.styles.HeaderLabel,
+		HeaderValue:       m.styles.HeaderValue,
+		HeaderLogo:        m.styles.HeaderLogo,
+		BodyBorderColor:   m.styles.TableBorder,
 		PromptBorderColor: promptBorder,
 	}
 }
@@ -59,7 +59,7 @@ func (m model) shellPrompt() string {
 	}
 	// The resource-type screen IS the command prompt when no overlay is open.
 	if m.overlay == overlayNone && m.state == screenResourceType {
-		return m.resourceType.promptLine()
+		return m.resourceType.promptLine(&m)
 	}
 	return ""
 }
@@ -77,7 +77,7 @@ func (m model) shellBody() string {
 		case overlayRenderPrompt:
 			return m.underlyingBody()
 		case overlayRenderCenteredModal:
-			return m.bodyWithModal(m.underlyingBody(), modalBox(e.get(&m).view(&m), m.bodyWidth(), m.bodyHeight()))
+			return m.bodyWithModal(m.underlyingBody(), m.modalBox(e.get(&m).view(&m), m.bodyWidth(), m.bodyHeight()))
 		}
 	}
 	if m.overlay == overlayNone && m.state == screenResourceType {

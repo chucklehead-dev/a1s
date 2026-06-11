@@ -1,8 +1,9 @@
 // Package theme owns the color palette and style-set types: the ANSI16
 // Palette every style derives from, the Styles bundle screens render with,
-// and the shared table/list style constructors. The mutable plumbing — the
-// active palette, the package style globals, and applyTheme — stays in
-// cmd/a1s; this package is pure values and constructors.
+// and the shared table/list style constructors. This package is pure values
+// and constructors; cmd/a1s derives one Styles value per model from the
+// config theme (stylesForTheme) and wires it into the model and the cluster
+// Sessions — there are no style globals anywhere.
 package theme
 
 import (
@@ -31,10 +32,10 @@ func CompactListStyles() list.Styles {
 	return s
 }
 
-// Palette is the set of ANSI16 theme colors every style is derived from.
-// The package-level `active` Palette is the single source; rebuildStyles(active)
-// bakes it into the styles below via lipgloss.Color. ANSI strings (not
-// lipgloss.Color values) keep the Palette a plain, comparable config value.
+// Palette is the set of ANSI16 theme colors every style is derived from;
+// FromPalette bakes it into the styles below via lipgloss.Color. ANSI strings
+// (not lipgloss.Color values) keep the Palette a plain, comparable config
+// value.
 type Palette struct {
 	Accent        string
 	Dim           string
@@ -78,11 +79,11 @@ type Styles struct {
 	FilterFrame   string
 }
 
-// Default is the built-in theme. applyTheme overlays non-empty config
-// fields onto a copy of it, so an absent/partial theme renders byte-identically
-// to these defaults. DiffAdd/DiffDel are not (yet) exposed in the user Theme -
-// they default to the conventional git green/red and are themeable later by adding
-// them to config.Theme + applyTheme.
+// Default is the built-in theme. cmd/a1s' paletteForTheme overlays non-empty
+// config fields onto a copy of it, so an absent/partial theme renders
+// byte-identically to these defaults. DiffAdd/DiffDel are not (yet) exposed in
+// the user Theme - they default to the conventional git green/red and are
+// themeable later by adding them to config.Theme + paletteForTheme.
 var Default = Palette{
 	Accent:        "13",
 	Dim:           "8",

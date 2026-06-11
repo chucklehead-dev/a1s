@@ -196,14 +196,14 @@ func (s *resourceTypeScreen) helpBindings(m *model) []key.Binding {
 }
 
 func (s *resourceTypeScreen) view(m *model) string {
-	return strings.Join(tuishell.PromptBox(s.promptLine(), max(2, m.width), tuishell.BoxStyle{BorderColor: paletteBorderColor}), "\n")
+	return strings.Join(tuishell.PromptBox(s.promptLine(m), max(2, m.width), tuishell.BoxStyle{BorderColor: m.styles.PaletteBorder}), "\n")
 }
 
-func (s *resourceTypeScreen) promptLine() string {
+func (s *resourceTypeScreen) promptLine(m *model) string {
 	text := s.prompt.Value()
 	ghost := s.prompt.Ghost()
 	if ghost != "" {
-		ghost = dimStyle.Render(ghost)
+		ghost = m.styles.Dim.Render(ghost)
 	}
 	return fmt.Sprintf("🥩> %s_%s", text, ghost)
 }

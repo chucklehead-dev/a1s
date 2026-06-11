@@ -5,7 +5,6 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
-	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
 
@@ -131,12 +130,12 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		fetch:      rt.Fetcher,
 		help:       help.New(),
 		spinner:    sp,
-		styles:     theme.FromPalette(active),
+		styles:     stylesForTheme(cfg.Theme),
 	}
-	m.help.Styles.ShortKey = hotkeyLabelStyle
-	m.help.Styles.FullKey = hotkeyLabelStyle
-	m.help.Styles.ShortDesc = hotkeyDescStyle
-	m.help.Styles.FullDesc = hotkeyDescStyle
+	m.help.Styles.ShortKey = m.styles.HotkeyLabel
+	m.help.Styles.FullKey = m.styles.HotkeyLabel
+	m.help.Styles.ShortDesc = m.styles.HotkeyDesc
+	m.help.Styles.FullDesc = m.styles.HotkeyDesc
 	if m.fetch == nil {
 		m.fetch = fetch.New(rt.FetchConfig)
 		m.fetch.SetOnPanic(logFetchPanic)

@@ -148,7 +148,7 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		label:        "command",
 		filterActive: func(m *model) bool { return m.resourceType.prompt.Focused() },
 		render:       overlayRenderPrompt,
-		prompt:       func(m *model) string { return m.resourceType.promptLine() },
+		prompt:       func(m *model) string { return m.resourceType.promptLine(m) },
 	},
 	overlayResourceFilter: {
 		get:          func(m *model) screenController { return filterScreenAdapter{m} },
@@ -156,7 +156,7 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		filterActive: func(m *model) bool { return m.browse.Filter.Focused() },
 		render:       overlayRenderPrompt,
 		prompt:       func(m *model) string { return m.browse.Filter.PromptLine() },
-		promptBorder: func() string { return filterFrameColor },
+		promptBorder: func(m *model) string { return m.styles.FilterFrame },
 	},
 	overlayColumns: {
 		get:   func(m *model) screenController { return columnPickerAdapter{m} },
@@ -228,13 +228,13 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 // prior behaviour). render declares frame composition (zero value: the overlay
 // view replaces the body); prompt supplies the prompt line for
 // overlayRenderPrompt entries; promptBorder optionally overrides the prompt
-// border color while the overlay is open (a closure because theme application
-// reassigns the package color vars at startup).
+// border color while the overlay is open (read from the passed model's
+// Styles value, the single style source).
 type overlayEntry struct {
 	get          func(m *model) screenController
 	label        string
 	filterActive func(m *model) bool
 	render       overlayRenderMode
 	prompt       func(m *model) string
-	promptBorder func() string
+	promptBorder func(m *model) string
 }
