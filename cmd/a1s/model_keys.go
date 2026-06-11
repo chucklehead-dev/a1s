@@ -1,15 +1,56 @@
 package main
 
-// Browser-screen hotkey dispatch helpers, split out of model_update.go so the
-// root dispatch file stays within its length budget. handleBrowserKeys (in
-// model_update.go) routes the columns/errors/prefetch/mutation/related cases
-// and delegates the row-action keys here; the read-only gate that the
-// AWS-mutating entry points share lives here too.
+// Browser-only key dispatch, split from model_update.go along its guard seam
+// to honor the file-length ratchet. Order within handleBrowserKeys mirrors the
+// header help; unhandled keys fall through to the screens.
 
 import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 )
+
+// handleBrowserKeys dispatches the browser-only navigation hotkeys (list and
+// detail screens, no overlay open). Unhandled keys fall through to the
+// screens so overloads like l (logs on log-capable types, column panning
+// otherwise) keep working.
+func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	if m.overlay == overlayNone && (m.state == screenResourceList || m.state == screenResourceDetail) {
+		switch {
+		case key.Matches(msg, m.browse.Session.Keys.Columns):
+			// Columns apply to the list; only open the picker from the list screen.
+			if m.state == screenResourceList {
+				return m.openColumnPicker(), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.Errors):
+			if m.state == screenResourceList {
+				return m.openGroupedErrors(), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.Prefetch):
+			if m.state == screenResourceList {
+				return m.beginPrefetchAll(), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.Create),
+			key.Matches(msg, m.browse.Session.Keys.Edit),
+			key.Matches(msg, m.browse.Session.Keys.Delete),
+			key.Matches(msg, m.browse.Session.Keys.Tag),
+			key.Matches(msg, m.browse.Session.Keys.Save):
+			return m.handleMutationEntryKeys(msg)
+		case relatedKey(msg):
+			// Related references work from the list (selected row) AND the
+			// detail view (the open resource). A no-op with no target. The
+			// contexts table's 'o' (sso-role/new) is a different screen and
+			// unreachable from this browser-only block.
+			return m.openRelated(), true
+		default:
+			// Row-action panes (logs/history/metrics), the SSM session and
+			// Lambda invoke modals, and copy-identifier. Extracted so this
+			// switch stays inside its complexity budget.
+			return m.handleRowActionKeys(msg)
+		}
+	}
+
+	return nil, false
+}
 
 // handleRowActionKeys dispatches the resource-row action hotkeys that open a
 // pane or modal over the browser: the read-only logs/history/metrics panes,
@@ -20,8 +61,8 @@ import (
 func (m *model) handleRowActionKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	switch {
 	case key.Matches(msg, m.browse.Session.Keys.Logs):
-		// Logs are gated to log-capable types; everywhere else the key falls
-		// through so the list's h/l column panning keeps working.
+		// Logs are gated to log-capable types; everywhere else the key
+		// falls through so the list's h/l column panning keeps working.
 		if m.logStreamAvailable() {
 			return m.openLogStream(), true
 		}
@@ -31,18 +72,18 @@ func (m *model) handleRowActionKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.openTrailStream(), true
 		}
 	case key.Matches(msg, m.browse.Session.Keys.Metrics):
-		// The metrics pane is gated to catalogued types; on an uncatalogued
-		// type openMetrics is a no-op with a status note, so `M` is handled
-		// either way (no fall-through to a list binding — `M` is unbound on
-		// the table).
+		// The metrics pane is gated to catalogued types; on an
+		// uncatalogued type openMetrics is a no-op with a status note, so
+		// `M` is handled either way (no fall-through to a list binding —
+		// `M` is unbound on the table).
 		if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
 			return m.openMetrics(), true
 		}
 	case key.Matches(msg, m.browse.Session.Keys.Session):
-		// SSM sessions are gated to AWS::EC2::Instance rows; elsewhere the key
-		// falls through. Both session kinds (shell AND port forward) sit
-		// behind the read-only gate: each hands the operator a live channel
-		// into the instance.
+		// SSM sessions are gated to AWS::EC2::Instance rows; elsewhere
+		// the key falls through. Both session kinds (shell AND port
+		// forward) sit behind the read-only gate: each hands the
+		// operator a live channel into the instance.
 		if m.sessionAvailable() {
 			if m.readOnlyGate() {
 				return nil, true
@@ -55,9 +96,9 @@ func (m *model) handleRowActionKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		// (open resource). A no-op when there is no identifier.
 		return m.copyActiveIdentifier(), true
 	case key.Matches(msg, m.browse.Session.Keys.Invoke):
-		// Lambda invoke is gated to AWS::Lambda::Function rows; elsewhere the
-		// key falls through. Invoke is behind the read-only gate: it calls
-		// lambda:Invoke which runs the function (side effects).
+		// Lambda invoke is gated to AWS::Lambda::Function rows; elsewhere
+		// the key falls through. Invoke is behind the read-only gate:
+		// it calls lambda:Invoke which runs the function (side effects).
 		if m.invokeAvailable() {
 			if m.readOnlyGate() {
 				return nil, true

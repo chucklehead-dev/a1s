@@ -336,49 +336,6 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	return m.handleBrowserKeys(msg)
 }
 
-// handleBrowserKeys dispatches the browser-only navigation hotkeys (list and
-// detail screens, no overlay open). Unhandled keys fall through to the
-// screens so overloads like l (logs on log-capable types, column panning
-// otherwise) keep working.
-func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if m.overlay == overlayNone && (m.state == screenResourceList || m.state == screenResourceDetail) {
-		switch {
-		case key.Matches(msg, m.browse.Session.Keys.Columns):
-			// Columns apply to the list; only open the picker from the list screen.
-			if m.state == screenResourceList {
-				return m.openColumnPicker(), true
-			}
-		case key.Matches(msg, m.browse.Session.Keys.Errors):
-			if m.state == screenResourceList {
-				return m.openGroupedErrors(), true
-			}
-		case key.Matches(msg, m.browse.Session.Keys.Prefetch):
-			if m.state == screenResourceList {
-				return m.beginPrefetchAll(), true
-			}
-		case key.Matches(msg, m.browse.Session.Keys.Create),
-			key.Matches(msg, m.browse.Session.Keys.Edit),
-			key.Matches(msg, m.browse.Session.Keys.Delete),
-			key.Matches(msg, m.browse.Session.Keys.Tag),
-			key.Matches(msg, m.browse.Session.Keys.Save):
-			return m.handleMutationEntryKeys(msg)
-		case relatedKey(msg):
-			// Related references work from the list (selected row) AND the
-			// detail view (the open resource). A no-op with no target. The
-			// contexts table's 'o' (sso-role/new) is a different screen and
-			// unreachable from this browser-only block.
-			return m.openRelated(), true
-		default:
-			// Row-action panes (logs/history/metrics), the SSM session modal,
-			// the Lambda invoke modal, and copy-identifier. Extracted so this
-			// switch stays inside its complexity budget.
-			return m.handleRowActionKeys(msg)
-		}
-	}
-
-	return nil, false
-}
-
 func (m *model) commandPaletteAvailable() bool {
 	if m.overlay != overlayNone {
 		return false
