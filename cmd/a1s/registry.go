@@ -239,6 +239,11 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		label:        "events",
 		filterActive: func(m *model) bool { return m.streams.Pane.FilterFocused() },
 	},
+	overlayMetrics: {
+		get:   func(m *model) screenController { return metricsPaneAdapter{m} },
+		label: "metrics",
+		// filterActive nil: the metrics pane has no text entry.
+	},
 	overlayTagEditor: {
 		get:          func(m *model) screenController { return tagEditorAdapter{m} },
 		label:        "tags",

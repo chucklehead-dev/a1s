@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -136,6 +137,8 @@ type RegionRuntime struct {
 	cfnKey    awsclient.ClientKey
 	cwl       *cloudwatchlogs.Client
 	cwlKey    awsclient.ClientKey
+	cw        *cloudwatch.Client
+	cwKey     awsclient.ClientKey
 	ct        *cloudtrail.Client
 	ctKey     awsclient.ClientKey
 	ssm       *ssm.Client
@@ -224,6 +227,21 @@ func (r *RegionRuntime) cwlClient() *cloudwatchlogs.Client {
 	return r.cwl
 }
 
+func (r *RegionRuntime) cwClient() *cloudwatch.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.cw == nil || r.cwKey != key {
+		opts := cloudwatch.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "CLOUDWATCH")
+		r.cw = cloudwatch.New(opts)
+		r.cwKey = key
+	}
+	return r.cw
+}
+
 func (r *RegionRuntime) ctClient() *cloudtrail.Client {
 	key := awsclient.NewClientKey(r.creds, r.Context.Region)
 	if r.ct == nil || r.ctKey != key {
@@ -292,6 +310,10 @@ func (r *RegionRuntime) TrailEventsLister() awsclient.TrailEventsLister {
 
 func (r *RegionRuntime) LiveTailStarter() awsclient.LiveTailStarter {
 	return awsclient.CWLLiveTailStarter{Logs: r.cwlClient(), Region: r.Context.Region, AccountID: r.Identity.AccountID}
+}
+
+func (r *RegionRuntime) MetricsGetter() awsclient.MetricsGetter {
+	return awsclient.CWMetricsGetter{CW: r.cwClient()}
 }
 
 func (r *RegionRuntime) SSMSessions() awsclient.SSMSessionAPI {

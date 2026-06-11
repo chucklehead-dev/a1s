@@ -5,6 +5,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/invoke"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
+	"github.com/chucklehead-dev/a1s/internal/app/metrics"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
@@ -59,6 +60,7 @@ const (
 	overlayRelated
 	overlayPeek
 	overlayEventStream
+	overlayMetrics
 	overlayTagEditor
 	overlaySession
 	overlayInvoke
@@ -90,6 +92,7 @@ type model struct {
 	mutate              mutate.Component   // the mutate cluster (internal/app/mutate): write-flow state + deps
 	contexts            contexts.Component // the contexts cluster (internal/app/contexts): scope index/creds/runtime
 	streams             streams.Component  // the streams cluster (internal/app/streams): event pane + trail limiter
+	metrics             metrics.Component  // the metrics cluster (internal/app/metrics): CloudWatch metrics pane
 	sessions            sessions.Component // the sessions cluster (internal/app/sessions): SSM session modal + plugin handoff
 	lambdaInvoke        invoke.Component   // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
 	typeStore           *typecache.Cache   // persistent (user cache dir) type-description cache; nil = disabled (tests)
@@ -187,6 +190,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		ReservedAliases: builtinCommandAliases(),
 	})
 	m.streams = streams.New(streams.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.metrics = metrics.New(metrics.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})
