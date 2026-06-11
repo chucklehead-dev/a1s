@@ -134,6 +134,14 @@ text-entry focus, mode checks) are exported Component methods read directly
 by the shell — `cmd/a1s` → `contexts` is the free direction, so the Host
 never grows for status taps.
 
+Every cluster boundary carries TWO channels. Host interfaces carry app-effect
+WRITES: capped, compile-asserted facades whose growth is the leak alarm.
+Exported Component methods carry shell READS — `cmd/a1s` → cluster is the
+free direction, so the Host never grows for a status tap. The read channel
+has no leak alarm: nothing fails the build when a Component sprouts another
+exported read, so boundary reviews must watch BOTH channels, not just the
+facade method count.
+
 Do not split the remaining `cmd/a1s` screens into independent Bubble Tea
 models. There is no remaining cluster to carve: `cmd/a1s` is the composition
 root — the root model and dispatch, the screen/overlay registries and thin
@@ -175,8 +183,9 @@ helper: each `m.overlay`/`m.state` write site carries flow-specific status,
 spinner, and size-propagation ordering, and a parameterized transition helper
 was evaluated (2026-06) and rejected as hiding those semantics. The shared
 rituals that do exist are `goBack()`, `closeOverlay()`, the registry back
-handlers, and `contextTableReturn` — use those where they fit; otherwise write
-the transition inline next to its flow.
+handlers, `contextTableReturn`, and the `setScreen`/`setOverlay`
+micro-helpers (exactly assignment + `propagateSize()`, nothing else) — use
+those where they fit; otherwise write the transition inline next to its flow.
 
 ## Overlays
 
@@ -196,9 +205,7 @@ Top-level non-browser surfaces:
 
 - `screenContextTable`: credentials, scopes, and read-only resource-type aliases.
 
-There is no action menu. Copying resource identifiers and console URLs should
-move through explicit row actions or future commands instead of a generic
-resource menu.
+There is no action menu.
 
 `goBack()` closes an overlay first. Without an overlay, list/detail screens step
 back to the command/resource-type prompt or the list.
@@ -235,16 +242,18 @@ with `lipgloss.Width`.
 
 ## Styles
 
-`styles.go` owns the ANSI16 palette, `Styles` value form, theme application, and
-package-global shims such as `accentStyle` and `dimStyle`, populated by
-`installStyles`.
+Styles are a value object with a single source and no package globals. The
+palette and `Styles` types live in `internal/app/theme`; `cmd/a1s/styles.go`
+derives one `Styles` value from the config theme (`stylesForTheme`, pure:
+valid ANSI16 overrides overlay `theme.Default`). `newModel` wires that value
+into `m.styles` and value-copies it into the cluster Sessions — theme
+application rides the config into construction, so there is no startup
+ordering to get wrong. Render paths read `m.styles` (or their Session's
+copy); helpers that need styles take the model or a `Styles` value.
 
 The shell receives header label/value/logo styles plus body and prompt border
 colors from this value object. Table and modal body borders use the body border
-color; the command prompt uses the prompt border color. This is still a
-deliberate migration state. Convert render paths gradually, one surface at a
-time, and keep byte-identical assertions where defaults should not visibly
-change.
+color; the command prompt uses the prompt border color.
 
 Table constructors use `appTableStyles()` so selected rows render consistently
 with Lip Gloss reverse video. Shell body titles render the table name, optional

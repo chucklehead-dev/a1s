@@ -116,11 +116,9 @@ func rootCmd() *cobra.Command {
 				rate:           rateFlag,
 			}, cmd.Flags().Changed)
 
-			// Apply any persisted color-palette overrides before building the
-			// program. This reassigns the package-level palette in cmd/a1s/styles.go
-			// once at startup (the low-risk alternative to threading a styles struct
-			// through every screen); an absent/partial theme keeps the defaults.
-			applyTheme(cfg.Theme)
+			// Persisted color-palette overrides need no startup hook: newModel
+			// derives m.styles from cfg.Theme (stylesForTheme), so theme
+			// application rides the config into model construction.
 
 			// Advisory keybinding validation. withOverrides applies overrides
 			// silently (a stale/partial config can only widen, never break, the

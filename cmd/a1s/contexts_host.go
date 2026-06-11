@@ -11,9 +11,10 @@ import (
 
 // *model implements contexts.Host: the contexts cluster's facade onto the
 // root model. Unlike mutate.Host it does not embed browse.Host — contexts
-// precedes browsing. Sixteen methods, one over the ≤15 discipline (accepted:
+// precedes browsing. Seventeen methods, two over the ≤15 discipline (accepted:
 // ActivateTarget and FinishScopeDelete each absorb several former model
-// touches; see internal/app/contexts/host.go). Every method is a one-line
+// touches, and Status() is the accepted read; see
+// internal/app/contexts/host.go). Every method is a one-line
 // delegation — growth beyond that is facade leak.
 var _ contexts.Host = (*model)(nil)
 

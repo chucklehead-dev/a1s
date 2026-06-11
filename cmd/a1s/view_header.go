@@ -25,7 +25,7 @@ func (m model) shellBodyTitle() string {
 	case screenResourceDetail:
 		return m.resourceDetailTitle()
 	case screenContextTable:
-		return tableTitleWithCount(m.contexts.Table.Title(), "", m.contexts.Table.RowCount())
+		return m.tableTitleWithCount(m.contexts.Table.Title(), "", m.contexts.Table.RowCount())
 	default:
 		return ""
 	}
@@ -38,7 +38,7 @@ func (m model) resourceListTitle() string {
 		count = m.browse.List.MatchCount()
 	}
 	if m.aws == nil {
-		return tableTitleWithFilter("resources", "", count, filter)
+		return m.tableTitleWithFilter("resources", "", count, filter)
 	}
 	scope := m.activeScopeDisplayAlias()
 	if scope == "" {
@@ -46,9 +46,9 @@ func (m model) resourceListTitle() string {
 	}
 	typeName := strings.TrimSpace(m.aws.typeName)
 	if typeName == "" {
-		return tableTitleWithFilter(scope, "", count, filter)
+		return m.tableTitleWithFilter(scope, "", count, filter)
 	}
-	return tableTitleWithFilter(shortResourceTypeName(typeName), scope, count, filter)
+	return m.tableTitleWithFilter(shortResourceTypeName(typeName), scope, count, filter)
 }
 
 func (m model) resourceDetailTitle() string {
@@ -56,7 +56,7 @@ func (m model) resourceDetailTitle() string {
 	if details == "" {
 		return "YAML"
 	}
-	title := "YAML" + titlePunctStyle.Render("(") + titleScopeStyle.Render(details) + titlePunctStyle.Render(")")
+	title := "YAML" + m.styles.TitlePunct.Render("(") + m.styles.TitleScope.Render(details) + m.styles.TitlePunct.Render(")")
 	if m.width > 0 {
 		maxWidth := m.width - 5
 		if maxWidth < 1 {
@@ -91,18 +91,18 @@ func (m model) awsRegion() string {
 	return m.aws.region
 }
 
-func tableTitleWithCount(name, scope string, count int) string {
-	return tableTitleWithFilter(name, scope, count, "")
+func (m model) tableTitleWithCount(name, scope string, count int) string {
+	return m.tableTitleWithFilter(name, scope, count, "")
 }
 
-func tableTitleWithFilter(name, scope string, count int, filter string) string {
+func (m model) tableTitleWithFilter(name, scope string, count int, filter string) string {
 	title := name
 	if scope != "" {
-		title += titlePunctStyle.Render("(") + titleScopeStyle.Render(scope) + titlePunctStyle.Render(")")
+		title += m.styles.TitlePunct.Render("(") + m.styles.TitleScope.Render(scope) + m.styles.TitlePunct.Render(")")
 	}
-	title += titlePunctStyle.Render("[") + titleCountStyle.Render(fmt.Sprintf("%d", count)) + titlePunctStyle.Render("]")
+	title += m.styles.TitlePunct.Render("[") + m.styles.TitleCount.Render(fmt.Sprintf("%d", count)) + m.styles.TitlePunct.Render("]")
 	if filter != "" {
-		title += " " + filterBadgeStyle.Render("</"+filter+">")
+		title += " " + m.styles.FilterBadge.Render("</"+filter+">")
 	}
 	return title
 }
@@ -292,7 +292,7 @@ func (m model) headerActions() []string {
 		}
 		entries = append(entries, headerAction{key: h.Key, desc: h.Desc})
 	}
-	return formatHeaderActions(entries)
+	return m.formatHeaderActions(entries)
 }
 
 type headerAction struct {
@@ -300,14 +300,14 @@ type headerAction struct {
 	desc string
 }
 
-func formatHeaderActions(entries []headerAction) []string {
+func (m model) formatHeaderActions(entries []headerAction) []string {
 	labelWidth := 0
 	for _, entry := range entries {
 		labelWidth = max(labelWidth, lipgloss.Width(headerActionLabel(entry)))
 	}
-	labelStyle := hotkeyLabelStyle.Width(labelWidth).Align(lipgloss.Left)
+	labelStyle := m.styles.HotkeyLabel.Width(labelWidth).Align(lipgloss.Left)
 	renderPair := func(entry headerAction) string {
-		return labelStyle.Render(headerActionLabel(entry)) + " " + hotkeyDescStyle.Render(entry.desc)
+		return labelStyle.Render(headerActionLabel(entry)) + " " + m.styles.HotkeyDesc.Render(entry.desc)
 	}
 	pairs := make([]string, 0, len(entries))
 	pairWidth := 0

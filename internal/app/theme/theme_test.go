@@ -2,9 +2,8 @@ package theme
 
 import "testing"
 
-// TestValidANSI16Color exercises ValidANSI16Color directly (never via
-// applyTheme, which mutates package state): Lip Gloss ANSI16 indexes pass
-// through, and anything else is rejected to "".
+// TestValidANSI16Color exercises ValidANSI16Color directly: Lip Gloss ANSI16
+// indexes pass through, and anything else is rejected to "".
 func TestValidANSI16Color(t *testing.T) {
 	for _, s := range []string{"0", "1", "8", "15"} {
 		if got := ValidANSI16Color(s); got != s {

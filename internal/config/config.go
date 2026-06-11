@@ -60,8 +60,8 @@ type Config struct {
 	// Theme is an optional override of the TUI color palette. Unset (or any unset
 	// field within it) keeps the built-in defaults, so a config with no theme:
 	// section renders byte-identically to one before this field existed. The
-	// caller (cmd/a1s applyTheme) overrides only the non-empty ANSI16 fields at
-	// startup, so a partial theme widens, not breaks, the defaults.
+	// caller (cmd/a1s paletteForTheme) overrides only the non-empty ANSI16
+	// fields, so a partial theme widens, not breaks, the defaults.
 	Theme Theme `yaml:"theme,omitempty"`
 	// Fetch tunes the paged-prefetch + detail fan-out behaviour of the resource
 	// browser. Zero fields fall back to defaultFetchConfig via FetchConfig().
@@ -190,11 +190,11 @@ type DeleteConfig struct {
 
 // Theme is the optional, persisted override of the TUI color palette. Each field
 // is a Lip Gloss ANSI16 color index ("0" through "15"); an empty field keeps
-// the built-in default. The fields map onto the package-level palette vars in cmd/a1s/view.go:
-// Accent (accentColor — the primary/highlight color and header background), Dim
-// (dimColor — muted text and separators), Err (errColor — error status), and
-// Crumb (crumbColor — the breadcrumb scope segments). Validation is the caller's
-// job (cmd/a1s applyTheme ignores values outside the ANSI16 palette).
+// the built-in default. The fields map onto the theme.Palette fields of the
+// same name: Accent (the primary/highlight color), Dim (muted text and
+// separators), Err (error status), and Crumb (the breadcrumb scope segments).
+// Validation is the caller's job (cmd/a1s paletteForTheme ignores values
+// outside the ANSI16 palette).
 type Theme struct {
 	Accent string `yaml:"accent,omitempty"`
 	Dim    string `yaml:"dim,omitempty"`

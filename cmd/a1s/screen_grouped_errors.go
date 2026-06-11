@@ -128,7 +128,7 @@ func (s *groupedErrorsScreen) update(m *model, msg tea.Msg) tea.Cmd {
 
 func (s *groupedErrorsScreen) view(m *model) string {
 	if len(s.rows) == 0 {
-		return dimStyle.Render("no grouped listing errors")
+		return m.styles.Dim.Render("no grouped listing errors")
 	}
 	return s.tbl.View()
 }

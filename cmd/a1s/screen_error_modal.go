@@ -50,24 +50,24 @@ func (s *errorModalScreen) view(m *model) string {
 	if title == "" {
 		title = "Error"
 	}
-	lines := []string{"", errStyle.Render(title), ""}
+	lines := []string{"", m.styles.Err.Render(title), ""}
 	for _, field := range s.fields {
 		label := strings.TrimSpace(field.Label)
 		value := strings.TrimSpace(field.Value)
 		if label == "" || value == "" {
 			continue
 		}
-		lines = append(lines, dimStyle.Render(label+":")+" "+value)
+		lines = append(lines, m.styles.Dim.Render(label+":")+" "+value)
 	}
 	if len(lines) > 2 {
 		lines = append(lines, "")
 	}
 	if s.reason != "" {
-		lines = append(lines, dimStyle.Render("reason:"))
+		lines = append(lines, m.styles.Dim.Render("reason:"))
 		lines = append(lines, wrapModalText(s.reason, s.width)...)
 		lines = append(lines, "")
 	}
-	lines = append(lines, dimStyle.Render("esc/enter close"))
+	lines = append(lines, m.styles.Dim.Render("esc/enter close"))
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
@@ -90,9 +90,8 @@ func (m *model) showErrorModal(title string, err error, fields ...errorModalFiel
 	}
 	m.status = ""
 	m.spinnerActive = false
-	m.overlay = overlayError
+	m.setOverlay(overlayError)
 	m.errorModal.open(title, fields, awserror.Format(err))
-	m.propagateSize()
 }
 
 func (m *model) resourceErrorFields(operation, typeName string, scope browseScope, extra ...errorModalField) []errorModalField {

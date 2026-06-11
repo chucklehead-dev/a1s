@@ -8,10 +8,6 @@ import (
 // helpers in internal/tui/modal.
 func modalContentWidth(width int) int { return tuimodal.ContentWidth(width) }
 
-func framedModal(raw string, width, height int) string {
-	return tuimodal.Framed(raw, width, height, tableBorderColor)
-}
-
-func modalBox(raw string, width, height int) string {
-	return tuimodal.Boxed(raw, width, height, tableBorderColor)
+func (m model) modalBox(raw string, width, height int) string {
+	return tuimodal.Boxed(raw, width, height, m.styles.TableBorder)
 }
