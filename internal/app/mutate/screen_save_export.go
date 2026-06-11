@@ -78,13 +78,16 @@ func (s *SaveExportScreen) SetSize(w, h int) {
 }
 
 // UpdateSaveExport drives the path/mode form, the large-export warning, and
-// ignores keys while the job runs. It lives on Component because submit
-// reaches the export machinery.
+// the running job's esc cancel (all other keys are ignored while the job
+// runs). It lives on Component because submit reaches the export machinery.
 func (c *Component) UpdateSaveExport(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.SaveExport
 	keyMsg, isKey := msg.(tea.KeyPressMsg)
 	if isKey {
 		if s.Job.Active {
+			if keyMsg.String() == "esc" {
+				return c.cancelExportJob(h)
+			}
 			return nil
 		}
 		if s.Warning {
@@ -271,7 +274,7 @@ func (s *SaveExportScreen) progressView(h Host) string {
 		fmt.Sprintf("%s of %s exported", strconv.Itoa(s.Job.Written), Pluralize(total, "row")),
 		fmt.Sprintf("%s of %s fetched", strconv.Itoa(s.Job.Fetched), Pluralize(s.Job.DetailsRequired, "detail")),
 		"",
-		st.Dim.Render("please wait"),
+		st.Dim.Render("esc cancel"),
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -298,7 +301,7 @@ func exportProgressBar(done, total, width int, fill string) string {
 
 func (s *SaveExportScreen) HelpBindings(h Host) []key.Binding {
 	if s.Job.Active {
-		return nil
+		return []key.Binding{key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel export"))}
 	}
 	return []key.Binding{h.Session().Keys.Select, keys.FieldSwitch, h.Session().Keys.Back}
 }

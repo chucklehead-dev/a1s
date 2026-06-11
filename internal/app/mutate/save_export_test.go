@@ -330,19 +330,87 @@ func TestSaveExportJobDetailFailureClosesWithError(t *testing.T) {
 	}
 }
 
-func TestSaveExportIgnoresKeysWhileJobRuns(t *testing.T) {
+func TestSaveExportIgnoresNonEscKeysWhileJobRuns(t *testing.T) {
 	c := newExportComponent(1000)
 	h := newExportHost()
-	h.session.Fetch = newExportFetcher()
-	h.session.Fetch.Store(exportTestScopeKey, h.snap.TypeName, "id-a", `{"Name":"alpha"}`)
 	path := filepath.Join(t.TempDir(), "out.jsonl")
-	_ = c.StartAllPropertiesExportJob(h, path)
+	liveExportJob(t, c, h, path)
 	closedBefore := h.closed
 
-	if cmd := c.UpdateSaveExport(h, escKey()); cmd != nil {
-		t.Error("keys should be ignored while the job runs")
+	for _, msg := range []tea.KeyPressMsg{enterKey(), tabKey(), exportSpaceKey()} {
+		if cmd := c.UpdateSaveExport(h, msg); cmd != nil {
+			t.Errorf("%v should be ignored while the job runs", msg)
+		}
 	}
 	if h.closed != closedBefore || !c.SaveExport.Job.Active {
-		t.Error("a running job must not be cancelled by keys")
+		t.Error("a running job must only be cancelled by esc")
+	}
+}
+
+func TestSaveExportEscCancelsRunningJob(t *testing.T) {
+	c := newExportComponent(1000)
+	h := newExportHost()
+	path := filepath.Join(t.TempDir(), "out.jsonl")
+	liveExportJob(t, c, h, path) // id-b's detail is still outstanding
+
+	_ = c.UpdateSaveExport(h, escKey())
+
+	if c.SaveExport.Job.Active {
+		t.Error("esc should stop the running job")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Error("cancel should remove the partial output file")
+	}
+	if h.closed != 1 {
+		t.Errorf("overlay should close on cancel, closed = %d", h.closed)
+	}
+	if h.lastBusy() {
+		t.Error("cancel should clear busy")
+	}
+	if !strings.Contains(h.lastStatus(), "export cancelled; removed partial "+path) {
+		t.Errorf("status = %q, want the cancellation notice", h.lastStatus())
+	}
+
+	// The old job's outstanding detail lands afterwards: a no-op — nothing
+	// recreates the file, no error, no extra overlay teardown.
+	h.session.Fetch.Store(exportTestScopeKey, h.snap.TypeName, "id-b", `{"Name":"beta"}`)
+	c.HandleExportDetailReady(h, browse.DetailReadyMsg{Identifier: "id-b"},
+		browse.Ref{Scope: h.snap.Scope, Identifier: "id-b"})
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a stale detail-ready for the cancelled job must not write output")
+	}
+	if len(h.shownErrs) != 0 || h.closed != 1 {
+		t.Errorf("stale detail-ready must be a no-op: errs=%v closed=%d", h.shownErrs, h.closed)
+	}
+
+	// A fresh export afterwards works (every detail is now cached, so it
+	// finishes synchronously).
+	if cmd := c.StartAllPropertiesExportJob(h, path); cmd != nil {
+		t.Error("fully cached restart should finish synchronously")
+	}
+	if c.SaveExport.Job.Active {
+		t.Error("restarted job should have completed")
+	}
+	if rows := readJSONLines(t, path); len(rows) != 2 {
+		t.Errorf("restarted export wrote %d rows, want 2", len(rows))
+	}
+	if !strings.Contains(h.lastStatus(), "exported 2 rows to "+path) {
+		t.Errorf("status = %q, want the fresh export's summary", h.lastStatus())
+	}
+}
+
+func TestSaveExportHelpAdvertisesEscWhileJobRuns(t *testing.T) {
+	c := newExportComponent(1000)
+	h := newExportHost()
+	path := filepath.Join(t.TempDir(), "out.jsonl")
+	liveExportJob(t, c, h, path)
+
+	bindings := c.SaveExport.HelpBindings(h)
+	if len(bindings) != 1 {
+		t.Fatalf("bindings = %d, want the single esc cancel hint", len(bindings))
+	}
+	help := bindings[0].Help()
+	if help.Key != "esc" || !strings.Contains(help.Desc, "cancel") {
+		t.Errorf("help = %+v, want esc/cancel export", help)
 	}
 }

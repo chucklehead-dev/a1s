@@ -108,6 +108,14 @@ func (c *Component) exportDetailCached(h Host, ref browse.Ref) bool {
 }
 
 func (c *Component) StartAllPropertiesExportJob(h Host, path string) tea.Cmd {
+	// Singularity guard (spec invariant ExportJobTargetIsSingular): a second
+	// start while a job runs must not close the live job's file mid-stream or
+	// abandon its partial output. The UI key routing already makes this
+	// unreachable; the guard keeps the component seam safe on its own.
+	if c.SaveExport.Job.Active {
+		h.SetStatus("⚠ export already running")
+		return nil
+	}
 	scope := h.Snapshot().Scope
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -219,6 +227,26 @@ func (c *Component) failExportJob(h Host, err error) {
 	_ = c.SaveExport.closeJob()
 	h.CloseOverlay()
 	h.ShowError("Export failed", "ExportResources", "", h.Snapshot().Scope, err, ErrorField{Label: "path", Value: path})
+}
+
+// cancelExportJob stops the running all-properties export on the operator's
+// esc: close the job's file, remove the partial output — only the exact
+// Job.Path this job created via O_EXCL, the same ownership caution as
+// RemoveIfTemp — then clear busy and tear the overlay down. Detail results
+// still in flight for the old job land as no-ops (HandleExportDetailReady
+// drops them once Job.Active is false).
+func (c *Component) cancelExportJob(h Host) tea.Cmd {
+	job := &c.SaveExport.Job
+	if !job.Active {
+		return nil
+	}
+	path := job.Path
+	_ = c.SaveExport.closeJob()
+	_ = os.Remove(path)
+	busy := h.SetBusy(false)
+	h.CloseOverlay()
+	h.SetStatus("export cancelled; removed partial " + path)
+	return busy
 }
 
 func (c *Component) exportAllPropertiesRow(h Host, idx int) (map[string]any, error) {

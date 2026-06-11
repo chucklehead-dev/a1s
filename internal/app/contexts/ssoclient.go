@@ -96,6 +96,20 @@ func NewSSORegistrationClient(reg config.SSORegistrationCredentialProvider, cred
 }
 
 func NewSSOClientFromCreds(region, startURL string, creds config.SSOCreds) *SSOClient {
+	// Honor the AWS_ENDPOINT_URL_SSO_OIDC / AWS_ENDPOINT_URL_SSO override
+	// convention (the SDK mock harness drives both clients through it);
+	// BaseEndpoint stays nil and the SDK resolves the real portal endpoints
+	// when the env vars are unset.
+	oidcOpts := ssooidc.Options{
+		Region:      region,
+		Credentials: aws.AnonymousCredentials{},
+	}
+	awsclient.ApplyBaseEndpoint(&oidcOpts.BaseEndpoint, "SSO_OIDC")
+	ssoOpts := sso.Options{
+		Region:      region,
+		Credentials: aws.AnonymousCredentials{},
+	}
+	awsclient.ApplyBaseEndpoint(&ssoOpts.BaseEndpoint, "SSO")
 	c := &SSOClient{
 		region:              region,
 		startURL:            startURL,
@@ -105,14 +119,8 @@ func NewSSOClientFromCreds(region, startURL string, creds config.SSOCreds) *SSOC
 		accessToken:         creds.AccessToken,
 		refreshToken:        creds.RefreshToken,
 		tokenExpires:        creds.TokenExpires,
-		oidc: ssooidc.New(ssooidc.Options{
-			Region:      region,
-			Credentials: aws.AnonymousCredentials{},
-		}),
-		sso: sso.New(sso.Options{
-			Region:      region,
-			Credentials: aws.AnonymousCredentials{},
-		}),
+		oidc:                ssooidc.New(oidcOpts),
+		sso:                 sso.New(ssoOpts),
 	}
 	return c
 }

@@ -17,7 +17,13 @@ layered over the current resource list. It is the first overlay migrated to
   overlay is open.
 - Shows an in-modal progress spinner/bar layered over the resource table for
   all-properties exports when rows need missing detail fetched before JSONL can
-  be written.
+  be written. While the job runs, `esc` cancels it (advertised in the modal
+  footer and help bindings): the job's file is closed, the partial output file
+  is removed, and the cancellation is reported in status text. All other keys
+  are ignored.
+- Refuses to start an all-properties export while one is already running
+  (status `⚠ export already running`); the live job, its file, and its overlay
+  are left untouched.
 - Queues missing detail through the shared fetcher priority lane, so export can
   fetch multiple rows concurrently while still respecting the configured fetch
   concurrency cap and per credential/region rate buckets.
