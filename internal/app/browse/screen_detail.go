@@ -152,13 +152,14 @@ func (s *DetailScreen) HelpBindings(h Host) []key.Binding {
 	return []key.Binding{
 		km.Up, km.Down, km.Back,
 		km.Filter, km.Refresh, km.Edit, km.Delete,
+		keys.RelatedRefs,
 	}
 }
 
 func (s *DetailScreen) HelpLayout(h Host) keys.HelpLayout {
 	km := h.Session().Keys
 	return keys.HelpLayout{
-		Header: []key.Binding{km.Refresh, km.Edit, km.Delete},
+		Header: []key.Binding{km.Refresh, km.Edit, km.Delete, keys.RelatedRefs},
 		Footer: []key.Binding{km.Up, km.Down, km.Back, km.Filter},
 	}
 }

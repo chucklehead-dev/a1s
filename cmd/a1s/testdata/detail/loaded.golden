@@ -1,5 +1,5 @@
 Scope:      east [Region]                           <ctrl+r> refresh   <e>      edit                
-Credential: sdk                                     <ctrl+d> delete                                 
+Credential: sdk                                     <ctrl+d> delete    <o>      related             
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌────────────────────────────────────── YAML(east/i-0abc123) ──────────────────────────────────────┐

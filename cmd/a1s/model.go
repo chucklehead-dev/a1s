@@ -52,6 +52,7 @@ const (
 	overlayError
 	overlayCredentialPrompt
 	overlayCredentialEncryption
+	overlayRelated
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -93,6 +94,7 @@ type model struct {
 	resourceType resourceTypeScreen
 	groupedErrs  groupedErrorsScreen
 	errorModal   errorModalScreen
+	related      relatedScreen
 }
 
 type listingError struct {
@@ -162,6 +164,7 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	m.resourceType = newResourceTypeScreen()
 	m.groupedErrs = newGroupedErrorsScreen()
 	m.errorModal = newErrorModalScreen()
+	m.related = newRelatedScreen()
 	m.resourceType.showCommands(&m)
 	if p, ok := rt.Dependencies.ModelProviders.(providers); ok {
 		m.providers = p

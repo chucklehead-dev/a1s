@@ -196,6 +196,13 @@ func (m *model) handleResourceDetailReady(msg browse.DetailReadyMsg) tea.Cmd {
 		if renderDetail {
 			m.browse.Detail.ShowRef(ref, props.PropertiesToYAML(msg.JSON))
 		}
+		// The related-references overlay opened before its priority fetch
+		// landed: extract rows from the freshly-cached JSON.
+		if m.overlay == overlayRelated && m.related.matchesDetail(ref, msg.Stamp.TypeName) {
+			m.related.populate(m, msg.JSON)
+		}
+	} else if m.overlay == overlayRelated && m.related.matchesDetail(ref, msg.Stamp.TypeName) {
+		m.related.fail(msg.Err)
 	} else if renderDetail {
 		// Surface the error only for the fetch the open detail view is waiting on.
 		m.browse.Detail.ShowErrorRef(ref, msg.Err)
@@ -289,6 +296,12 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			if m.state == screenResourceList {
 				return m.mutate.OpenSaveExport(m), true
 			}
+		case relatedKey(msg):
+			// Related references work from the list (selected row) AND the
+			// detail view (the open resource). A no-op with no target. The
+			// contexts table's 'o' (sso-role/new) is a different screen and
+			// unreachable from this browser-only block.
+			return m.openRelated(), true
 		}
 	}
 

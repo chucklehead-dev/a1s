@@ -264,6 +264,10 @@ var (
 		key.WithKeys("y"),
 		key.WithHelp("y", "YAML"),
 	)
+	RelatedRefs = key.NewBinding(
+		key.WithKeys("o"),
+		key.WithHelp("o", "related"),
+	)
 	RowMarkRange = key.NewBinding(
 		key.WithKeys("ctrl+space"),
 		key.WithHelp("ctrl+space", "range"),

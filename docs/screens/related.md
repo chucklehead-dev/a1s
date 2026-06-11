@@ -1,0 +1,52 @@
+# Related References Overlay
+
+Code: `cmd/a1s/screen_related.go` (overlay `overlayRelated`), extraction in
+`internal/refs`.
+
+`relatedScreen` is a read-only table of the populated inter-resource
+references for one resource: the embedded relationship catalog
+(`internal/refs/catalog.json`, see `tools/refs/README.md` for provenance)
+applied to the resource's detail Properties JSON. Columns are Field, Target
+Type, and Identifier; arrays fan out to one row per value with the concrete
+index in the Field path.
+
+## Opening
+
+`o` from the resource list (selected row) or the resource detail view (open
+resource). A cached detail — including a cached empty detail — extracts
+immediately; otherwise the overlay opens in a loading state and a priority
+detail fetch populates it when the result lands. The detail-ready hook in
+`handleResourceDetailReady` guards by row ref (and stamp type) under the
+standard generation stale guard, so a superseded or foreign result never
+paints the table. A fetch failure renders in-body, like the detail screen's
+error state.
+
+`o` is a literal hotkey (help-modelled by `keys.RelatedRefs`), suppressed
+while a text entry or filter is focused, and dispatched only from the
+list/detail browser block — the context table's credentials-mode `o`
+(sso-role/new) is a different screen and cannot collide.
+
+## Jumpability
+
+Rows whose catalogued reference is the target type's CloudControl primary
+identifier are jumpable. Rows referencing a secondary key (an ARN for a
+name-keyed type, an annotated non-primary path, a compound primary
+identifier) render dimmed with a `(secondary key)` marker and are not
+jumpable — CloudControl fetches by primary identifier only (v1 rule).
+
+Empty state: `no populated references`.
+
+## Boundaries
+
+This overlay is read-only over the embedded catalog plus already-fetched (or
+priority-fetched) detail JSON. It must not mutate the browse target, scope
+state, or rows; jump navigation (enter) opens a peek and is owned by the peek
+machinery, not this table.
+
+## Tests
+
+`cmd/a1s/screen_related_test.go` covers dispatch from list/detail, text-entry
+suppression, the context-table non-collision, cache-hit extraction, the
+priority-fetch populate path with stale-drop, the empty state, the in-body
+fetch error, and esc teardown. Extraction shapes (scalar/array
+fan-out/secondary-key/empty) are covered in `internal/refs/extract_test.go`.

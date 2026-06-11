@@ -35,6 +35,7 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - [`overlayError`](error-modal.md)
 - [`overlayCredentialPrompt`](credential-prompt.md)
 - [`overlayCredentialEncryption`](credential-encryption.md)
+- [`overlayRelated`](related.md)
 
 ## Maintenance Rules
 
