@@ -179,6 +179,7 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 // Update pass persists token material the resolver's cached SSO clients
 // refreshed in flight (the lazy refresh_token grant runs on SDK goroutines
 // and cannot reach the credential store itself).
+// Witness for @guarantee SensitiveMaterialIsolation (specs/a1s.allium): every token-rotating refresh persists through the encrypted store.
 func TestUpdateSweepsRefreshedSSOTokensToStore(t *testing.T) {
 	cfg := config.Config{Version: config.CurrentConfigVersion, Credentials: []config.Credential{
 		testSSORegistrationCredential("portal", "corp"),

@@ -155,6 +155,7 @@ func TestContextCredentialResolverReportsRefreshedSSOCreds(t *testing.T) {
 	}
 }
 
+// Witness for @guarantee SensitiveMaterialIsolation (specs/a1s.allium): every token-rotating refresh persists through the encrypted store.
 func TestPersistRefreshedSSOTokensSweepsLazyRefreshToStore(t *testing.T) {
 	expired := validSSOCreds()
 	expired.TokenExpires = time.Now().Add(-time.Hour)
