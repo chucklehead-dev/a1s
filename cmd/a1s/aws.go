@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"github.com/chucklehead-dev/a1s/internal/fetch"
@@ -51,6 +52,11 @@ type awsSession struct {
 	ssmKey    clientKey
 	lam       *lambda.Client
 	lamKey    clientKey
+
+	// --- SQS (service wave) ---
+	sqsSvc    *sqssdk.Client
+	sqsKey    clientKey
+	// --- end SQS ---
 }
 
 // clientKey captures the inputs a memoized client was built from, so an
