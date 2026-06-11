@@ -27,6 +27,13 @@ on:
         required: true
         default: 2m
 
+# aws-live serializes all AWS-touching runs (live tests, cleanup, tf apply).
+# cancel-in-progress: false = queue, not cancel — a live test must not be
+# silently dropped because a cleanup is running.
+concurrency:
+  group: aws-live
+  cancel-in-progress: false
+
 permissions:
   contents: read
   id-token: write
