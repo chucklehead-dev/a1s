@@ -1,0 +1,62 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WhyCiRolesAreTheTrustAnchorOnlyBootstrapMayEditThem",
+      "Effect": "Deny",
+      "Action": [
+        "iam:AttachRolePolicy",
+        "iam:DeleteRole",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:DeleteRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:UpdateRole",
+        "iam:UpdateRoleDescription"
+      ],
+      "Resource": "arn:aws:iam::*:role/${ci_role_name_prefix}-*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": ${exempt_principal_arns}
+        }
+      }
+    },
+    {
+      "Sid": "WhyBoundaryPoliciesCapEverythingOnlyBootstrapMayEditThem",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicy",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion"
+      ],
+      "Resource": "arn:aws:iam::*:policy/${ci_role_name_prefix}-*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": ${exempt_principal_arns}
+        }
+      }
+    },
+    {
+      "Sid": "WhyAuditContinuityAndStreamsTestsNeedEventHistoryIntact",
+      "Effect": "Deny",
+      "Action": [
+        "cloudtrail:DeleteTrail",
+        "cloudtrail:PutEventSelectors",
+        "cloudtrail:PutInsightSelectors",
+        "cloudtrail:StopLogging",
+        "cloudtrail:UpdateTrail"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": ${exempt_principal_arns}
+        }
+      }
+    }
+  ]
+}

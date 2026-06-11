@@ -1,0 +1,192 @@
+# Terraform lane (A): plan on PR, apply on main, OIDC-only — no stored AWS
+# keys. The lane role may only assume per-account provisioner roles and
+# read/write its own state prefix; see terraform/ci-foundation/README.md.
+#
+# Required repository variables (set from ci-foundation outputs):
+#   A1S_CI_TERRAFORM_ROLE_ARN  lane A role ARN (central account)
+#   A1S_CI_REGION              e.g. us-east-1
+#   A1S_CI_TFSTATE_BUCKET      central state bucket name
+#   A1S_CI_ACCOUNT_IDS         comma-separated four sandbox account IDs
+#
+# Scope: this workflow manages the FIXTURE stacks only. ci-foundation and
+# the SCPs are admin-applied by design — the OU SCPs deny a1s-ci-* role
+# changes from everything but the bootstrap principal, so a CI self-apply
+# would fail anyway.
+#
+# NOTE (drafts, not yet true on main): live-bombadil-fixtures needs two small
+# patches before this workflow can drive it — an empty `backend "s3" {}`
+# block and `permissions_boundary` on the fixture role. See
+# docs/recommendations/live-ci-accounts.md.
+
+name: Terraform
+
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform-ci.yml"
+
+permissions:
+  contents: read
+  id-token: write # required for OIDC: aws-actions/configure-aws-credentials
+
+env:
+  TF_IN_AUTOMATION: "1"
+  STACK_PATH: terraform/live-bombadil-fixtures
+  STACK_STATE_KEY: stacks/live-bombadil-fixtures/terraform.tfstate
+
+jobs:
+  fmt:
+    name: Format and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.12"
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive terraform/
+
+      # validate needs providers but no backend/credentials.
+      - name: terraform validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in terraform/live-bombadil-fixtures terraform/ci-foundation terraform/ci-foundation/scps; do
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+          done
+
+  plan:
+    name: Plan (PR)
+    if: github.event_name == 'pull_request'
+    needs: fmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.12"
+
+      - name: Configure AWS credentials (lane A via OIDC)
+        uses: aws-actions/configure-aws-credentials@v6.1.0
+        with:
+          role-to-assume: ${{ vars.A1S_CI_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.A1S_CI_REGION }}
+
+      - name: Write tfvars
+        shell: bash
+        env:
+          ACCOUNT_IDS: ${{ vars.A1S_CI_ACCOUNT_IDS }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a accounts <<< "$ACCOUNT_IDS"
+          if [[ "${#accounts[@]}" -ne 4 ]]; then
+            echo "A1S_CI_ACCOUNT_IDS must contain exactly four account IDs" >&2
+            exit 2
+          fi
+          {
+            printf 'fixture_account_ids = ["%s","%s","%s","%s"]\n' "${accounts[@]}"
+            printf 'terraform_role_arns = ['
+            sep=""
+            for a in "${accounts[@]}"; do
+              printf '%s"arn:aws:iam::%s:role/a1s-ci-provisioner"' "$sep" "$a"
+              sep=","
+            done
+            printf ']\n'
+            # Fixture roles stay assumable by the test lane so the live spec
+            # can exercise a1s assume-role browsing against them.
+            printf 'ci_principal_arns = ["arn:aws:iam::%s:role/a1s-ci-live-tests"]\n' "${accounts[0]}"
+            # Regions must satisfy the OU region-allowlist SCP.
+            printf 'fixture_regions = ["us-east-1","us-west-2","us-east-1","us-west-2"]\n'
+          } > "$STACK_PATH/ci.auto.tfvars"
+
+      - name: terraform init
+        run: >
+          terraform -chdir="$STACK_PATH" init -input=false
+          -backend-config="bucket=${{ vars.A1S_CI_TFSTATE_BUCKET }}"
+          -backend-config="key=$STACK_STATE_KEY"
+          -backend-config="region=${{ vars.A1S_CI_REGION }}"
+          -backend-config="use_lockfile=true"
+
+      - name: terraform plan
+        run: terraform -chdir="$STACK_PATH" plan -input=false -lock-timeout=60s
+
+  apply:
+    name: Apply (main)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: fmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Optional but recommended: bind apply to a protected GitHub environment
+    # and pin the lane-A trust policy to its environment claim instead of the
+    # bare main ref (see docs/recommendations/live-ci-accounts.md).
+    environment: terraform-apply
+    concurrency: terraform-apply
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.12"
+
+      - name: Configure AWS credentials (lane A via OIDC)
+        uses: aws-actions/configure-aws-credentials@v6.1.0
+        with:
+          role-to-assume: ${{ vars.A1S_CI_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.A1S_CI_REGION }}
+
+      - name: Write tfvars
+        shell: bash
+        env:
+          ACCOUNT_IDS: ${{ vars.A1S_CI_ACCOUNT_IDS }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a accounts <<< "$ACCOUNT_IDS"
+          if [[ "${#accounts[@]}" -ne 4 ]]; then
+            echo "A1S_CI_ACCOUNT_IDS must contain exactly four account IDs" >&2
+            exit 2
+          fi
+          {
+            printf 'fixture_account_ids = ["%s","%s","%s","%s"]\n' "${accounts[@]}"
+            printf 'terraform_role_arns = ['
+            sep=""
+            for a in "${accounts[@]}"; do
+              printf '%s"arn:aws:iam::%s:role/a1s-ci-provisioner"' "$sep" "$a"
+              sep=","
+            done
+            printf ']\n'
+            printf 'ci_principal_arns = ["arn:aws:iam::%s:role/a1s-ci-live-tests"]\n' "${accounts[0]}"
+            printf 'fixture_regions = ["us-east-1","us-west-2","us-east-1","us-west-2"]\n'
+          } > "$STACK_PATH/ci.auto.tfvars"
+
+      - name: terraform init
+        run: >
+          terraform -chdir="$STACK_PATH" init -input=false
+          -backend-config="bucket=${{ vars.A1S_CI_TFSTATE_BUCKET }}"
+          -backend-config="key=$STACK_STATE_KEY"
+          -backend-config="region=${{ vars.A1S_CI_REGION }}"
+          -backend-config="use_lockfile=true"
+
+      - name: terraform apply
+        run: terraform -chdir="$STACK_PATH" apply -input=false -lock-timeout=60s -auto-approve

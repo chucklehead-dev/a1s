@@ -1,0 +1,52 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WhyNoRootNothingInCiNeedsRoot",
+      "Effect": "Deny",
+      "Action": "*",
+      "Resource": "*",
+      "Condition": {
+        "StringLike": {
+          "aws:PrincipalArn": "arn:aws:iam::*:root"
+        }
+      }
+    },
+    {
+      "Sid": "WhyNoOrgEscapeAccountsStayUnderGuardrails",
+      "Effect": "Deny",
+      "Action": [
+        "organizations:LeaveOrganization",
+        "account:CloseAccount"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "WhyNoBillingChangesSandboxesNeverTouchPayment",
+      "Effect": "Deny",
+      "Action": [
+        "aws-portal:Modify*",
+        "account:PutAlternateContact",
+        "account:PutContactInformation",
+        "payments:*",
+        "tax:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "WhyNoIamUsersLongLivedKeysDefeatOidcOnlyDesign",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateUser",
+        "iam:CreateAccessKey",
+        "iam:CreateLoginProfile",
+        "iam:UpdateLoginProfile",
+        "iam:CreateServiceSpecificCredential",
+        "iam:UploadSSHPublicKey",
+        "iam:UploadServerCertificate",
+        "iam:UploadSigningCertificate"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
