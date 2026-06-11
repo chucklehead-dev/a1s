@@ -52,6 +52,23 @@ data "aws_iam_policy_document" "readonly_extras" {
     ]
     resources = ["*"]
   }
+
+  statement {
+    sid    = "SsmDescribeForSessionModal"
+    effect = "Allow"
+    actions = [
+      # The session modal fires ssm:DescribeInstanceInformation on '!' to show
+      # whether the selected instance is SSM-managed before the user confirms.
+      # Readonly may not start sessions (readOnlyGate blocks the '!' hotkey at
+      # dispatch), but the probe read still reaches the IAM layer when the
+      # modal is opened speculatively; granting this single read lets readonly
+      # browsing of the session modal degrade cleanly (shows managed state,
+      # then blocks at the confirm step) rather than returning an access-denied
+      # error that looks like an instance connectivity problem.
+      "ssm:DescribeInstanceInformation",
+    ]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_role" "readonly" {

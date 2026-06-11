@@ -53,6 +53,10 @@ variable "allowed_services" {
     "cloudwatch",
     "dynamodb",
     "ec2",
+    # Session Manager's control/data channels — sessions are dead without
+    # ssmmessages even when IAM allows ssm:StartSession (the agent multiplexes
+    # all session traffic over ssmmessages, not ssm itself).
+    "ec2messages",
     "iam",
     "kms",
     "logs",
@@ -61,6 +65,8 @@ variable "allowed_services" {
     "s3",
     "sns",
     "sqs",
+    "ssm",
+    "ssmmessages",
     "sts",
     "tag",
   ]

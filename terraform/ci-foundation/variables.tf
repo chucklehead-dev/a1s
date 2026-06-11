@@ -106,6 +106,12 @@ variable "test_mutation_services" {
   default     = ["dynamodb", "logs", "s3", "sns", "sqs"]
 }
 
+variable "allowed_instance_types" {
+  description = "EC2 instance types CI roles may launch (passed to the provisioner's IAM-layer instance-type guard; must match the SCP allowed_instance_types)."
+  type        = list(string)
+  default     = ["t3.nano", "t3.micro", "t4g.nano", "t4g.micro"]
+}
+
 variable "monthly_budget_usd" {
   description = "Per-account monthly AWS Budgets cost limit (USD)."
   type        = string

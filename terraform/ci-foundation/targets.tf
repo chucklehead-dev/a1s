@@ -16,6 +16,7 @@ module "account_1" {
   terraform_lane_role_arn = aws_iam_role.terraform_lane.arn
   test_lane_role_arn      = aws_iam_role.test_lane.arn
   allowed_regions         = var.allowed_regions
+  allowed_instance_types  = var.allowed_instance_types
   test_mutation_services  = var.test_mutation_services
   monthly_budget_usd      = var.monthly_budget_usd
   budget_emails           = var.budget_emails
@@ -33,6 +34,7 @@ module "account_2" {
   terraform_lane_role_arn = aws_iam_role.terraform_lane.arn
   test_lane_role_arn      = aws_iam_role.test_lane.arn
   allowed_regions         = var.allowed_regions
+  allowed_instance_types  = var.allowed_instance_types
   test_mutation_services  = var.test_mutation_services
   monthly_budget_usd      = var.monthly_budget_usd
   budget_emails           = var.budget_emails
@@ -50,6 +52,7 @@ module "account_3" {
   terraform_lane_role_arn = aws_iam_role.terraform_lane.arn
   test_lane_role_arn      = aws_iam_role.test_lane.arn
   allowed_regions         = var.allowed_regions
+  allowed_instance_types  = var.allowed_instance_types
   test_mutation_services  = var.test_mutation_services
   monthly_budget_usd      = var.monthly_budget_usd
   budget_emails           = var.budget_emails
@@ -67,6 +70,7 @@ module "account_4" {
   terraform_lane_role_arn = aws_iam_role.terraform_lane.arn
   test_lane_role_arn      = aws_iam_role.test_lane.arn
   allowed_regions         = var.allowed_regions
+  allowed_instance_types  = var.allowed_instance_types
   test_mutation_services  = var.test_mutation_services
   monthly_budget_usd      = var.monthly_budget_usd
   budget_emails           = var.budget_emails

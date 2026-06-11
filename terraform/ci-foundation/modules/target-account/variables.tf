@@ -28,6 +28,11 @@ variable "test_mutation_services" {
   type        = list(string)
 }
 
+variable "allowed_instance_types" {
+  description = "EC2 instance types the provisioner may launch (mirrors the SCP instance-type guard for defense-in-depth at the IAM layer)."
+  type        = list(string)
+}
+
 variable "monthly_budget_usd" {
   description = "Monthly AWS Budgets cost limit for this account (USD)."
   type        = string
