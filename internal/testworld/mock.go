@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +13,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 )
 
 type MockServer struct {
@@ -90,7 +94,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return signingName, signingName, region
 	}
 	switch operation {
-	case "GetCallerIdentity":
+	case "GetCallerIdentity", "AssumeRole":
 		return "sts", signingName, region
 	case "ListTypes", "DescribeType":
 		return "cloudformation", signingName, region
@@ -132,6 +136,9 @@ func (s *MockServer) dispatch(w http.ResponseWriter, service, operation, region 
 	switch service + "." + operation {
 	case "sts.GetCallerIdentity":
 		writeXML(w, stsIdentityXML(s.world))
+		return http.StatusOK, ""
+	case "sts.AssumeRole":
+		writeXML(w, stsAssumeRoleXML(s.world, params))
 		return http.StatusOK, ""
 	case "cloudformation.ListTypes":
 		writeXML(w, cfnListTypesXML(s.world))
@@ -404,6 +411,57 @@ func stsIdentityXML(world World) string {
 	account := firstAccount(world)
 	return fmt.Sprintf(`<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Account>%s</Account><Arn>arn:aws:sts::%s:assumed-role/a1s-mock/session</Arn><UserId>A1SMOCKUSER</UserId></GetCallerIdentityResult><ResponseMetadata><RequestId>mock-request</RequestId></ResponseMetadata></GetCallerIdentityResponse>`,
 		xmlEscape(account.ID), xmlEscape(account.ID))
+}
+
+// stsAssumeRoleXML renders deterministic fake session credentials for
+// AssumeRole. STS speaks awsQuery (XML), so the generated Output structs
+// cannot be marshalled directly; instead the response is BUILT from the
+// generated types (ststypes.Credentials, ststypes.AssumedRoleUser) so every
+// element name and the shape come from the smithy model, and the template
+// below only serializes those structs. The real sts.Client round-trip in
+// mock_test.go is the fidelity gate.
+func stsAssumeRoleXML(world World, params map[string]any) string {
+	account := firstAccount(world)
+	roleArn := valueString(params, "RoleArn")
+	sessionName := valueString(params, "RoleSessionName")
+	if sessionName == "" {
+		sessionName = "a1s-mock-session"
+	}
+	suffix := deterministicSuffix(roleArn + "|" + sessionName)
+	credentials := ststypes.Credentials{
+		AccessKeyId:     aws.String("ASIAMOCK" + suffix),
+		SecretAccessKey: aws.String("mock-secret-" + strings.ToLower(suffix)),
+		SessionToken:    aws.String("mock-session-token-" + strings.ToLower(suffix)),
+		// Expiration is the one non-deterministic field: session credentials
+		// must outlive the run to be usable.
+		Expiration: aws.Time(time.Now().Add(time.Hour).UTC()),
+	}
+	user := ststypes.AssumedRoleUser{
+		Arn:           aws.String(fmt.Sprintf("arn:aws:sts::%s:assumed-role/%s/%s", account.ID, roleNameFromArn(roleArn), sessionName)),
+		AssumedRoleId: aws.String("AROAMOCK" + suffix + ":" + sessionName),
+	}
+	return fmt.Sprintf(`<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult><Credentials><AccessKeyId>%s</AccessKeyId><SecretAccessKey>%s</SecretAccessKey><SessionToken>%s</SessionToken><Expiration>%s</Expiration></Credentials><AssumedRoleUser><AssumedRoleId>%s</AssumedRoleId><Arn>%s</Arn></AssumedRoleUser></AssumeRoleResult><ResponseMetadata><RequestId>mock-request</RequestId></ResponseMetadata></AssumeRoleResponse>`,
+		xmlEscape(aws.ToString(credentials.AccessKeyId)),
+		xmlEscape(aws.ToString(credentials.SecretAccessKey)),
+		xmlEscape(aws.ToString(credentials.SessionToken)),
+		xmlEscape(aws.ToTime(credentials.Expiration).Format("2006-01-02T15:04:05Z")),
+		xmlEscape(aws.ToString(user.AssumedRoleId)),
+		xmlEscape(aws.ToString(user.Arn)))
+}
+
+func roleNameFromArn(roleArn string) string {
+	if idx := strings.LastIndex(roleArn, "/"); idx >= 0 && idx+1 < len(roleArn) {
+		return roleArn[idx+1:]
+	}
+	return "mock-role"
+}
+
+// deterministicSuffix derives a short uppercase token from its input so
+// repeated identical requests mint identical fake credentials.
+func deterministicSuffix(input string) string {
+	h := fnv.New32a()
+	_, _ = io.WriteString(h, input)
+	return fmt.Sprintf("%08X", h.Sum32())
 }
 
 func cfnListTypesXML(world World) string {
