@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
+
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"gopkg.in/yaml.v3"
 )
@@ -22,6 +24,12 @@ type GenerateOptions struct {
 	// Features pins the swarm feature vector instead of drawing it from the
 	// seed. Only honored when Profile is ProfileSwarm.
 	Features *SwarmFeatures
+	// ProvisioningVariants relabels generated schema fixtures with the
+	// non-default CloudFormation provisioning behaviors (the second type
+	// becomes IMMUTABLE, the third NON_PROVISIONABLE) and appends a synthetic
+	// schema-less type whose DescribeType returns no Schema document. Forces
+	// at least three corpus types so every variant has a slot.
+	ProvisioningVariants bool
 }
 
 func Generate(opts GenerateOptions) (World, error) {
@@ -57,6 +65,9 @@ func Generate(opts GenerateOptions) (World, error) {
 		if features != nil && features.ManyRows {
 			rowsPerType = 12
 		}
+	}
+	if opts.ProvisioningVariants && typeCount < 3 {
+		typeCount = 3
 	}
 
 	corpus, err := LoadCorpus(CorpusOptions{Dir: opts.CorpusDir})
@@ -121,6 +132,9 @@ func Generate(opts GenerateOptions) (World, error) {
 			world.Oracle.ActiveType = doc.TypeName
 			world.Oracle.ExpectedColumns = preferredColumns(doc, 4)
 		}
+	}
+	if opts.ProvisioningVariants {
+		applyProvisioningVariants(&world)
 	}
 
 	for _, region := range world.Regions {
@@ -201,6 +215,32 @@ func Generate(opts GenerateOptions) (World, error) {
 		world.Oracle.ActiveScopeKind = "region"
 	}
 	return world, nil
+}
+
+// SchemalessTypeName is the synthetic registry type ProvisioningVariants
+// appends: DescribeType knows it but returns no Schema document, the shape
+// some real registry types publish.
+const SchemalessTypeName = "AWS::Mock::Schemaless"
+
+// applyProvisioningVariants relabels the generated fixtures with the
+// non-default CloudFormation provisioning behaviors — the second type becomes
+// IMMUTABLE (replaced on update), the third NON_PROVISIONABLE (no
+// CloudControl writes) — and appends the schema-less type. The labels are the
+// generated cloudformation/types ProvisioningType enum strings, wired through
+// SchemaFixture.ProvisioningType for the mock's ListTypes/DescribeType.
+func applyProvisioningVariants(world *World) {
+	if len(world.Schemas) > 1 {
+		world.Schemas[1].ProvisioningType = string(cftypes.ProvisioningTypeImmutable)
+	}
+	if len(world.Schemas) > 2 {
+		world.Schemas[2].ProvisioningType = string(cftypes.ProvisioningTypeNonProvisionable)
+	}
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: SchemalessTypeName, Alias: "schemaless"})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         SchemalessTypeName,
+		ProvisioningType: string(cftypes.ProvisioningTypeFullyMutable),
+	})
+	world.Oracle.Aliases["schemaless"] = SchemalessTypeName
 }
 
 // rollSwarmFeatures draws each feature independently at ~50% (the swarm

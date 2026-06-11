@@ -93,9 +93,42 @@ type World struct {
 	ListResources []ListPage      `json:"listResources"`
 	Details       []Detail        `json:"details"`
 	Errors        []MockError     `json:"errors,omitempty"`
-	Config        ConfigFiles     `json:"config"`
-	AWSMock       AWSMock         `json:"awsMock"`
-	Oracle        Oracle          `json:"oracle"`
+	// SSOPageSize, when positive, splits the SSO portal listings
+	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
+	// most this many entries; zero serves complete listings.
+	SSOPageSize int `json:"ssoPageSize,omitempty"`
+	// Mutation shapes CloudControl mutation status polling; nil keeps the
+	// default immediate-SUCCESS behavior.
+	Mutation *MutationShaping `json:"mutationShaping,omitempty"`
+	Config   ConfigFiles      `json:"config"`
+	AWSMock  AWSMock          `json:"awsMock"`
+	Oracle   Oracle           `json:"oracle"`
+}
+
+// MutationShaping shapes GetResourceRequestStatus polling for issued
+// CloudControl mutations.
+type MutationShaping struct {
+	// InProgressPolls is how many status polls report IN_PROGRESS before a
+	// mutation's terminal status (SUCCESS, or FAILED when a failure matches).
+	InProgressPolls int `json:"inProgressPolls,omitempty"`
+	// Failures terminate matching mutations FAILED instead of SUCCESS; a
+	// failed mutation never rewrites the world's rows.
+	Failures []MutationFailure `json:"failures,omitempty"`
+}
+
+// MutationFailure selects mutations that terminate FAILED and the typed
+// error they carry.
+type MutationFailure struct {
+	// Operation matches the mutation kind: a generated cloudcontrol/types
+	// Operation enum value (CREATE, UPDATE, DELETE).
+	Operation string `json:"operation"`
+	// TypeName narrows the failure to one resource type; empty matches all.
+	TypeName string `json:"type,omitempty"`
+	// ErrorCode is a generated cloudcontrol/types HandlerErrorCode enum
+	// value, surfaced on the FAILED ProgressEvent.
+	ErrorCode string `json:"errorCode"`
+	// Message is surfaced as the FAILED event's StatusMessage.
+	Message string `json:"message"`
 }
 
 type Account struct {

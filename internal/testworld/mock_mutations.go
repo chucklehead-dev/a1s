@@ -7,6 +7,14 @@ package testworld
 // copy-on-write under the same mutex, so a post-mutation refresh shows the
 // change and previously returned page slices stay immutable.
 //
+// World.Mutation shapes the polling: InProgressPolls holds that many status
+// polls at IN_PROGRESS before the terminal status, and a matching
+// MutationFailure terminates FAILED (typed HandlerErrorCode + StatusMessage)
+// instead of SUCCESS — failed mutations never rewrite the world's rows. Note
+// one deliberate simplification: SUCCESSFUL mutations still rewrite rows at
+// accept time, so a refresh DURING a shaped IN_PROGRESS window already shows
+// the new state.
+//
 // CloudControl speaks awsJson1.0: wire keys ARE the generated
 // cctypes.ProgressEvent field names, but the struct cannot be
 // json.Marshal'ed directly — smithy timestamps are epoch-seconds numbers
@@ -28,10 +36,13 @@ import (
 	cctypes "github.com/aws/aws-sdk-go-v2/service/cloudcontrol/types"
 )
 
-// mutationRequest is one issued mutation's polling state.
+// mutationRequest is one issued mutation's polling state. fail, when set,
+// terminates the mutation FAILED (with the typed error code and message)
+// instead of SUCCESS.
 type mutationRequest struct {
 	event cctypes.ProgressEvent
 	polls int
+	fail  *MutationFailure
 }
 
 func (s *MockServer) createResource(w http.ResponseWriter, region string, params map[string]any) (int, string) {
@@ -63,7 +74,10 @@ func (s *MockServer) createResource(w http.ResponseWriter, region string, params
 		writeAWSJSONError(w, http.StatusBadRequest, "AlreadyExistsException", "resource already exists")
 		return http.StatusBadRequest, "CreateResource duplicate " + identifier
 	}
-	s.applyCreateLocked(region, typeName, identifier, desired)
+	// A mutation shaped to fail never rewrites the world's rows.
+	if s.mutationFailureLocked(cctypes.OperationCreate, typeName) == nil {
+		s.applyCreateLocked(region, typeName, identifier, desired)
+	}
 	event := s.registerMutationLocked(cctypes.OperationCreate, typeName, identifier, desired)
 	s.mu.Unlock()
 
@@ -97,7 +111,10 @@ func (s *MockServer) updateResource(w http.ResponseWriter, region string, params
 		writeAWSJSONError(w, http.StatusBadRequest, "InvalidRequestException", "PatchDocument could not be applied: "+err.Error())
 		return http.StatusBadRequest, "UpdateResource bad patch: " + err.Error()
 	}
-	s.applyUpdateLocked(region, typeName, identifier, updated)
+	// A mutation shaped to fail never rewrites the world's rows.
+	if s.mutationFailureLocked(cctypes.OperationUpdate, typeName) == nil {
+		s.applyUpdateLocked(region, typeName, identifier, updated)
+	}
 	event := s.registerMutationLocked(cctypes.OperationUpdate, typeName, identifier, updated)
 	s.mu.Unlock()
 
@@ -123,7 +140,10 @@ func (s *MockServer) deleteResource(w http.ResponseWriter, region string, params
 		writeAWSJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "resource not found")
 		return http.StatusNotFound, "DeleteResource unknown resource " + identifier
 	}
-	s.applyDeleteLocked(region, typeName, identifier)
+	// A mutation shaped to fail never rewrites the world's rows.
+	if s.mutationFailureLocked(cctypes.OperationDelete, typeName) == nil {
+		s.applyDeleteLocked(region, typeName, identifier)
+	}
 	// Delete events carry no ResourceModel: there is no resulting state.
 	event := s.registerMutationLocked(cctypes.OperationDelete, typeName, identifier, "")
 	s.mu.Unlock()
@@ -142,15 +162,54 @@ func (s *MockServer) getResourceRequestStatus(w http.ResponseWriter, params map[
 		return http.StatusNotFound, "GetResourceRequestStatus unknown token " + token
 	}
 	request.polls++
-	// The world's rows were already rewritten when the mutation was
-	// accepted; the first status poll reports the terminal SUCCESS.
+	// Successful mutations already rewrote the world's rows at accept time
+	// (see the file comment); with no shaping the first status poll reports
+	// the terminal SUCCESS. World.Mutation.InProgressPolls keeps that many
+	// polls IN_PROGRESS first, and a matched MutationFailure terminates
+	// FAILED with the typed handler error instead.
 	event := request.event
-	event.OperationStatus = cctypes.OperationStatusSuccess
+	switch {
+	case request.polls <= s.shapedInProgressPollsLocked():
+		event.OperationStatus = cctypes.OperationStatusInProgress
+	case request.fail != nil:
+		event.OperationStatus = cctypes.OperationStatusFailed
+		event.ErrorCode = cctypes.HandlerErrorCode(request.fail.ErrorCode)
+		event.StatusMessage = aws.String(request.fail.Message)
+	default:
+		event.OperationStatus = cctypes.OperationStatusSuccess
+	}
 	event.EventTime = aws.Time(time.Now().UTC())
 	s.mu.Unlock()
 
 	writeAWSJSON(w, map[string]any{"ProgressEvent": progressEventWire(event)})
 	return http.StatusOK, ""
+}
+
+// shapedInProgressPollsLocked reads the world's IN_PROGRESS poll budget.
+// Caller holds mu.
+func (s *MockServer) shapedInProgressPollsLocked() int {
+	if s.world.Mutation == nil {
+		return 0
+	}
+	return s.world.Mutation.InProgressPolls
+}
+
+// mutationFailureLocked finds the shaping failure matching one accepted
+// mutation, if any. Caller holds mu.
+func (s *MockServer) mutationFailureLocked(operation cctypes.Operation, typeName string) *MutationFailure {
+	if s.world.Mutation == nil {
+		return nil
+	}
+	for i, failure := range s.world.Mutation.Failures {
+		if failure.Operation != string(operation) {
+			continue
+		}
+		if failure.TypeName != "" && failure.TypeName != typeName {
+			continue
+		}
+		return &s.world.Mutation.Failures[i]
+	}
+	return nil
 }
 
 // registerMutationLocked mints the request token, records the polling entry,
@@ -171,7 +230,10 @@ func (s *MockServer) registerMutationLocked(operation cctypes.Operation, typeNam
 	if s.mutationRequests == nil {
 		s.mutationRequests = map[string]*mutationRequest{}
 	}
-	s.mutationRequests[aws.ToString(event.RequestToken)] = &mutationRequest{event: event}
+	s.mutationRequests[aws.ToString(event.RequestToken)] = &mutationRequest{
+		event: event,
+		fail:  s.mutationFailureLocked(operation, typeName),
+	}
 	return event
 }
 

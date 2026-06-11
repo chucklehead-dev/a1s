@@ -16,12 +16,15 @@ package testworld
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ssotypes "github.com/aws/aws-sdk-go-v2/service/sso/types"
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
+	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 )
 
 // ssoBearerTokenHeader is the sso portal's bearer-token binding (the
@@ -30,7 +33,9 @@ const ssoBearerTokenHeader = "X-Amz-Sso_bearer_token"
 
 // ssoMockRoleNames are the roles every mock account exposes — recognizable
 // AWS managed-policy names so SSO role pickers in recordings read realistic.
-var ssoMockRoleNames = []string{"AdministratorAccess", "ReadOnlyAccess"}
+// Three roles so a paginated world (SSOPageSize 2) genuinely chains the role
+// listing across pages.
+var ssoMockRoleNames = []string{"AdministratorAccess", "PowerUserAccess", "ReadOnlyAccess"}
 
 // restRouteForRequest maps restJson1 request paths to (service, operation).
 // The paths are the generated serializers' SplitURI values.
@@ -124,7 +129,15 @@ func (s *MockServer) oidcStartDeviceAuthorization(w http.ResponseWriter, params 
 // oidcCreateToken models both grants the app uses: the device-code grant
 // (the mock "user" approves instantly — no authorization_pending phase, so
 // demo polls succeed on the first try) and the refresh_token grant.
+// World.Errors fixtures on (ssooidc, CreateToken) shape auth failures —
+// ExpiredTokenException, InvalidGrantException — honoring Times for one-shot
+// variants, exactly like the cloudcontrol fixture errors.
 func (s *MockServer) oidcCreateToken(w http.ResponseWriter, params map[string]any) (int, string) {
+	if errFixture, ok := s.mockError("ssooidc", "CreateToken", "", "", ""); ok {
+		writeOIDCRestJSONError(w, errFixture.Status, errFixture.Code, errFixture.Message)
+		// Modeled fixture error — matched; see listResources.
+		return errFixture.Status, ""
+	}
 	clientID := valueString(params, "clientId")
 	if clientID == "" || valueString(params, "clientSecret") == "" {
 		writeRestJSONError(w, http.StatusUnauthorized, "InvalidClientException", "clientId and clientSecret are required")
@@ -182,16 +195,34 @@ func (s *MockServer) ssoListAccounts(w http.ResponseWriter, params map[string]an
 			"emailAddress": aws.ToString(info.EmailAddress),
 		})
 	}
-	writeRestJSON(w, map[string]any{"accountList": wire})
+	page, next, errText := s.ssoPage(wire, valueString(params, "next_token"))
+	if errText != "" {
+		writeRestJSONError(w, http.StatusBadRequest, "InvalidRequestException", errText)
+		return http.StatusBadRequest, "ListAccounts " + errText
+	}
+	body := map[string]any{"accountList": page}
+	if next != "" {
+		body["nextToken"] = next
+	}
+	writeRestJSON(w, body)
 	return http.StatusOK, ""
 }
 
 func (s *MockServer) ssoListAccountRoles(w http.ResponseWriter, params map[string]any) (int, string) {
+	if errFixture, ok := s.mockError("sso", "ListAccountRoles", "", "", ""); ok {
+		// World.Errors fixtures shape portal auth failures (typically
+		// UnauthorizedException, status 401) with the same Times semantics
+		// as every other fixture error. Modeled — matched; see listResources.
+		writeRestJSONError(w, errFixture.Status, errFixture.Code, errFixture.Message)
+		return errFixture.Status, ""
+	}
 	if status, errText := requireSSOBearer(w, params); errText != "" {
 		return status, errText
 	}
 	accountID := valueString(params, "account_id")
-	if !worldHasAccount(s.world, accountID) {
+	// Pass the Accounts slice, not s.world: copying the whole World struct
+	// outside mu races with the mutation row rewrites (see worldSnapshot).
+	if !worldHasAccount(s.world.Accounts, accountID) {
 		writeRestJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "account is not part of this scenario")
 		return http.StatusNotFound, "ListAccountRoles unknown account " + accountID
 	}
@@ -206,8 +237,42 @@ func (s *MockServer) ssoListAccountRoles(w http.ResponseWriter, params map[strin
 			"accountId": aws.ToString(info.AccountId),
 		})
 	}
-	writeRestJSON(w, map[string]any{"roleList": wire})
+	page, next, errText := s.ssoPage(wire, valueString(params, "next_token"))
+	if errText != "" {
+		writeRestJSONError(w, http.StatusBadRequest, "InvalidRequestException", errText)
+		return http.StatusBadRequest, "ListAccountRoles " + errText
+	}
+	body := map[string]any{"roleList": page}
+	if next != "" {
+		body["nextToken"] = next
+	}
+	writeRestJSON(w, body)
 	return http.StatusOK, ""
+}
+
+// ssoPage applies the World.SSOPageSize knob to a portal listing: it slices
+// items at the offset the request's next_token query binding encodes (the
+// generated serializer's locationName for NextToken) and mints the follow-up
+// token when more items remain. A zero page size serves everything at once.
+func (s *MockServer) ssoPage(items []map[string]any, token string) ([]map[string]any, string, string) {
+	size := s.world.SSOPageSize
+	if size <= 0 {
+		return items, "", ""
+	}
+	start := 0
+	if token != "" {
+		offset, err := strconv.Atoi(strings.TrimPrefix(token, "sso-page-"))
+		if err != nil || !strings.HasPrefix(token, "sso-page-") || offset < 0 || offset > len(items) {
+			return nil, "", "invalid pagination token " + token
+		}
+		start = offset
+	}
+	end := min(start+size, len(items))
+	next := ""
+	if end < len(items) {
+		next = "sso-page-" + strconv.Itoa(end)
+	}
+	return items[start:end], next, ""
 }
 
 func requireSSOBearer(w http.ResponseWriter, params map[string]any) (int, string) {
@@ -218,8 +283,8 @@ func requireSSOBearer(w http.ResponseWriter, params map[string]any) (int, string
 	return http.StatusOK, ""
 }
 
-func worldHasAccount(world World, accountID string) bool {
-	for _, account := range world.Accounts {
+func worldHasAccount(accounts []Account, accountID string) bool {
+	for _, account := range accounts {
 		if account.ID == accountID {
 			return true
 		}
@@ -231,6 +296,51 @@ func writeRestJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// writeOIDCRestJSONError renders an sso-oidc exception. The exception TYPE
+// rides the X-Amzn-ErrorType header (how the generated restJson1
+// deserializer picks the typed error); the body carries the OAuth-style
+// members every generated ssooidc exception shares (see
+// ssooidctypes.ExpiredTokenException: Error_, Error_description, Message),
+// hand-mapped to their wire keys beside each field read, mirroring the
+// success responses above.
+func writeOIDCRestJSONError(w http.ResponseWriter, status int, code, message string) {
+	if status == 0 {
+		status = http.StatusBadRequest
+	}
+	shape := ssooidctypes.ExpiredTokenException{ // canonical member set for ALL ssooidc exceptions
+		Error_:            aws.String(oauthErrorCode(code)),
+		Error_description: aws.String(message),
+		Message:           aws.String(message),
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Amzn-ErrorType", code)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"error":             aws.ToString(shape.Error_),
+		"error_description": aws.ToString(shape.Error_description),
+		"message":           aws.ToString(shape.Message),
+	})
+}
+
+// oauthErrorCode derives the RFC 6749 error token from a smithy exception
+// name: ExpiredTokenException → expired_token, InvalidGrantException →
+// invalid_grant — the same correspondence the real sso-oidc service uses.
+func oauthErrorCode(code string) string {
+	base := strings.TrimSuffix(code, "Exception")
+	var b strings.Builder
+	for i, r := range base {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				b.WriteByte('_')
+			}
+			b.WriteRune(unicode.ToLower(r))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func writeRestJSONError(w http.ResponseWriter, status int, code, message string) {

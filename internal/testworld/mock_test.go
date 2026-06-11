@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,8 +19,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	cctypes "github.com/aws/aws-sdk-go-v2/service/cloudcontrol/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
+	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/sso"
+	ssotypes "github.com/aws/aws-sdk-go-v2/service/sso/types"
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
+	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
@@ -298,6 +302,306 @@ func TestMockServerModelsSSODeviceAuthAndPortal(t *testing.T) {
 	}
 }
 
+// TestMockServerModelsProvisioningVariants proves the REAL generated
+// cloudformation.Client decodes the non-default provisioning behaviors —
+// IMMUTABLE, NON_PROVISIONABLE (as the generated ProvisioningType enums, in
+// both ListTypes summaries and DescribeType) — and a schema-less type whose
+// DescribeType carries no Schema document.
+func TestMockServerModelsProvisioningVariants(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 9, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t), ProvisioningVariants: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+	server := httptest.NewServer(NewMockHandler(world, callsPath))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+	cfn := cloudformation.New(cloudformation.Options{Region: "us-east-1", Credentials: creds, BaseEndpoint: aws.String(server.URL)})
+
+	describe := func(typeName string) *cloudformation.DescribeTypeOutput {
+		t.Helper()
+		out, err := cfn.DescribeType(ctx, &cloudformation.DescribeTypeInput{TypeName: aws.String(typeName)})
+		if err != nil {
+			t.Fatalf("DescribeType(%s): %v", typeName, err)
+		}
+		return out
+	}
+
+	immutable := describe(world.Schemas[1].TypeName)
+	if immutable.ProvisioningType != cftypes.ProvisioningTypeImmutable {
+		t.Errorf("provisioning = %v, want IMMUTABLE", immutable.ProvisioningType)
+	}
+	if aws.ToString(immutable.Schema) == "" {
+		t.Errorf("IMMUTABLE type %s lost its schema", world.Schemas[1].TypeName)
+	}
+
+	nonProvisionable := describe(world.Schemas[2].TypeName)
+	if nonProvisionable.ProvisioningType != cftypes.ProvisioningTypeNonProvisionable {
+		t.Errorf("provisioning = %v, want NON_PROVISIONABLE", nonProvisionable.ProvisioningType)
+	}
+
+	schemaless := describe(SchemalessTypeName)
+	if schemaless.Schema != nil {
+		t.Errorf("schema-less DescribeType schema = %q, want none", aws.ToString(schemaless.Schema))
+	}
+	if schemaless.ProvisioningType != cftypes.ProvisioningTypeFullyMutable {
+		t.Errorf("schema-less provisioning = %v, want FULLY_MUTABLE", schemaless.ProvisioningType)
+	}
+
+	typesOut, err := cfn.ListTypes(ctx, &cloudformation.ListTypesInput{})
+	if err != nil {
+		t.Fatalf("ListTypes: %v", err)
+	}
+	if len(typesOut.TypeSummaries) != len(world.ResourceTypes) {
+		t.Fatalf("type summaries = %d, want %d", len(typesOut.TypeSummaries), len(world.ResourceTypes))
+	}
+	// TypeSummary carries no ProvisioningType member, so DescribeType above is
+	// the provisioning decode proof; the summaries must simply cover every
+	// world type, schema-less included.
+	seen := map[string]bool{}
+	for _, summary := range typesOut.TypeSummaries {
+		seen[aws.ToString(summary.TypeName)] = true
+	}
+	for _, rt := range world.ResourceTypes {
+		if !seen[rt.TypeName] {
+			t.Errorf("ListTypes summaries missing %s", rt.TypeName)
+		}
+	}
+
+	calls, err := LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range calls {
+		if !call.Matched {
+			t.Errorf("provisioning-variant call must be matched: %#v", call)
+		}
+	}
+}
+
+// TestMockServerShapesSSOAuthErrors proves World.Errors fixtures shape
+// sso-oidc and sso portal auth failures as the GENERATED typed errors on the
+// wire — the real clients' errors.As round-trips are the fidelity gate — and
+// that Times-bounded (one-shot) fixtures stop firing once consumed.
+func TestMockServerShapesSSOAuthErrors(t *testing.T) {
+	ctx := context.Background()
+	newClients := func(t *testing.T, errs ...MockError) (*ssooidc.Client, *sso.Client, string) {
+		t.Helper()
+		world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		world.Errors = append(world.Errors, errs...)
+		callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+		server := httptest.NewServer(NewMockHandler(world, callsPath))
+		t.Cleanup(server.Close)
+		oidc := ssooidc.New(ssooidc.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: aws.String(server.URL)})
+		portal := sso.New(sso.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: aws.String(server.URL)})
+		return oidc, portal, callsPath
+	}
+	createToken := func(oidc *ssooidc.Client) (*ssooidc.CreateTokenOutput, error) {
+		return oidc.CreateToken(ctx, &ssooidc.CreateTokenInput{
+			ClientId:     aws.String("mock-client"),
+			ClientSecret: aws.String("mock-client-secret"),
+			GrantType:    aws.String("urn:ietf:params:oauth:grant-type:device_code"),
+			DeviceCode:   aws.String("mock-device-code"),
+		})
+	}
+	assertMatchedCalls := func(t *testing.T, callsPath string) {
+		t.Helper()
+		calls, err := LoadCalls(callsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, call := range calls {
+			if !call.Matched {
+				t.Errorf("fixture-shaped call must be matched: %#v", call)
+			}
+		}
+	}
+
+	t.Run("expired token is permanent", func(t *testing.T) {
+		oidc, _, callsPath := newClients(t, MockError{
+			Service:   "ssooidc",
+			Operation: "CreateToken",
+			Code:      "ExpiredTokenException",
+			Message:   "mock token expired",
+			Status:    400,
+		})
+		for attempt := 1; attempt <= 2; attempt++ {
+			_, err := createToken(oidc)
+			var expired *ssooidctypes.ExpiredTokenException
+			if !errors.As(err, &expired) {
+				t.Fatalf("attempt %d error = %v, want ExpiredTokenException", attempt, err)
+			}
+			if aws.ToString(expired.Error_) != "expired_token" {
+				t.Errorf("error member = %q, want expired_token", aws.ToString(expired.Error_))
+			}
+			if aws.ToString(expired.Error_description) != "mock token expired" {
+				t.Errorf("error_description = %q, want the fixture message", aws.ToString(expired.Error_description))
+			}
+		}
+		assertMatchedCalls(t, callsPath)
+	})
+
+	t.Run("invalid grant honors one-shot Times", func(t *testing.T) {
+		oidc, _, callsPath := newClients(t, MockError{
+			Service:   "ssooidc",
+			Operation: "CreateToken",
+			Code:      "InvalidGrantException",
+			Message:   "mock grant rejected once",
+			Status:    400,
+			Times:     1,
+		})
+		_, err := createToken(oidc)
+		var invalidGrant *ssooidctypes.InvalidGrantException
+		if !errors.As(err, &invalidGrant) {
+			t.Fatalf("first CreateToken error = %v, want InvalidGrantException", err)
+		}
+		if aws.ToString(invalidGrant.Error_) != "invalid_grant" {
+			t.Errorf("error member = %q, want invalid_grant", aws.ToString(invalidGrant.Error_))
+		}
+		token, err := createToken(oidc)
+		if err != nil {
+			t.Fatalf("second CreateToken must succeed after the one-shot fixture: %v", err)
+		}
+		if aws.ToString(token.AccessToken) == "" {
+			t.Fatalf("second CreateToken returned no access token: %#v", token)
+		}
+		assertMatchedCalls(t, callsPath)
+	})
+
+	t.Run("unauthorized role listing", func(t *testing.T) {
+		oidc, portal, callsPath := newClients(t, MockError{
+			Service:   "sso",
+			Operation: "ListAccountRoles",
+			Code:      "UnauthorizedException",
+			Message:   "mock bearer token rejected",
+			Status:    401,
+		})
+		token, err := createToken(oidc)
+		if err != nil {
+			t.Fatalf("CreateToken: %v", err)
+		}
+		accounts, err := portal.ListAccounts(ctx, &sso.ListAccountsInput{AccessToken: token.AccessToken})
+		if err != nil {
+			t.Fatalf("ListAccounts must stay healthy: %v", err)
+		}
+		_, err = portal.ListAccountRoles(ctx, &sso.ListAccountRolesInput{
+			AccessToken: token.AccessToken,
+			AccountId:   accounts.AccountList[0].AccountId,
+		})
+		var unauthorized *ssotypes.UnauthorizedException
+		if !errors.As(err, &unauthorized) {
+			t.Fatalf("ListAccountRoles error = %v, want UnauthorizedException", err)
+		}
+		if unauthorized.ErrorMessage() != "mock bearer token rejected" {
+			t.Errorf("message = %q, want the fixture message", unauthorized.ErrorMessage())
+		}
+		assertMatchedCalls(t, callsPath)
+	})
+}
+
+// TestMockServerPaginatesSSOListings proves the SSOPageSize world knob pages
+// the portal listings with NextToken chaining: the REAL generated sso
+// paginators iterate the mock to completion, every page honors the knob's
+// size, and nothing is dropped or invented.
+func TestMockServerPaginatesSSOListings(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world.SSOPageSize = 2
+	for i := 2; i <= 5; i++ {
+		world.Accounts = append(world.Accounts, Account{
+			ID:   fmt.Sprintf("%012d", 222222222200+i),
+			Name: fmt.Sprintf("Mock%d", i),
+		})
+	}
+	callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+	server := httptest.NewServer(NewMockHandler(world, callsPath))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+
+	oidc := ssooidc.New(ssooidc.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: aws.String(server.URL)})
+	token, err := oidc.CreateToken(ctx, &ssooidc.CreateTokenInput{
+		ClientId:     aws.String("mock-client"),
+		ClientSecret: aws.String("mock-client-secret"),
+		GrantType:    aws.String("urn:ietf:params:oauth:grant-type:device_code"),
+		DeviceCode:   aws.String("mock-device-code"),
+	})
+	if err != nil {
+		t.Fatalf("CreateToken: %v", err)
+	}
+	portal := sso.New(sso.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: aws.String(server.URL)})
+
+	accountPager := sso.NewListAccountsPaginator(portal, &sso.ListAccountsInput{AccessToken: token.AccessToken})
+	var gotAccounts []string
+	accountPages := 0
+	for accountPager.HasMorePages() {
+		out, err := accountPager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("ListAccounts page %d: %v", accountPages+1, err)
+		}
+		if len(out.AccountList) == 0 || len(out.AccountList) > world.SSOPageSize {
+			t.Fatalf("page %d holds %d accounts, want 1..%d", accountPages+1, len(out.AccountList), world.SSOPageSize)
+		}
+		accountPages++
+		for _, info := range out.AccountList {
+			gotAccounts = append(gotAccounts, aws.ToString(info.AccountId))
+		}
+	}
+	if accountPages != 3 {
+		t.Errorf("account pages = %d, want 3 (5 accounts at size 2)", accountPages)
+	}
+	wantAccounts := make([]string, 0, len(world.Accounts))
+	for _, account := range world.Accounts {
+		wantAccounts = append(wantAccounts, account.ID)
+	}
+	if !slices.Equal(gotAccounts, wantAccounts) {
+		t.Errorf("paginated accounts = %v, want %v", gotAccounts, wantAccounts)
+	}
+
+	rolePager := sso.NewListAccountRolesPaginator(portal, &sso.ListAccountRolesInput{
+		AccessToken: token.AccessToken,
+		AccountId:   aws.String(world.Accounts[0].ID),
+	})
+	var gotRoles []string
+	rolePages := 0
+	for rolePager.HasMorePages() {
+		out, err := rolePager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("ListAccountRoles page %d: %v", rolePages+1, err)
+		}
+		if len(out.RoleList) == 0 || len(out.RoleList) > world.SSOPageSize {
+			t.Fatalf("role page %d holds %d roles, want 1..%d", rolePages+1, len(out.RoleList), world.SSOPageSize)
+		}
+		rolePages++
+		for _, role := range out.RoleList {
+			gotRoles = append(gotRoles, aws.ToString(role.RoleName))
+		}
+	}
+	if rolePages != 2 {
+		t.Errorf("role pages = %d, want 2 (3 roles at size 2)", rolePages)
+	}
+	if !slices.Equal(gotRoles, ssoMockRoleNames) {
+		t.Errorf("paginated roles = %v, want %v", gotRoles, ssoMockRoleNames)
+	}
+
+	calls, err := LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := CheckCalls(world, calls)
+	if len(report.Unmatched) != 0 || len(report.UnexpectedServices) != 0 {
+		t.Fatalf("paginated SSO calls must be matched and allowed: %#v", report)
+	}
+	if report.Observed["sso.ListAccounts"] != 3 || report.Observed["sso.ListAccountRoles"] != 2 {
+		t.Errorf("observed = %#v, want 3 ListAccounts and 2 ListAccountRoles", report.Observed)
+	}
+}
+
 // TestMockServerModelsCloudControlMutations drives create → poll → refresh,
 // update → poll → re-read, and delete → poll → vanish through the REAL
 // generated cloudcontrol.Client, proving the awsJson1.0 ProgressEvent wire
@@ -462,6 +766,217 @@ func TestMockServerModelsCloudControlMutations(t *testing.T) {
 		if report.Observed[key] == 0 {
 			t.Errorf("call report did not observe %s: %#v", key, report.Observed)
 		}
+	}
+}
+
+// TestMockServerShapesMutationStatusPolling proves the World.Mutation knob
+// through the REAL generated cloudcontrol.Client: InProgressPolls holds the
+// shaped number of IN_PROGRESS polls before SUCCESS, and a MutationFailure
+// terminates FAILED with the typed HandlerErrorCode and StatusMessage while
+// leaving the world's rows untouched.
+func TestMockServerShapesMutationStatusPolling(t *testing.T) {
+	ctx := context.Background()
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+	newWorld := func(t *testing.T, shaping *MutationShaping) (World, *cloudcontrol.Client) {
+		t.Helper()
+		world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileMutationCancel, CorpusDir: writeMiniCorpus(t)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		world.Mutation = shaping
+		server := httptest.NewServer(NewMockHandler(world, filepath.Join(t.TempDir(), "calls.jsonl")))
+		t.Cleanup(server.Close)
+		cc := cloudcontrol.New(cloudcontrol.Options{Region: "us-east-1", Credentials: creds, BaseEndpoint: aws.String(server.URL)})
+		return world, cc
+	}
+	poll := func(t *testing.T, cc *cloudcontrol.Client, token *string) cctypes.ProgressEvent {
+		t.Helper()
+		out, err := cc.GetResourceRequestStatus(ctx, &cloudcontrol.GetResourceRequestStatusInput{RequestToken: token})
+		if err != nil {
+			t.Fatalf("GetResourceRequestStatus: %v", err)
+		}
+		return *out.ProgressEvent
+	}
+
+	t.Run("in-progress polls before success", func(t *testing.T) {
+		world, cc := newWorld(t, &MutationShaping{InProgressPolls: 2})
+		typeName := world.Oracle.ActiveType
+		idName := testSchemaPrimaryIdentifier(t, world, typeName)
+		created, err := cc.CreateResource(ctx, &cloudcontrol.CreateResourceInput{
+			TypeName:     aws.String(typeName),
+			DesiredState: aws.String(fmt.Sprintf(`{"%s":"poll-shaped","Name":"poll-shaped"}`, idName)),
+		})
+		if err != nil {
+			t.Fatalf("CreateResource: %v", err)
+		}
+		token := created.ProgressEvent.RequestToken
+		for i := 1; i <= 2; i++ {
+			if event := poll(t, cc, token); event.OperationStatus != cctypes.OperationStatusInProgress {
+				t.Fatalf("poll %d status = %v, want IN_PROGRESS", i, event.OperationStatus)
+			}
+		}
+		final := poll(t, cc, token)
+		if final.OperationStatus != cctypes.OperationStatusSuccess {
+			t.Fatalf("terminal poll status = %v, want SUCCESS", final.OperationStatus)
+		}
+		if aws.ToString(final.Identifier) != "poll-shaped" {
+			t.Errorf("terminal identifier = %q, want poll-shaped", aws.ToString(final.Identifier))
+		}
+	})
+
+	t.Run("failure terminates FAILED and leaves rows untouched", func(t *testing.T) {
+		world, cc := newWorld(t, &MutationShaping{
+			InProgressPolls: 1,
+			Failures: []MutationFailure{{
+				Operation: string(cctypes.OperationDelete),
+				ErrorCode: string(cctypes.HandlerErrorCodeGeneralServiceException),
+				Message:   "mock handler refused the delete",
+			}},
+		})
+		typeName := world.Oracle.ActiveType
+		target := world.Oracle.Identifiers[0]
+		deleted, err := cc.DeleteResource(ctx, &cloudcontrol.DeleteResourceInput{
+			TypeName:   aws.String(typeName),
+			Identifier: aws.String(target),
+		})
+		if err != nil {
+			t.Fatalf("DeleteResource: %v", err)
+		}
+		if deleted.ProgressEvent.OperationStatus != cctypes.OperationStatusInProgress {
+			t.Fatalf("accept status = %v, want IN_PROGRESS", deleted.ProgressEvent.OperationStatus)
+		}
+		token := deleted.ProgressEvent.RequestToken
+		if event := poll(t, cc, token); event.OperationStatus != cctypes.OperationStatusInProgress {
+			t.Fatalf("first poll status = %v, want IN_PROGRESS", event.OperationStatus)
+		}
+		final := poll(t, cc, token)
+		if final.OperationStatus != cctypes.OperationStatusFailed {
+			t.Fatalf("terminal poll status = %v, want FAILED", final.OperationStatus)
+		}
+		if final.ErrorCode != cctypes.HandlerErrorCodeGeneralServiceException {
+			t.Errorf("error code = %v, want GeneralServiceException", final.ErrorCode)
+		}
+		if aws.ToString(final.StatusMessage) != "mock handler refused the delete" {
+			t.Errorf("status message = %q, want the shaped message", aws.ToString(final.StatusMessage))
+		}
+		// The failed delete must not have removed the row.
+		got, err := cc.GetResource(ctx, &cloudcontrol.GetResourceInput{
+			TypeName:   aws.String(typeName),
+			Identifier: aws.String(target),
+		})
+		if err != nil {
+			t.Fatalf("GetResource after failed delete: %v", err)
+		}
+		if aws.ToString(got.ResourceDescription.Identifier) != target {
+			t.Errorf("surviving identifier = %q, want %s", aws.ToString(got.ResourceDescription.Identifier), target)
+		}
+		listOut, err := cc.ListResources(ctx, &cloudcontrol.ListResourcesInput{TypeName: aws.String(typeName)})
+		if err != nil {
+			t.Fatalf("ListResources after failed delete: %v", err)
+		}
+		var present bool
+		for _, rd := range listOut.ResourceDescriptions {
+			if aws.ToString(rd.Identifier) == target {
+				present = true
+			}
+		}
+		if !present {
+			t.Errorf("failed delete removed %s from the listing", target)
+		}
+	})
+
+	t.Run("failure matches only its operation", func(t *testing.T) {
+		world, cc := newWorld(t, &MutationShaping{
+			Failures: []MutationFailure{{
+				Operation: string(cctypes.OperationUpdate),
+				ErrorCode: string(cctypes.HandlerErrorCodeNotUpdatable),
+				Message:   "mock type is not updatable",
+			}},
+		})
+		typeName := world.Oracle.ActiveType
+		target := world.Oracle.Identifiers[0]
+		// UPDATE is shaped to fail…
+		updated, err := cc.UpdateResource(ctx, &cloudcontrol.UpdateResourceInput{
+			TypeName:      aws.String(typeName),
+			Identifier:    aws.String(target),
+			PatchDocument: aws.String(`[{"op":"replace","path":"/Name","value":"renamed"}]`),
+		})
+		if err != nil {
+			t.Fatalf("UpdateResource: %v", err)
+		}
+		final := poll(t, cc, updated.ProgressEvent.RequestToken)
+		if final.OperationStatus != cctypes.OperationStatusFailed || final.ErrorCode != cctypes.HandlerErrorCodeNotUpdatable {
+			t.Fatalf("update terminal = %v/%v, want FAILED NotUpdatable", final.OperationStatus, final.ErrorCode)
+		}
+		// …while DELETE still succeeds untouched.
+		deleted, err := cc.DeleteResource(ctx, &cloudcontrol.DeleteResourceInput{
+			TypeName:   aws.String(typeName),
+			Identifier: aws.String(target),
+		})
+		if err != nil {
+			t.Fatalf("DeleteResource: %v", err)
+		}
+		if event := poll(t, cc, deleted.ProgressEvent.RequestToken); event.OperationStatus != cctypes.OperationStatusSuccess {
+			t.Fatalf("delete terminal = %v, want SUCCESS", event.OperationStatus)
+		}
+	})
+}
+
+// TestMockServerHandlesConcurrentMutations hammers the mock with parallel
+// deletes and listings through the real client — the app's delete batch
+// issues mutations concurrently, and an unguarded full-World copy in the
+// request path raced with the copy-on-write row rewrites (caught by the
+// integration tier; this is the package-level -race regression guard).
+func TestMockServerHandlesConcurrentMutations(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileMutationCancel, RowsPerType: 8, CorpusDir: writeMiniCorpus(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(NewMockHandler(world, filepath.Join(t.TempDir(), "calls.jsonl")))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+	cc := cloudcontrol.New(cloudcontrol.Options{Region: "us-east-1", Credentials: creds, BaseEndpoint: aws.String(server.URL)})
+	typeName := world.Oracle.ActiveType
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 2*len(world.Oracle.Identifiers))
+	for _, id := range world.Oracle.Identifiers {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			out, err := cc.DeleteResource(ctx, &cloudcontrol.DeleteResourceInput{
+				TypeName:   aws.String(typeName),
+				Identifier: aws.String(id),
+			})
+			if err != nil {
+				errs <- fmt.Errorf("delete %s: %w", id, err)
+				return
+			}
+			if _, err := cc.GetResourceRequestStatus(ctx, &cloudcontrol.GetResourceRequestStatusInput{
+				RequestToken: out.ProgressEvent.RequestToken,
+			}); err != nil {
+				errs <- fmt.Errorf("poll %s: %w", id, err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if _, err := cc.ListResources(ctx, &cloudcontrol.ListResourcesInput{TypeName: aws.String(typeName)}); err != nil {
+				errs <- fmt.Errorf("list during delete of %s: %w", id, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	out, err := cc.ListResources(ctx, &cloudcontrol.ListResourcesInput{TypeName: aws.String(typeName)})
+	if err != nil {
+		t.Fatalf("final ListResources: %v", err)
+	}
+	if len(out.ResourceDescriptions) != 0 {
+		t.Errorf("%d rows survived the concurrent deletes, want 0", len(out.ResourceDescriptions))
 	}
 }
 

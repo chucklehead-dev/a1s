@@ -96,6 +96,45 @@ func TestDemoProfilePrefersPhotogenicTypes(t *testing.T) {
 	}
 }
 
+// TestGenerateProvisioningVariants asserts the ProvisioningVariants knob
+// relabels fixture provisioning behaviors deterministically and appends the
+// schema-less type; the mock-side decode proof lives in mock_test.go.
+func TestGenerateProvisioningVariants(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 9, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t), ProvisioningVariants: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertWorldWellFormed(t, world)
+	if len(world.Schemas) != 4 {
+		t.Fatalf("schemas = %d, want 3 corpus types plus the schema-less type", len(world.Schemas))
+	}
+	if got := world.Schemas[0].ProvisioningType; got != "FULLY_MUTABLE" {
+		t.Errorf("active type provisioning = %q, want FULLY_MUTABLE", got)
+	}
+	if got := world.Schemas[1].ProvisioningType; got != "IMMUTABLE" {
+		t.Errorf("second type provisioning = %q, want IMMUTABLE", got)
+	}
+	if got := world.Schemas[2].ProvisioningType; got != "NON_PROVISIONABLE" {
+		t.Errorf("third type provisioning = %q, want NON_PROVISIONABLE", got)
+	}
+	last := world.Schemas[3]
+	if last.TypeName != SchemalessTypeName || last.Schema != "" {
+		t.Errorf("schema-less fixture = %#v, want %s with no schema document", last, SchemalessTypeName)
+	}
+	if world.Oracle.Aliases["schemaless"] != SchemalessTypeName {
+		t.Errorf("aliases = %#v, want schemaless → %s", world.Oracle.Aliases, SchemalessTypeName)
+	}
+	var schemalessListed bool
+	for _, rt := range world.ResourceTypes {
+		if rt.TypeName == SchemalessTypeName {
+			schemalessListed = true
+		}
+	}
+	if !schemalessListed {
+		t.Errorf("resource types %#v do not include the schema-less type", world.ResourceTypes)
+	}
+}
+
 func TestMaterializeWritesScenarioConfigAndOracle(t *testing.T) {
 	dir := writeMiniCorpus(t)
 	world, err := Generate(GenerateOptions{Seed: 7, Profile: ProfilePromptAliases, CorpusDir: dir})
@@ -143,7 +182,9 @@ func assertWorldWellFormed(t interface{ Fatalf(string, ...any) }, world World) {
 	schemaByType := map[string]bool{}
 	for _, schema := range world.Schemas {
 		schemaByType[schema.TypeName] = true
-		if !json.Valid([]byte(schema.Schema)) {
+		// A fixture may model a schema-less registry type (DescribeType
+		// returns no Schema document); a present schema must be valid JSON.
+		if schema.Schema != "" && !json.Valid([]byte(schema.Schema)) {
 			t.Fatalf("schema for %s is not JSON", schema.TypeName)
 		}
 	}
