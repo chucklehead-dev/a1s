@@ -65,7 +65,20 @@ const (
 	DefaultBulkWarningInitialThreshold    = 1000
 	DefaultBulkWarningThresholdMultiplier = 10
 	maxChainedAssumeRoleDurationSeconds   = int32(3600)
+	// DefaultS3MaxViewBytes is the object-view size cap when s3.maxViewBytes is
+	// unset: 5 MiB (clarification C-5). The `o` viewer refuses objects above it.
+	DefaultS3MaxViewBytes int64 = 5 << 20
 )
+
+// S3Config resolves the S3 object-browser tuning: a non-positive maxViewBytes
+// falls back to the 5 MiB default so the cap is always usable.
+func (c Config) S3Config() S3Config {
+	cfg := S3Config{MaxViewBytes: c.S3.MaxViewBytes}
+	if cfg.MaxViewBytes <= 0 {
+		cfg.MaxViewBytes = DefaultS3MaxViewBytes
+	}
+	return cfg
+}
 
 func defaultDeleteConfig() DeleteConfig {
 	return DeleteConfig{

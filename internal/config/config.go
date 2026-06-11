@@ -46,6 +46,9 @@ type Config struct {
 	BulkWarnings BulkWarningSettings `yaml:"bulkWarnings,omitempty"`
 	// Delete supplies defaults for marked-row delete batches.
 	Delete DeleteSettings `yaml:"delete,omitempty"`
+	// S3 supplies the S3 object-browser tuning (the object-view size cap). Zero
+	// fields fall back to the built-in defaults via S3Config().
+	S3 S3Settings `yaml:"s3,omitempty"`
 	// Views is the user's per-resource-type view definition (k9s views.yaml
 	// style), keyed by the CloudFormation type name (e.g. "AWS::S3::Bucket").
 	// Absent types fall back to the caller's defaults. Replaces the former bare
@@ -252,6 +255,20 @@ type DeleteSettings struct {
 type DeleteConfig struct {
 	ParallelChunkSize          int
 	IgnoreFurtherErrorsDefault bool
+}
+
+// S3Settings is the persisted form of the S3 object-browser tuning. S3Config()
+// resolves it into the consumed form, filling unset (zero) fields from the
+// built-in defaults — currently only the object-view size cap (maxViewBytes).
+type S3Settings struct {
+	// MaxViewBytes caps the object the `o` viewer will fetch and render inline.
+	// Objects larger than this are refused with a status hint to export instead.
+	// Zero falls back to DefaultS3MaxViewBytes (5 MiB).
+	MaxViewBytes int64 `yaml:"maxViewBytes,omitempty"`
+}
+
+type S3Config struct {
+	MaxViewBytes int64
 }
 
 // Theme is the optional, persisted inline override of the TUI color palette —
