@@ -119,7 +119,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm":
 		return signingName, signingName, region
 	}
 	switch operation {
@@ -134,6 +134,8 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "logs", signingName, region
 	case "LookupEvents":
 		return "cloudtrail", signingName, region
+	case "DescribeInstanceInformation", "StartSession":
+		return "ssm", signingName, region
 	default:
 		return signingName, signingName, region
 	}
@@ -195,6 +197,10 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.filterLogEvents(w, world, region, params)
 	case "cloudtrail.LookupEvents":
 		return s.lookupTrailEvents(w, world, region, params)
+	case "ssm.DescribeInstanceInformation":
+		return s.describeInstanceInformation(w, world, region, params)
+	case "ssm.StartSession":
+		return s.startSSMSession(w, world, region, params)
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":
