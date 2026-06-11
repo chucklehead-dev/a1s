@@ -9,6 +9,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svckinesiscomp "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
@@ -67,6 +68,7 @@ const (
 	overlayInvoke
 	overlayKinesisShards
 	overlayHelp
+	overlayDynamo
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -99,6 +101,7 @@ type model struct {
 	lambdaInvoke        invoke.Component         // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
 	kinesisTable        svckinesiscomp.Component // the kinesis cluster (internal/app/svc/kinesis): shard table + tail
 	kinesisProduce      kinesisProduce           // produce flow state (p from Kinesis stream pane)
+	dynamoViewer        svcdynamo.Component      // the DynamoDB cluster (internal/app/svc/dynamodb): table viewer + item editor
 	typeStore           *typecache.Cache         // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache        // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
@@ -210,6 +213,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.kinesisTable = svckinesiscomp.New(svckinesiscomp.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.dynamoViewer = svcdynamo.New(svcdynamo.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

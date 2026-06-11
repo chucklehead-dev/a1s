@@ -172,6 +172,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"EC2", 1},                     // session
 		{"Lambda", 1},                  // invoke
 		{"Kinesis", 1},                 // shard table (enter on stream row)
+		{"DynamoDB", 1},                // table viewer (enter on table row)
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)

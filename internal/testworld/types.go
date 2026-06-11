@@ -113,6 +113,12 @@ type World struct {
 	KinesisShards  []KinesisShardFixture  `json:"kinesisShards,omitempty"`
 	KinesisRecords []KinesisRecordFixture `json:"kinesisRecords,omitempty"`
 	Errors         []MockError            `json:"errors,omitempty"`
+	// DynamoTables back DynamoDB operations: DescribeTable, Query, Scan,
+	// PutItem, DeleteItem, GetItem. Each table fixture carries its key schema,
+	// GSIs, and items. The mock models single-table operations; transactions and
+	// batch operations are not modeled. Mutations (PutItem, DeleteItem) rewrite
+	// the item set copy-on-write under mu.
+	DynamoTables []DynamoTableFixture `json:"dynamoTables,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -260,6 +266,50 @@ type SSMInstanceFixture struct {
 	AgentVersion string `json:"agentVersion,omitempty"`
 }
 
+// DynamoTableFixture is one DynamoDB table served by the mock. Items are
+// stored as AttributeValue wire JSON (the DynamoDB JSON format: {"S": "val"},
+// {"N": "42"}, etc.) for exact SDK-deserialized fidelity. The key schema
+// mirrors the DescribeTable output; GSIs are optional. Items is a slice of
+// attribute maps, each map value being a raw DynamoDB AttributeValue JSON
+// object ({"S":"..."}, {"N":"..."}, {"BOOL":true}, {"NULL":true}, etc.).
+type DynamoTableFixture struct {
+	Region string `json:"region"`
+	// TableName matches the CloudFormation resource identifier (the "name" in
+	// the CloudControl Properties document).
+	TableName string              `json:"tableName"`
+	PK        string              `json:"pk"`
+	PKType    string              `json:"pkType"` // "S", "N", or "B"
+	SK        string              `json:"sk,omitempty"`
+	SKType    string              `json:"skType,omitempty"`
+	GSIs      []DynamoGSIFixture  `json:"gsis,omitempty"`
+	Items     []DynamoItemFixture `json:"items,omitempty"`
+}
+
+// DynamoGSIFixture is one GSI on a DynamoDB table fixture.
+type DynamoGSIFixture struct {
+	Name   string `json:"name"`
+	PK     string `json:"pk"`
+	PKType string `json:"pkType"`
+	SK     string `json:"sk,omitempty"`
+	SKType string `json:"skType,omitempty"`
+}
+
+// DynamoItemFixture is one item in a DynamoDB table fixture. Attrs is a map
+// of attribute name → DynamoDB JSON attribute value wire object.
+// Example: {"pk": {"S": "user#1"}, "sk": {"S": "profile"}, "age": {"N": "30"}}
+type DynamoItemFixture struct {
+	Attrs map[string]any `json:"attrs"`
+}
+
+// DynamoTableOracle is the oracle for one DynamoDB table's expected state,
+// carried in Oracle.DynamoTables for integration assertions.
+type DynamoTableOracle struct {
+	TableName string   `json:"tableName"`
+	PK        string   `json:"pk"`
+	SK        string   `json:"sk,omitempty"`
+	ItemKeys  []string `json:"itemKeys"` // canonical PK values in fixture order
+}
+
 // LambdaFunctionFixture is one Lambda function served by lambda:Invoke.
 // The mock echoes the request payload as the response payload. FunctionError,
 // when non-empty, is a lambda/types.State enum-shaped error ("Handled" or
@@ -332,6 +382,10 @@ type Oracle struct {
 	// active type, in catalog order — the oracle for which charts the metrics
 	// pane shows. Present only when the active type is metrics-catalogued.
 	MetricChartLabels []string `json:"metricChartLabels,omitempty"`
+	// DynamoTables is the expected DynamoDB table state for integration
+	// assertions in the DynamoDB viewer tests. Present only in worlds that
+	// carry DynamoTables fixtures.
+	DynamoTables []DynamoTableOracle `json:"dynamoTables,omitempty"`
 }
 
 type CallRecord struct {

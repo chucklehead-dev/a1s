@@ -7,6 +7,8 @@ package main
 // key prevents events from a previous scope from marking current rows).
 
 import (
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 )
 
@@ -39,4 +41,16 @@ func (m *model) handleWatchEventsMarker(msg streams.WatchEventsMsg) {
 		return
 	}
 	m.browse.List.MarkStale(m, ids)
+}
+
+// handleWatchEvents raises the change-watch badge for new CloudTrail events and
+// marks loaded rows those events touched. Split from Update to hold its funlen
+// budget; both effects share the WatchEventsMsg.
+func (m *model) handleWatchEvents(msg streams.WatchEventsMsg) tea.Cmd {
+	// Badge: count new management events and raise the status badge.
+	m.streams.HandleWatchEvents(msg)
+	// Row-staleness marker: intersect event Resources[] against loaded rows
+	// for the active type; mark hits with a dim "·" in the identifier cell.
+	m.handleWatchEventsMarker(msg)
+	return nil
 }
