@@ -80,6 +80,7 @@ Browse resources:
 - Use arrows or `h`/`j`/`k`/`l` to move through rows.
 - Press `y` to open the selected resource as YAML; `/` inside the detail view
   searches the YAML (`n`/`N` jump between matches).
+- Press `Y` to copy the selected row's identifier to the clipboard.
 - Press `/` to filter the active resource table. Filters have modes: plain
   text is a case-insensitive substring, `re:` is a regex, `~` is a fuzzy
   subsequence match, and a leading `!` inverts any of them.
@@ -91,9 +92,13 @@ Browse resources:
 - Press `ctrl+s` to save or export.
 - Recall earlier palette commands and filter queries with up/down — both
   prompts keep a per-session history.
+- Press `?` to open the fullscreen help screen (grouped by General, Resource
+  Table, and service-specific sections).
 - Run `q!` from the command palette to quit.
 
 ![Row marks, live filtering, the column picker, and YAML detail](docs/demo/browse.gif)
+
+![Fullscreen help screen](docs/demo/help.gif)
 
 Press `o` to open the selected resource's related references; `enter` on a
 jumpable row peeks the referenced resource read-only, and peeks chain.
@@ -108,7 +113,45 @@ CloudTrail event history. `[`/`]` widen and narrow the time window.
 
 While a scope is active, a1s watches its CloudTrail event history in the
 background and raises a `● N changes` badge when something in the scope
-changes; run `:changes` to open the scope-wide change feed.
+changes; run `:changes` to open the scope-wide change feed. Rows that were
+touched by a recent change event are marked with a `·` staleness dot in the
+table until they are refreshed.
+
+## Lambda Invoke
+
+Press `i` on an `AWS::Lambda::Function` row to invoke the function. a1s opens
+the payload in `$EDITOR` as a JSON file (defaulting to `{}`); save and quit to
+advance to the confirmation modal, which shows the function name, payload
+size, and invocation type (`RequestResponse` or `Event`, toggled with `t`).
+Press `y` to invoke. The result view shows the HTTP status, any function error,
+the response payload, and the CloudWatch log tail. Press `l` from the result
+view to jump directly to the function's CloudWatch logs.
+
+![Lambda payload editor, confirmation, and result view](docs/demo/invoke.gif)
+
+## CloudWatch Metrics
+
+Press `M` on any row whose resource type has catalogued metrics to open a 2×2
+sparkline grid for that resource. The grid shows up to four preset metrics
+(Invocations/Errors/Duration/Throttles for Lambda, CPU/network for EC2, and so
+on) loaded in one batched call. Use `[` to widen the time window (1h → 3h →
+24h → 7d), `]` to narrow it, and `r` to refresh. Press `esc` to close.
+
+![2×2 metrics sparklines for a Lambda function](docs/demo/metrics.gif)
+
+## SSM Sessions
+
+Press `!` on an `AWS::EC2::Instance` row to start an SSM Session Manager
+session for that instance. a1s verifies that the instance is SSM-managed, then
+lets you choose between an interactive shell or a port-forwarding session. A
+port-forwarding session prompts for local and remote ports. Press `y` on the
+confirmation modal to start the session; a1s calls `ssm:StartSession` and
+hands the terminal over to the `session-manager-plugin` binary for the duration
+of the session.
+
+SSM sessions require the `session-manager-plugin` binary on `PATH`. Install it
+from the [AWS documentation](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
+SSM sessions are blocked in read-only mode.
 
 ## Views
 

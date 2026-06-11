@@ -28,12 +28,12 @@ for tool in vhs ttyd ffmpeg; do
 done
 
 # Tape order matters:
-#   - theme, streams, tags use the shared demo world.
+#   - theme, streams, tags, help, metrics, invoke use the shared demo world.
 #   - mutate.tape writes a new row into the (in-memory) mock world, so it
 #     records last among demo-world tapes.
 #   - fresh-config tapes (scopes, sso) never touch the shared scenario config.
 #   - related.tape uses the separate relation-pair world.
-demo_tapes=(browse theme streams scopes sso edit-cancel tags mutate)
+demo_tapes=(browse theme streams help metrics invoke scopes sso edit-cancel tags mutate)
 related_tapes=(related)
 
 "$script_dir/start-demo-world.sh" "$@"

@@ -58,8 +58,14 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if len(world.Regions) != 1 {
 		t.Errorf("regions = %v, want a single region", world.Regions)
 	}
-	if len(world.ResourceTypes) != 1 {
-		t.Errorf("types = %d, want one photogenic type", len(world.ResourceTypes))
+	// Demo worlds carry two types: one primary photogenic type (the active
+	// type) plus the synthetic AWS::Lambda::Function secondary type for the
+	// invoke demo recording.
+	if len(world.ResourceTypes) != 2 {
+		t.Errorf("types = %d, want 2 (primary + Lambda secondary)", len(world.ResourceTypes))
+	}
+	if world.ResourceTypes[len(world.ResourceTypes)-1].TypeName != "AWS::Lambda::Function" {
+		t.Errorf("last type = %q, want AWS::Lambda::Function secondary", world.ResourceTypes[len(world.ResourceTypes)-1].TypeName)
 	}
 	if got := len(world.Oracle.Identifiers); got != 8 {
 		t.Errorf("rows = %d, want 8", got)
