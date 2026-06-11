@@ -65,6 +65,9 @@ type Host interface {
 	// ApplyColumns commits a column selection: live table columns, persisted
 	// per-type choice, prefetch reclassification, row rebuild, picker close.
 	ApplyColumns(cols []string) tea.Cmd
+	// SaveSort persists the list's local sort ("Column:asc"/"Column:desc",
+	// "" for arrival order) into the active type's view definition.
+	SaveSort(sort string)
 	// Reload re-pages the current (scope, type) from page 1.
 	Reload() tea.Cmd
 	// ReportAWSError surfaces err in the shared error modal with the

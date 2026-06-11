@@ -169,7 +169,10 @@ func (s *ListScreen) EnsureDetails(h Host) tea.Cmd {
 	if !h.Session().ShouldPrefetchDetails(h.Snapshot().TypeName) {
 		return nil
 	}
-	indexes := s.filteredRowIndexes(s.columnWindow(), s.Rows)
+	// Displayed order (filtered + sorted): the cursor is a position in the
+	// DISPLAYED rows, so the detail window must be mapped through the same
+	// projection or a sorted list would prefetch the wrong rows.
+	indexes := s.displayedRowIndexes(s.columnWindow(), s.Rows)
 	if len(indexes) == 0 {
 		return nil
 	}

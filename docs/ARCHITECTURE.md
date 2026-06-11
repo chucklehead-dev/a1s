@@ -76,7 +76,7 @@ still not independent Bubble Tea models — but the browse cluster (resource
 list, detail, filter, column picker) now lives in `internal/app/browse` behind
 a deliberate facade instead of `*model`:
 
-- `browse.Host` is the root model's 14-method facade (implemented in
+- `browse.Host` is the root model's 15-method facade (implemented in
   `cmd/a1s/browse_host.go`, compile-asserted). Every method is a one-line
   delegation to an existing model method; growth beyond that is facade leak
   and a signal the boundary is wrong.

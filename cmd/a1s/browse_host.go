@@ -55,6 +55,8 @@ func (m *model) GoBack() tea.Cmd { return m.goBack() }
 
 func (m *model) ApplyColumns(cols []string) tea.Cmd { return m.applyColumns(cols) }
 
+func (m *model) SaveSort(sort string) { m.persistSortColumn(sort) }
+
 func (m *model) Reload() tea.Cmd { return m.reloadResourceList() }
 
 func (m *model) ReportAWSError(operation string, scope browse.Scope, identifier string, err error) {

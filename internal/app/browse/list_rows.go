@@ -184,7 +184,7 @@ func (s *ListScreen) setTable(h Host, cols []table.Column, rows []table.Row) {
 	}
 	s.clampColumnOffset()
 	window := s.columnWindow()
-	indexes := s.filteredRowIndexes(window, rows)
+	indexes := s.displayedRowIndexes(window, rows)
 	s.Tbl.SetData(window.columns, s.visibleRowsForIndexes(rows, window, indexes), s.rowKeysForIndexes(h, indexes))
 }
 

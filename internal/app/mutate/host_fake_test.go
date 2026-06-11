@@ -84,6 +84,7 @@ func (f *fakeHost) SetBusy(busy bool) tea.Cmd {
 func (f *fakeHost) Navigate(surface browse.Surface)    {}
 func (f *fakeHost) GoBack() tea.Cmd                    { f.goBacks++; return nil }
 func (f *fakeHost) ApplyColumns(cols []string) tea.Cmd { return nil }
+func (f *fakeHost) SaveSort(sort string)               {}
 func (f *fakeHost) Reload() tea.Cmd                    { f.reloads++; return nil }
 func (f *fakeHost) ReportAWSError(operation string, scope browse.Scope, identifier string, err error) {
 	f.shownErrs = append(f.shownErrs, operation+": "+err.Error())

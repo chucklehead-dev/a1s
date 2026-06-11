@@ -204,6 +204,41 @@ var viewCases = []viewCase{
 		}
 		return step(m, pageMsg(m, ids, props))
 	}},
+	{"list", "sorted_asc", func(t *testing.T) model {
+		// Digit 3 addresses the second data column (State): ascending sort
+		// reorders the displayed rows (pending < running < stopped) and the
+		// header shows the ↑ indicator on State.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.browse.List.Cols = []string{"Arn", "State"}
+		m.propagateSize()
+		m.browse.List.Reset()
+		ids := []string{"i-aaa", "i-bbb", "i-ccc"}
+		props := []string{
+			`{"InstanceId":"i-aaa","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-aaa","State":"stopped"}`,
+			`{"InstanceId":"i-bbb","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-bbb","State":"running"}`,
+			`{"InstanceId":"i-ccc","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-ccc","State":"pending"}`,
+		}
+		m = step(m, pageMsg(m, ids, props))
+		return step(m, hotkey('3'))
+	}},
+	{"list", "sorted_desc", func(t *testing.T) model {
+		// A second press flips to descending: order reverses and the header
+		// indicator flips to ↓.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.browse.List.Cols = []string{"Arn", "State"}
+		m.propagateSize()
+		m.browse.List.Reset()
+		ids := []string{"i-aaa", "i-bbb", "i-ccc"}
+		props := []string{
+			`{"InstanceId":"i-aaa","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-aaa","State":"stopped"}`,
+			`{"InstanceId":"i-bbb","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-bbb","State":"running"}`,
+			`{"InstanceId":"i-ccc","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-ccc","State":"pending"}`,
+		}
+		m = step(m, pageMsg(m, ids, props))
+		return drive(m, hotkey('3'), hotkey('3'))
+	}},
 	{"list", "long_value", func(t *testing.T) model {
 		// A very long Arn exercises column truncation by the table at width 100.
 		m := withSession(newTestModel(t))

@@ -1088,6 +1088,37 @@ rule ChooseResourceColumns {
         -- as a resource property column.
 }
 
+rule CycleResourceSort {
+    when: CycleResourceSort(operator, resource_type, column)
+
+    let view = ResourceView{resource_type}
+
+    ensures:
+        if exists view:
+            view.sort_column = cycled_sort_column(view.sort_column, column)
+        else:
+            ResourceView.created(resource_type: resource_type, sort_column: cycled_sort_column("", column))
+        ResourceListingSorted(resource_type: resource_type)
+
+    @guidance
+        -- Plain digit keys 1-0 over the resource table pick the sort column by
+        -- its position among the visible columns of the current horizontal
+        -- window: 1 is Identifier, 2 the first visible data column, 0 the
+        -- tenth; the mark column never counts. Repeating the digit of the
+        -- sorted column cycles ascending -> descending -> cleared (arrival
+        -- order); a different digit starts that column ascending.
+        -- The sort is a stable, presentation-layer permutation re-applied as
+        -- pages land and details patch: no row is lost or invented, ties and
+        -- the cleared state keep arrival order, and empty cells sort last in
+        -- both directions. Cells compare numerically when both parse as
+        -- numbers, else case-insensitively. The sorted column's header shows
+        -- an up/down direction indicator. The state persists immediately as
+        -- the view definition's sort_column ("Column:asc"/"Column:desc",
+        -- cleared when cycled off) and is restored when the type's table is
+        -- next opened; a persisted column outside the current selection is
+        -- ignored — arrival order — rather than an error.
+}
+
 rule FilterResourceListing {
     when: FilterResourceListing(operator, query)
     ensures: ResourceListingFiltered(query: query)
@@ -1863,6 +1894,7 @@ surface ResourceBrowser {
         RunBuiltInCommand(operator, command)
         OpenResourceDetail(operator, resource)
         ChooseResourceColumns(operator, resource.resource_type, columns)
+        CycleResourceSort(operator, resource.resource_type, column)
         FilterResourceListing(operator, query)
         ToggleResourceMark(operator, resource)
         MarkResourceRange(operator, anchor, cursor)

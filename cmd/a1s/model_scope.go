@@ -135,6 +135,15 @@ func (m *model) applyColumns(cols []string) tea.Cmd {
 	return m.browse.List.EnsureDetails(m)
 }
 
+// persistSortColumn stores the list's local sort ("Column:asc"/"Column:desc",
+// "" clears) in the active type's view definition.
+func (m *model) persistSortColumn(sort string) {
+	view := m.cfg.View(m.aws.typeName)
+	view.SortColumn = sort
+	m.cfg.SetView(m.aws.typeName, view)
+	m.persistConfig()
+}
+
 // schemaKey identifies a (scope, type) pair for the session schema cache.
 func (m *model) schemaKey(typeName string) string {
 	return schemaKeyForScope(m.browseScope(), typeName)
@@ -222,6 +231,9 @@ func (m *model) startResourceList() tea.Cmd {
 	m.resetFetch()
 	m.groupBrowse.listingErrors = nil
 	m.browse.List.Cols = m.columnsForActiveScope(m.aws.typeName)
+	// Restore the persisted local sort AFTER Cols: SetSavedSort validates the
+	// saved column against the current selection.
+	m.browse.List.SetSavedSort(m.cfg.View(m.aws.typeName).SortColumn)
 	m.browse.List.ScopeFallback = m.browseScope()
 	m.browse.List.FilterQuery = ""
 	m.browse.List.ShowGroupOrigins = m.activeGroupScopeID != ""

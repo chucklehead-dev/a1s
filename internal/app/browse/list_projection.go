@@ -9,6 +9,9 @@ import (
 type columnWindowSpec struct {
 	columns []table.Column
 	indexes []int
+	// names carries each visible column's raw identity (no sort indicator),
+	// "" for the mark column. CycleSort maps digit positions over it.
+	names []string
 }
 
 const minDataColumnWidth = 8
@@ -17,11 +20,13 @@ func (s *ListScreen) columnWindow() columnWindowSpec {
 	width := s.tableWidth()
 	indexes := []int{}
 	columns := []table.Column{}
+	names := []string{}
 	rowOffset := 0
 	markWidth := 0
 	if s.showMarkColumn() {
 		columns = append(columns, table.Column{Title: "M", Width: 1})
 		indexes = append(indexes, 0)
+		names = append(names, "")
 		rowOffset = 1
 		markWidth = 1
 	}
@@ -39,20 +44,22 @@ func (s *ListScreen) columnWindow() columnWindowSpec {
 			idWidth = 1
 		}
 	}
-	columns = append(columns, table.Column{Title: "Identifier", Width: idWidth})
+	columns = append(columns, table.Column{Title: s.sortIndicatorTitle(ImplicitIdentifierColumn), Width: idWidth})
 	indexes = append(indexes, rowOffset)
+	names = append(names, ImplicitIdentifierColumn)
 	if len(s.Cols) == 0 {
-		return columnWindowSpec{columns: columns, indexes: indexes}
+		return columnWindowSpec{columns: columns, indexes: indexes, names: names}
 	}
 	offset := s.clampedColumnOffset()
 	remaining := len(s.Cols) - offset
 	visible := visibleDataColumnCount(width-markWidth-idWidth, remaining)
 	for i, colWidth := range distributeDataColumnWidths(width-markWidth-idWidth, visible) {
 		colIdx := offset + i
-		columns = append(columns, table.Column{Title: s.Cols[colIdx], Width: colWidth})
+		columns = append(columns, table.Column{Title: s.sortIndicatorTitle(s.Cols[colIdx]), Width: colWidth})
 		indexes = append(indexes, rowOffset+1+colIdx)
+		names = append(names, s.Cols[colIdx])
 	}
-	return columnWindowSpec{columns: columns, indexes: indexes}
+	return columnWindowSpec{columns: columns, indexes: indexes, names: names}
 }
 
 func (s *ListScreen) tableWidth() int {
@@ -204,7 +211,7 @@ func (s *ListScreen) visibleRowsForIndexes(rows []table.Row, window columnWindow
 
 func (s *ListScreen) visibleRows(rows []table.Row) []table.Row {
 	window := s.columnWindow()
-	return s.visibleRowsForIndexes(rows, window, s.filteredRowIndexes(window, rows))
+	return s.visibleRowsForIndexes(rows, window, s.displayedRowIndexes(window, rows))
 }
 
 func (s *ListScreen) setVisibleTable() {

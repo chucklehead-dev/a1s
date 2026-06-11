@@ -197,7 +197,9 @@ views:
 - `sortColumn` persists the table's local sort as `Column:asc` or
   `Column:desc` (the direction is the last `:`-separated segment, so a tag
   column composes as `tag:Key:desc`). Absent means arrival order. An
-  unknown or unselected column is ignored rather than an error.
+  unknown or unselected column is ignored rather than an error. The digit
+  keys `1`-`0` write this field as the sort cycles; it is restored when the
+  type's table next opens.
 
 A type with no `views` entry uses the built-in default columns in arrival
 order. The former bare `columns:` map is gone (pre-release schema break);
@@ -255,6 +257,8 @@ Default global keys:
 - `:` command palette for built-ins, resource types, and resource-type aliases.
 - `ctrl+r` refresh.
 - `c` columns.
+- `1`-`0` sort by the addressed visible column (3-state cycle:
+  ascending, descending, cleared to arrival order).
 - `E` grouped listing errors.
 - `shift+p` prefetch all loaded/remaining resource pages.
 - `ctrl+s` save/export.
@@ -311,8 +315,8 @@ credentials. Creation writes one `regionScope` for each selected region and
 supporting credential pair. Multiple created scopes also create a `groupScope`
 over them.
 
-`c`, `E`, `shift+p`, `ctrl+s`, and `+` are list-only. `e` and `ctrl+d` work on
-list and detail. Single-character hotkeys are gated behind `textEntryFocused()`
+`c`, `E`, `shift+p`, `ctrl+s`, `+`, and the `1`-`0` sort digits are list-only.
+`e` and `ctrl+d` work on list and detail. Single-character hotkeys are gated behind `textEntryFocused()`
 so they do not fire while typing.
 
 `keyMap.withOverrides(cfg.Keybindings)` overlays an action-name-to-keys map onto
