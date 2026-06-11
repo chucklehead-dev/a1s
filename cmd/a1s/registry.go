@@ -165,6 +165,7 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// single-char hotkeys ('?' help, etc.). The picker's table itself has
 		// no text entry, so outside the tag form this stays false.
 		filterActive: func(m *model) bool { return m.browse.Columns.TextEntryFocused() },
+		render:       overlayRenderCenteredModal,
 	},
 	overlayGroupedErrors: {
 		get:   func(m *model) screenController { return &m.groupedErrs },

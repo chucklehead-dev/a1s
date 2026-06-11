@@ -1,9 +1,14 @@
 # Columns Overlay
 
-Code: `cmd/a1s/screen_columns.go`
+Code: `internal/app/browse/screen_columns.go` (adapter in
+`cmd/a1s/browse_adapters.go`)
 
-`browse.ColumnPicker` (internal/app/browse) is the single-table column picker overlay. Marked rows are
-visible columns; row order is display order.
+`browse.ColumnPicker` (internal/app/browse) is the single-table column picker.
+It renders as a CENTERED MODAL over the resource list
+(`overlayRenderCenteredModal` in `cmd/a1s/registry.go`): the list and its
+body-border title stay visible behind the framed picker, like the
+save/export modal. Marked rows are visible columns; row order is display
+order.
 
 ## Ownership
 
@@ -35,8 +40,12 @@ and uses `internal/tui/tableview.ReplaceData` for safe row/column replacement.
 
 The visible overlay is framed through the shared modal adapter in
 `cmd/a1s/modal_view.go`, which delegates border rendering to
-`internal/tui/modal`. Column state and save/cancel behavior remain local to
-`browse.ColumnPicker` (internal/app/browse).
+`internal/tui/modal`: the picker view's first line (`Columns`, or
+`Tag Column` while the tag form is open) becomes the modal frame title via
+`tuimodal.TitleAndBody`, and the table is sized to the modal's content width
+with its height capped to fit the body (`ColumnPicker.tableHeight`). Column
+state and save/cancel behavior remain local to `browse.ColumnPicker`
+(internal/app/browse).
 
 Group browsing forces `AccountID` and `Region` into the live selection, even if
 the working copy omits them, so grouped rows keep their origin columns. The

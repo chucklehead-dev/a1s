@@ -58,14 +58,16 @@ func ContentWidth(width int) int {
 
 // TitleAndBody splits a raw view into its first line (the title) and the
 // rest (the body), skipping one blank separator line if present. A single
-// line is all body.
+// line is all body. The title is trimmed of trailing spaces: views composed
+// with lipgloss.JoinVertical pad every line to the widest one, and a
+// space-padded title would exceed the frame width and be dropped by Box.
 func TitleAndBody(raw string) (string, string) {
 	raw = strings.TrimRight(raw, "\n")
 	lines := strings.Split(raw, "\n")
 	if len(lines) < 2 {
 		return "", raw
 	}
-	title := lines[0]
+	title := strings.TrimRight(lines[0], " ")
 	bodyStart := 1
 	if strings.TrimSpace(lines[1]) == "" {
 		bodyStart = 2

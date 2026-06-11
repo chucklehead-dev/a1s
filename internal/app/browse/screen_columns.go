@@ -13,6 +13,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/tui/form"
+	tuimodal "github.com/chucklehead-dev/a1s/internal/tui/modal"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
@@ -119,20 +120,37 @@ func buildColumnChoices(available, current []string) []Choice {
 	return choices
 }
 
+// SetSize receives the BODY dimensions and sizes the picker for the centered
+// modal frame it renders inside (overlayRenderCenteredModal): the table gets
+// the modal's content width, and the height cap leaves room for the modal
+// title line, the hint line, their separators, and the frame borders.
 func (s *ColumnPicker) SetSize(w, h int) {
-	s.w, s.h = w, h
-	tableH := h - 2
-	if tableH < 1 {
-		tableH = 1
-	}
-	s.Tbl.SetWidth(w)
-	s.Tbl.SetHeight(tableH)
-	inputW := w - 4
+	s.w, s.h = tuimodal.ContentWidth(w), h
+	s.Tbl.SetWidth(s.w)
+	inputW := s.w - 4
 	if inputW < 1 {
 		inputW = 1
 	}
 	s.TagForm.SetWidth(inputW)
 	s.RebuildRows()
+}
+
+// tableHeight is the working-copy table's render height: tall enough for the
+// header plus every choice row, capped so the whole modal (title + table +
+// hint + borders) still fits the body.
+func (s *ColumnPicker) tableHeight() int {
+	max := s.h - 4
+	if max < 2 {
+		max = 2 // bubbles table floor: header + one viewport line
+	}
+	want := len(s.Choices) + 1
+	if want > max {
+		want = max
+	}
+	if want < 2 {
+		want = 2
+	}
+	return want
 }
 
 func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
@@ -302,6 +320,7 @@ func (s *ColumnPicker) RebuildRows() {
 		}
 		rows = append(rows, table.Row{cursorMark, mark, choice.Name, orderLabel})
 	}
+	s.Tbl.SetHeight(s.tableHeight())
 	tableview.ReplaceData(&s.Tbl, s.columns(), rows)
 }
 
@@ -495,9 +514,12 @@ func (s *ColumnPicker) HelpLayout(h Host) keys.HelpLayout {
 	}
 }
 
+// View renders the picker's modal content. The first line is the modal
+// frame's title (tuimodal.TitleAndBody splits it off); the resource list
+// stays visible behind the centered box.
 func (s *ColumnPicker) View(h Host) string {
+	st := h.Session().Styles
 	if s.TagEntry {
-		st := h.Session().Styles
 		return lipgloss.JoinVertical(lipgloss.Left,
 			st.Accent.Render("Tag Column"),
 			"",
@@ -511,6 +533,12 @@ func (s *ColumnPicker) View(h Host) string {
 	if s.w > 0 {
 		hintText = ansi.Truncate(hintText, s.w, "…")
 	}
-	hint := h.Session().Styles.Dim.Render(hintText)
-	return lipgloss.JoinVertical(lipgloss.Left, s.Tbl.View(), "", hint)
+	hint := st.Dim.Render(hintText)
+	return lipgloss.JoinVertical(lipgloss.Left,
+		st.Accent.Render("Columns"),
+		"",
+		s.Tbl.View(),
+		"",
+		hint,
+	)
 }

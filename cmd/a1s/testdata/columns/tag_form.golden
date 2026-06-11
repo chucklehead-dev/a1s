@@ -2,13 +2,8 @@ Scope:      east [Region]                           <enter> add      <esc>   can
 Credential: sdk                                                                                     
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
-┌──────────────────────────────────────────── columns ─────────────────────────────────────────────┐
-│Tag Column                                                                                        │
-│                                                                                                  │
-│Tag key (column renders the tag's value, e.g. tag:Team)                                           │
-│> Team                                                                                            │
-│                                                                                                  │
-│enter add | esc cancel                                                                            │
+┌─────────────────────────────────────── instance(east)[0] ────────────────────────────────────────┐
+│ Identifier    Arn                                                                                │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -16,7 +11,12 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
+│       ┌─────────────────────────────────── Tag Column ───────────────────────────────────┐       │
+│       │Tag key (column renders the tag's value, e.g. tag:Team)                           │       │
+│       │> Team                                                                            │       │
+│       │                                                                                  │       │
+│       │enter add | esc cancel                                                            │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

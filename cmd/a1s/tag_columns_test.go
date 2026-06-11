@@ -7,6 +7,7 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -88,6 +89,29 @@ func TestColumnPickerTagForm_EscLeavesPicker(t *testing.T) {
 	m = step(m, keyName(tea.KeyEscape))
 	if m.overlay != overlayNone {
 		t.Fatalf("second esc should discard the picker, overlay = %v", m.overlay)
+	}
+}
+
+// TestColumnPickerRendersAsModalOverList: the picker is a centered modal —
+// the resource list (its rows and body title) stays visible behind the
+// picker's framed table.
+func TestColumnPickerRendersAsModalOverList(t *testing.T) {
+	m := browsingWithRows(t)
+	m = step(m, hotkey('c'))
+	if m.overlay != overlayColumns {
+		t.Fatalf("overlay = %v, want overlayColumns", m.overlay)
+	}
+	f := frame(m)
+	for _, want := range []string{
+		"Columns",     // the modal frame title
+		"COLUMN",      // the picker table header inside the modal
+		"bucket-",     // a list row visible behind the modal
+		"instance(",   // the resource-list body title stays on the border
+		"Marked rows", // the picker hint inside the modal
+	} {
+		if !strings.Contains(f, want) {
+			t.Fatalf("frame missing %q:\n%s", want, f)
+		}
 	}
 }
 

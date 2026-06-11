@@ -1082,10 +1082,11 @@ rule ChooseResourceColumns {
         -- Column choices are ordered and persisted per resource type. Candidate
         -- columns come from the CloudFormation schema when available, otherwise
         -- from property names observed in already-fetched resource details.
-        -- The TUI presents column choices as a single ordered mark table:
-        -- marked rows are visible columns, row order is display order, and the
-        -- required Identifier row is visible but implicit rather than persisted
-        -- as a resource property column.
+        -- The TUI presents column choices as a single ordered mark table
+        -- rendered as a centered modal over the resource table, which stays
+        -- visible behind it: marked rows are visible columns, row order is
+        -- display order, and the required Identifier row is visible but
+        -- implicit rather than persisted as a resource property column.
         -- Tag columns: pressing t in the picker opens a one-field tag-key
         -- form; enter adds the "tag:Key" column to the working copy selected
         -- (cursor parked on it, no duplicates), esc cancels. While the form

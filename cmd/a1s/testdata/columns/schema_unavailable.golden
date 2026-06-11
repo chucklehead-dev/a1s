@@ -2,11 +2,22 @@ Scope:      east [Region]                           <delete> unmark       <t>   
 Credential: sdk                                     <enter>  save         <esc>    cancel           
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
-┌──────────────────────────────────────────── columns ─────────────────────────────────────────────┐
-│    COLUMN                      ORDER                                                             │
-│> * Identifier                  1                                                                 │
-│  * Arn                         2                                                                 │
-│    State                       -                                                                 │
+┌─────────────────────────────────────── instance(east)[0] ────────────────────────────────────────┐
+│ Identifier    Arn                                                                                │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌──────────────────────────────────── Columns ─────────────────────────────────────┐       │
+│       │    COLUMN                      ORDER                                             │       │
+│       │> * Identifier                  1                                                 │       │
+│       │  * Arn                         2                                                 │       │
+│       │    State                       -                                                 │       │
+│       │                                                                                  │       │
+│       │Marked rows are visible columns. Reordering marked rows changes the rendered reso…│       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -14,17 +25,6 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│Marked rows are visible columns. Reordering marked rows changes the rendered resource table order.│
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
                            schema unavailable; columns from observed data                           
 ↑/k up • ↓/j down • space mark • ctrl+space mark range • ctrl+\ clear mark • shift+up move up …     
