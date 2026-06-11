@@ -9,6 +9,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
@@ -65,6 +66,7 @@ const (
 	overlaySession
 	overlayInvoke
 	overlayHelp
+	overlaySQSPoll // SQS bounded-poll form + results modal
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -95,6 +97,7 @@ type model struct {
 	metrics             metrics.Component  // the metrics cluster (internal/app/metrics): CloudWatch metrics pane
 	sessions            sessions.Component // the sessions cluster (internal/app/sessions): SSM session modal + plugin handoff
 	lambdaInvoke        invoke.Component   // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
+	sqsPoll             sqs.Component      // the SQS cluster (internal/app/svc/sqs): poll form + results + produce + redrive
 	typeStore           *typecache.Cache   // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache  // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
@@ -202,6 +205,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.lambdaInvoke = invoke.New(invoke.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.sqsPoll = sqs.New(sqs.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

@@ -22,6 +22,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/invoke"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 )
 
 // serviceActions is the flat registry table. Order is help-display and
@@ -84,6 +85,16 @@ var serviceActions = []ServiceAction{
 		// No Section: copy-identifier's help row lives in the Resource Table
 		// section (km.Copy), not a service section, so it stays there.
 	},
+	// --- SQS (service wave) ---
+	{
+		KeyFor:   func(km keyMap) key.Binding { return km.Poll },
+		Applies:  func(m *model, typeName string) bool { return typeName == sqs.TargetTypeName },
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchSQSPoll() },
+		Section:  "SQS",
+		HelpNote: "SQS queue rows only",
+		ReadOnly: true,
+	},
+	// --- end SQS ---
 }
 
 // logCapableType mirrors the pre-port logStreamAvailable type gate: a type with
@@ -158,3 +169,19 @@ func (m *model) dispatchInvoke() (tea.Cmd, bool) {
 	}
 	return m.openInvokeModal(), true
 }
+
+// --- SQS (service wave) ---
+
+func (m *model) dispatchSQSPoll() (tea.Cmd, bool) {
+	// SQS poll calls sqs:ReceiveMessage (side effects — receiveCount always
+	// increments, DLQ-redrive risk). Read-only-gated for the consume/produce/
+	// redrive actions inside the modal; the poll form itself is allowed
+	// read-only so the operator can inspect messages without consuming.
+	// Availability check gates the type + selected-row.
+	if !m.sqsPollAvailable() {
+		return nil, false
+	}
+	return m.openSQSPoll(), true
+}
+
+// --- end SQS ---

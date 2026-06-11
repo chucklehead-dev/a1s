@@ -24,6 +24,12 @@ type liveTailStarter = awsclient.LiveTailStarter
 type metricsGetter = awsclient.MetricsGetter
 type ssmSessionAPI = awsclient.SSMSessionAPI
 type lambdaInvokerAPI = awsclient.LambdaInvoker
+// --- SQS (service wave) ---
+type sqsPollerAPI = awsclient.SQSPoller
+type sqsConsumerAPI = awsclient.SQSConsumer
+type sqsSenderAPI = awsclient.SQSSender
+type sqsRedriverAPI = awsclient.SQSRedriver
+// --- end SQS ---
 
 func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
 	items := make([]list.Item, 0, len(types))
@@ -95,6 +101,12 @@ type providers struct {
 	metrics   func(*awsSession) metricsGetter
 	ssm       func(*awsSession) ssmSessionAPI
 	lambda    func(*awsSession) lambdaInvokerAPI
+	// --- SQS (service wave) ---
+	sqsPoller   func(*awsSession) sqsPollerAPI
+	sqsConsumer func(*awsSession) sqsConsumerAPI
+	sqsSender   func(*awsSession) sqsSenderAPI
+	sqsRedriver func(*awsSession) sqsRedriverAPI
+	// --- end SQS ---
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -190,6 +202,30 @@ func (m *model) ssmSessions() ssmSessionAPI {
 func (m *model) lambdaInvoker() lambdaInvokerAPI {
 	return resolveActive(m, m.providers.lambda, (*contexts.RegionRuntime).LambdaInvoker, (*awsSession).lambdaInvoker, false)
 }
+
+// --- SQS (service wave) ---
+// These are fallback active-ladder methods for resolveForScope (zero-scope
+// path). Unlike other cluster types SQS is never browsed group-wide so
+// groupRead=false is correct. The test seam (providers.*) is also wired in
+// for harness scenarios that need to drive SQS flows hermetically.
+
+func (m *model) sqsPollerActive() sqsPollerAPI {
+	return resolveActive(m, m.providers.sqsPoller, (*contexts.RegionRuntime).SQSPoller, (*awsSession).sqsPoller, false)
+}
+
+func (m *model) sqsConsumerActive() sqsConsumerAPI {
+	return resolveActive(m, m.providers.sqsConsumer, (*contexts.RegionRuntime).SQSConsumer, (*awsSession).sqsConsumer, false)
+}
+
+func (m *model) sqsSenderActive() sqsSenderAPI {
+	return resolveActive(m, m.providers.sqsSender, (*contexts.RegionRuntime).SQSSender, (*awsSession).sqsSender, false)
+}
+
+func (m *model) sqsRedriverActive() sqsRedriverAPI {
+	return resolveActive(m, m.providers.sqsRedriver, (*contexts.RegionRuntime).SQSRedriver, (*awsSession).sqsRedriver, false)
+}
+
+// --- end SQS ---
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {
 	if len(m.activeGroupMembers) == 0 {

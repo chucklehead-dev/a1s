@@ -8,6 +8,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -126,6 +127,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// 'l' from the result view: jump to CloudWatch logs for the function
 		// WITH follow on. The invoke overlay is closed inside openLogStreamFromInvoke.
 		return m, m.openLogStreamFromInvoke(msg.FunctionName)
+
+	// SQS messages.
+	case sqs.AttrsFetchedMsg:
+		return m, m.sqsPoll.HandleAttrsFetched(&m, msg)
+	case sqs.PollResultMsg:
+		return m, m.sqsPoll.HandlePollResult(&m, msg)
+	case sqs.ConsumeResultMsg:
+		return m, m.sqsPoll.HandleConsumeResult(&m, msg)
+	case sqs.SendResultMsg:
+		return m, m.sqsPoll.HandleSendResult(&m, msg)
+	case sqs.RedriveResultMsg:
+		return m, m.sqsPoll.HandleRedriveResult(&m, msg)
+	case sqs.EditorClosedMsg:
+		return m, m.sqsPoll.HandleEditorClosed(&m, msg)
 
 	case resumeSessionMsg:
 		return m, m.handleResumeSession()

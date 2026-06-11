@@ -131,6 +131,26 @@ func (m *model) lambdaInvokerForScope(scope browseScope) (lambdaInvokerAPI, erro
 	return resolveForScope(m, scope, m.providers.lambda, (*contexts.RegionRuntime).LambdaInvoker, m.lambdaInvoker)
 }
 
+// --- SQS (service wave) ---
+
+func (m *model) sqsPollerForScope(scope browseScope) (sqsPollerAPI, error) {
+	return resolveForScope(m, scope, m.providers.sqsPoller, (*contexts.RegionRuntime).SQSPoller, m.sqsPollerActive)
+}
+
+func (m *model) sqsConsumerForScope(scope browseScope) (sqsConsumerAPI, error) {
+	return resolveForScope(m, scope, m.providers.sqsConsumer, (*contexts.RegionRuntime).SQSConsumer, m.sqsConsumerActive)
+}
+
+func (m *model) sqsSenderForScope(scope browseScope) (sqsSenderAPI, error) {
+	return resolveForScope(m, scope, m.providers.sqsSender, (*contexts.RegionRuntime).SQSSender, m.sqsSenderActive)
+}
+
+func (m *model) sqsRedriverForScope(scope browseScope) (sqsRedriverAPI, error) {
+	return resolveForScope(m, scope, m.providers.sqsRedriver, (*contexts.RegionRuntime).SQSRedriver, m.sqsRedriverActive)
+}
+
+// --- end SQS ---
+
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
 	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {

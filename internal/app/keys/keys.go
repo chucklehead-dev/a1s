@@ -45,6 +45,13 @@ type Map struct {
 	// OSC 52 (terminal-side, works over SSH). Capital Y is the sibling of
 	// lowercase y (open YAML/detail view on the list).
 	Copy key.Binding // 'Y' copy selected identifier
+
+	// --- SQS (service wave) ---
+	// Poll opens the SQS poll form for the selected AWS::SQS::Queue row. 'p'
+	// is free on every other browse surface; peek/consume/produce/redrive are
+	// the in-modal bindings in internal/app/svc/sqs (never reach handleGlobalKeys).
+	Poll key.Binding // 'p' open SQS poll form (AWS::SQS::Queue rows only)
+	// --- end SQS ---
 }
 
 func Default() Map {
@@ -140,6 +147,12 @@ func Default() Map {
 			key.WithKeys("Y"),
 			key.WithHelp("shift+y", "copy id"),
 		),
+		// --- SQS ---
+		Poll: key.NewBinding(
+			key.WithKeys("p"),
+			key.WithHelp("p", "poll queue"),
+		),
+		// --- end SQS ---
 	}
 }
 
@@ -156,6 +169,7 @@ func Default() Map {
 // help hint, not the behaviour — a misleading no-op — so they are not overridable.
 var RebindableActions = []string{
 	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "metrics", "session", "copy", "invoke", "help",
+	"poll", // SQS poll form (AWS::SQS::Queue rows)
 }
 
 // BindingFor returns a pointer to the Map field an action name rebinds, or
@@ -198,6 +212,10 @@ func (k *Map) BindingFor(action string) (*key.Binding, bool) {
 		return &k.Invoke, true
 	case "help":
 		return &k.Help, true
+	// --- SQS ---
+	case "poll":
+		return &k.Poll, true
+	// --- end SQS ---
 	}
 	return nil, false
 }
