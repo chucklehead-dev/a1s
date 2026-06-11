@@ -102,13 +102,19 @@ jobs:
           done
           echo "AWS_CONFIG_FILE=$GITHUB_WORKSPACE/.tmp/aws/config" >> "$GITHUB_ENV"
 
-      - name: Install Nix
-        uses: DeterminateSystems/determinate-nix-action@v3
-
       - name: Install Bombadil
+        env:
+          BOMBADIL_VERSION: v0.5.0 # prebuilt release binary; far faster than the nix build
         run: |
-          nix profile install github:antithesishq/bombadil
-          bombadil --help
+          curl -fsSL -o "$HOME/.local/bin/bombadil" \
+            "https://github.com/antithesishq/bombadil/releases/download/${BOMBADIL_VERSION}/bombadil-x86_64-linux" \
+            || (mkdir -p "$HOME/.local/bin" && curl -fsSL -o "$HOME/.local/bin/bombadil" \
+            "https://github.com/antithesishq/bombadil/releases/download/${BOMBADIL_VERSION}/bombadil-x86_64-linux")
+          chmod +x "$HOME/.local/bin/bombadil"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # Verify it is the real CLI (supports `terminal test --specification`),
+          # not the flag-less npm wrapper.
+          "$HOME/.local/bin/bombadil" --help
 
       - name: Install npm dependencies
         run: npm ci
