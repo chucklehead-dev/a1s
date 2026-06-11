@@ -23,6 +23,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
+	svcecs "github.com/chucklehead-dev/a1s/internal/app/svc/ecs"
 	svckinesis "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
@@ -138,6 +139,22 @@ var serviceActions = []ServiceAction{
 		ReadOnly: true,
 	},
 	// --- end SQS ---
+
+	// --- ECS exec (service wave extra) ---
+	{
+		// `x` = exec into a container. Literal binding (not rebindable) since it
+		// is scoped to ECS service rows only — no global key overload risk.
+		Key:    key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "exec")),
+		KeyFor: nil, // fixed literal, not rebindable
+		Applies: func(m *model, typeName string) bool {
+			return typeName == svcecs.TargetTypeName && m.state == screenResourceList
+		},
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchECSExec() },
+		Section:  "ECS",
+		HelpNote: "ECS service rows only",
+		ReadOnly: true,
+	},
+	// --- end ECS exec ---
 }
 
 // dispatchDynamoViewer opens the DynamoDB table viewer for the selected row.

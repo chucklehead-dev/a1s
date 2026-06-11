@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	ecssdk "github.com/aws/aws-sdk-go-v2/service/ecs"
 	kinesissdk "github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -73,6 +74,10 @@ type awsSession struct {
 	s3    *s3sdk.Client
 	s3Key clientKey
 	// --- end S3 ---
+	// --- ECS (ECS exec extra) ---
+	ecsSvc *ecssdk.Client
+	ecsKey clientKey
+	// --- end ECS ---
 }
 
 // clientKey captures the inputs a memoized client was built from, so an

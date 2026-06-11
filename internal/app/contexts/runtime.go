@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	ecssdk "github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
 	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -153,6 +154,10 @@ type RegionRuntime struct {
 	// --- end SQS ---
 	s3    *s3sdk.Client
 	s3Key awsclient.ClientKey
+	// --- ECS (ECS exec extra) ---
+	ecsSvc *ecssdk.Client
+	ecsKey awsclient.ClientKey
+	// --- end ECS ---
 }
 
 func (r *RegionRuntime) ID() config.RegionScopeID {
@@ -407,6 +412,30 @@ func (r *RegionRuntime) S3ObjectClient() awsclient.S3Client {
 	c := r.s3Client()
 	return awsclient.S3Adapter{Client: c, Presign: s3sdk.NewPresignClient(c)}
 }
+
+// --- ECS (ECS exec extra) ---
+
+func (r *RegionRuntime) ecsClient() *ecssdk.Client {
+	key := awsclient.NewClientKey(r.creds, r.Region())
+	if r.ecsSvc == nil || r.ecsKey != key {
+		opts := ecssdk.Options{
+			Region:      r.Region(),
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "ECS")
+		r.ecsSvc = ecssdk.New(opts)
+		r.ecsKey = key
+	}
+	return r.ecsSvc
+}
+
+// ECSExecClient returns the origin-scope ECS exec API surface for this runtime.
+func (r *RegionRuntime) ECSExecClient() awsclient.ECSExecAPI {
+	return awsclient.ECSClient{ECS: r.ecsClient()}
+}
+
+// --- end ECS ---
 
 func describeScopeRef(ref config.ScopeRef) string {
 	if ref.Kind == "" && ref.ID == "" {

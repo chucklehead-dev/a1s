@@ -26,6 +26,11 @@ type ssmSessionAPI = awsclient.SSMSessionAPI
 type lambdaInvokerAPI = awsclient.LambdaInvoker
 type s3ObjectAPI = awsclient.S3Client
 
+// --- ECS (ECS exec extra) ---
+type ecsExecAPI = awsclient.ECSExecAPI
+
+// --- end ECS ---
+
 // --- SQS (service wave) ---
 type sqsPollerAPI = awsclient.SQSPoller
 type sqsConsumerAPI = awsclient.SQSConsumer
@@ -111,6 +116,9 @@ type providers struct {
 	sqsRedriver func(*awsSession) sqsRedriverAPI
 	// --- end SQS ---
 	s3 func(*awsSession) s3ObjectAPI
+	// --- ECS (ECS exec extra) ---
+	ecs func(*awsSession) ecsExecAPI
+	// --- end ECS ---
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -234,6 +242,14 @@ func (m *model) sqsRedriverActive() sqsRedriverAPI {
 func (m *model) s3ObjectClient() s3ObjectAPI {
 	return resolveActive(m, m.providers.s3, (*contexts.RegionRuntime).S3ObjectClient, (*awsSession).s3ObjectClient, false)
 }
+
+// --- ECS (ECS exec extra) ---
+
+func (m *model) ecsExecClient() ecsExecAPI {
+	return resolveActive(m, m.providers.ecs, (*contexts.RegionRuntime).ECSExecClient, (*awsSession).ecsExecAPI, false)
+}
+
+// --- end ECS ---
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {
 	if len(m.activeGroupMembers) == 0 {

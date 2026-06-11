@@ -184,7 +184,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs", "ecs":
 		return signingName, signingName, region
 	case "monitoring":
 		// CloudWatch's signing name is "monitoring"; the app's service id is
@@ -211,6 +211,8 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "kinesis", signingName, region
 	case "DescribeTable", "Query", "Scan", "PutItem", "DeleteItem", "GetItem":
 		return "dynamodb", signingName, region
+	case "ListTasks", "DescribeTasks", "ExecuteCommand":
+		return "ecs", signingName, region
 	default:
 		return signingName, signingName, region
 	}
@@ -308,6 +310,14 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.sqsSendMessage(w, world, region, params)
 	case "sqs.StartMessageMoveTask":
 		return s.sqsStartMessageMoveTask(w, world, region, params)
+	// --- ECS (ECS exec extra) ---
+	case "ecs.ListTasks":
+		return s.ecsListTasks(w, world, region, params)
+	case "ecs.DescribeTasks":
+		return s.ecsDescribeTasks(w, world, region, params)
+	case "ecs.ExecuteCommand":
+		return s.ecsExecuteCommand(w, world, region, params)
+	// --- end ECS ---
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":
