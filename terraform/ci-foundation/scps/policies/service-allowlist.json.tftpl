@@ -1,0 +1,38 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WhyAllowlistNotDenylistUnlistedServicesCannotSurpriseTheBill",
+      "Effect": "Deny",
+      "NotAction": ${allowed_service_actions},
+      "Resource": "*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": ${exempt_principal_arns}
+        }
+      }
+    },
+    {
+      "Sid": "WhyOnlyTinyInstanceTypesNoTestLaunchesInstancesToday",
+      "Effect": "Deny",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:*:*:instance/*",
+      "Condition": {
+        "StringNotEquals": {
+          "ec2:InstanceType": ${allowed_instance_types}
+        }
+      }
+    },
+    {
+      "Sid": "WhyNoCapacityCommitmentsTheyAreUnboundedSpend",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:CreateCapacityReservation",
+        "ec2:CreateReservedInstancesListing",
+        "ec2:ModifyReservedInstances",
+        "ec2:Purchase*"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
