@@ -2,29 +2,29 @@ Scope:      east [Region]                           <enter> peek
 Credential: sdk                                                                                     
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
-┌──────────────────────────────────────────── related ─────────────────────────────────────────────┐
-│ Field                      Target Type                         Identifier                        │
-│ IamInstanceProfile         AWS::IAM::InstanceProfile           web-profile (secondary key)       │
-│ SecurityGroupIds[0]        AWS::EC2::SecurityGroup             sg-1                              │
-│ SecurityGroupIds[1]        AWS::EC2::SecurityGroup             sg-2                              │
-│ SubnetId                   AWS::EC2::Subnet                    subnet-12345                      │
+┌─────────────────────────────────────── instance(east)[3] ────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌─────────────────────────────── Related references ───────────────────────────────┐       │
+│       │ Field                 Target Type                     Identifier                 │       │
+│       │ HostResourceGroupArn  AWS::ResourceGroups::Group      web-group                  │       │
+│       │ IamInstanceProfile    AWS::IAM::InstanceProfile       web-profile (secondary key)│       │
+│       │ SecurityGroupIds[0]   AWS::EC2::SecurityGroup         sg-1                       │       │
+│       │ SecurityGroupIds[1]   AWS::EC2::SecurityGroup         sg-2                       │       │
+│       │ SubnetId              AWS::EC2::Subnet                subnet-12345               │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
+│3 loaded                                                                                          │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <related>    <AWS::EC2::Instance>                                                                  
+ <AWS::EC2::Instance>    <related>                                                                  
 ↑/k up • ↓/j down • enter peek • esc back • ? help                                                  

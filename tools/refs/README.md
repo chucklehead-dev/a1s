@@ -81,18 +81,63 @@ own annotations, and even one of those is wrong upstream (see Known Defects).
   schemas' `primaryIdentifier` — that is what `genasset/` adds (see below).
 - **Identifier-kind is inferred for the other 4,463 entries.** A property
   named `...Arn` referencing a type whose primary identifier is
-  `/properties/RoleName` is NOT fetchable by that value. `genasset` infers
-  the value kind from the leaf-name suffix (`Arn`/`Id`/`Name`) and marks an
-  entry jumpable only when it matches the target's primary-identifier leaf
-  kind. This is conservative and still wrong in both directions for the
-  usual AWS irregularities (`KmsKeyId` properties that legally hold ARNs or
-  aliases, sg-id-valued `/properties/Id` identifiers annotated as
+  `/properties/RoleName` is NOT fetchable by that raw value. `genasset`
+  infers the value kind from the leaf-name suffix (`Arn`/`Id`/`Name`) and
+  marks an entry jumpable only when it matches the target's
+  primary-identifier leaf kind — or when the ARN derivation recipe (next
+  section) applies. This is conservative and still wrong in both directions
+  for the usual AWS irregularities (`KmsKeyId` properties that legally hold
+  ARNs or aliases, sg-id-valued `/properties/Id` identifiers annotated as
   `GroupId`). A failed jump surfaces as a fetch error; a false "secondary
   key" merely hides a jump.
 - **Schema-walk blind spots**: `patternProperties` / map-valued properties
   are not descended into; `oneOf`/`anyOf` branches are walked but carry no
   branch qualifier; descriptions were truncated at 600 chars before the LLM
   saw them.
+
+## ARN derivation recipe (`arn-final-segment`)
+
+Many ARN-valued references EMBED the target's primary identifier, so
+`genasset` grants a per-reference derivation recipe where that embedding is
+provable, making the entry jumpable-with-derivation (806 entries on top of
+the 2,132 directly-jumpable ones). The recipe is granted only when ALL of:
+
+1. the source property's leaf name is ARN-shaped (`Arn`/`Arns` suffix);
+2. the target's primary identifier is a SINGLE property whose leaf is
+   Name/Id-shaped and not URL-shaped (this excludes e.g. `SQS::Queue`'s
+   `QueueUrl` and every compound identifier);
+3. the target type is on the curated `arnDerivableTargets` allowlist in
+   `genasset/main.go`: types whose published ARN format provably carries
+   the primary identifier as the FINAL RESOURCE SEGMENT — the substring
+   after the last `/` or `:` of the ARN's resource part — each verified
+   manually against the AWS ARN documentation.
+
+Path handling decision: IAM ARNs are `type/path/name`
+(`arn:aws:iam::1:role/service-role/Admin`), and the IAM primary identifiers
+(`RoleName`, `UserName`, …) EXCLUDE the path — taking the final segment
+strips path components, which is exactly right.
+
+Deliberately NOT allowlisted (such references stay secondary keys):
+
+- `Lambda::Function` — qualified ARNs (`function:name:alias`) would derive
+  the qualifier, not the function name.
+- `Logs::LogGroup`, `ECR::Repository`, `IoT::Thing`, `Events::EventBus` —
+  their identifiers may legally contain `/` or `:` (log-group paths, repo
+  namespaces, thing-name colons, partner bus names), which the
+  final-segment cut would mangle.
+- `SecretsManager::Secret`, `CertificateManager::Certificate` — their
+  Id-named primary identifier IS the full ARN; deriving a segment would
+  corrupt a value that is fetchable as-is. (A known false-negative class:
+  an ARN-valued primary identifier named `Id` defeats the leaf-kind match
+  too; fixing it needs the same per-type evidence as the allowlist.)
+- Anything not individually verified — when unsure, non-jumpable.
+
+At runtime the recipe is applied per VALUE during extraction
+(`internal/refs.Extract` → `DeriveIdentifier`): a well-formed `arn:` value
+(all six ARN fields, non-empty final segment) yields a jumpable row showing
+the DERIVED identifier — the value the peek fetches; anything else keeps
+the raw value and is demoted to a secondary key. Derivation never runs for
+entries without the recipe.
 - **Staleness**: the catalog is a snapshot of the 2026-06-02 schema corpus.
   New types/properties are invisible until the pipeline is re-run.
 - `merge.py`'s output-completeness check computes the expected verify-file

@@ -15,9 +15,12 @@ type Populated struct {
 	Field string
 	// Target is the referenced CloudFormation type name.
 	Target string
-	// Value is the referenced identifier value.
+	// Value is the referenced identifier value. For references carrying a
+	// Derive recipe this is the DERIVED primary identifier (the value the
+	// peek fetches), not the raw ARN.
 	Value string
-	// Jumpable mirrors the catalog entry (see Ref.Jumpable).
+	// Jumpable mirrors the catalog entry (see Ref.Jumpable), demoted to
+	// false when the entry's Derive recipe could not parse the actual value.
 	Jumpable bool
 }
 
@@ -25,6 +28,11 @@ type Populated struct {
 // JSON and returns the populated rows in catalog order (array elements in
 // document order). Missing paths, empty strings, and non-scalar leaves yield
 // no rows; an empty or unparseable document yields nil.
+//
+// References carrying a Derive recipe resolve here, at extraction time: a
+// derivable value yields a jumpable row whose Value IS the derived primary
+// identifier; a value the recipe cannot parse keeps the raw value and is
+// demoted to a secondary key.
 func Extract(catalog []Ref, propertiesJSON string) []Populated {
 	if len(catalog) == 0 || strings.TrimSpace(propertiesJSON) == "" {
 		return nil
@@ -40,7 +48,15 @@ func Extract(catalog []Ref, propertiesJSON string) []Populated {
 			continue
 		}
 		walkPath(root, segs, "", func(field, value string) {
-			out = append(out, Populated{Field: field, Target: ref.Target, Value: value, Jumpable: ref.Jumpable})
+			row := Populated{Field: field, Target: ref.Target, Value: value, Jumpable: ref.Jumpable}
+			if ref.Derive != "" {
+				if derived, ok := DeriveIdentifier(ref.Derive, value); ok {
+					row.Value = derived
+				} else {
+					row.Jumpable = false
+				}
+			}
+			out = append(out, row)
 		})
 	}
 	return out

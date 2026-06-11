@@ -77,7 +77,13 @@ func (m model) shellBody() string {
 		case overlayRenderPrompt:
 			return m.underlyingBody()
 		case overlayRenderCenteredModal:
-			return m.bodyWithModal(m.underlyingBody(), m.modalBox(e.get(&m).view(&m), m.bodyWidth(), m.bodyHeight()))
+			backdrop := m.underlyingBody()
+			// The related modal opened from a peek (chaining) composes over
+			// the PEEK view, not the screen the peek itself covers.
+			if m.overlay == overlayRelated && len(m.peeks) > 0 {
+				backdrop = m.peekView()
+			}
+			return m.bodyWithModal(backdrop, m.modalBox(e.get(&m).view(&m), m.bodyWidth(), m.bodyHeight()))
 		}
 	}
 	if m.overlay == overlayNone && m.state == screenResourceType {

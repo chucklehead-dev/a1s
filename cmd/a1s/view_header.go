@@ -17,6 +17,18 @@ func (m model) shellBodyTitle() string {
 	if m.overlay == overlaySaveExport || m.overlay == overlayColumns {
 		return m.resourceListTitle()
 	}
+	// The related modal likewise keeps the title of whatever it covers:
+	// the peek behind a chained modal, the detail view, or the list.
+	if m.overlay == overlayRelated {
+		switch {
+		case len(m.peeks) > 0:
+			return overlayLabel(overlayPeek)
+		case m.state == screenResourceDetail:
+			return m.resourceDetailTitle()
+		default:
+			return m.resourceListTitle()
+		}
+	}
 	if m.overlay != overlayNone && m.overlay != overlayTypePalette {
 		return overlayLabel(m.overlay)
 	}

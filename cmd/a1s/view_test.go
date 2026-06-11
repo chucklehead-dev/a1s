@@ -461,6 +461,13 @@ var viewCases = []viewCase{
 		m = cacheActiveDetail(m, "bucket-alpha", `{"InstanceId":"i-1"}`)
 		return drive(m, hotkey('o'))
 	}},
+	{"related", "over_detail", func(t *testing.T) model {
+		// The modal centered over the OPEN DETAIL view; the <related> crumb
+		// replaces the detail's <yaml> crumb.
+		m := browsingWithRows(t)
+		m = cacheActiveDetail(m, "bucket-alpha", instanceDetailJSON)
+		return drive(m, keyName(tea.KeyEnter), hotkey('o'))
+	}},
 	{"peek", "loaded", func(t *testing.T) model {
 		// Enter on the jumpable SubnetId row peeks the subnet's YAML in the
 		// row's origin scope; the browse list stays the active target.
@@ -468,7 +475,7 @@ var viewCases = []viewCase{
 		m = cacheActiveDetail(m, "bucket-alpha", instanceDetailJSON)
 		m.fetch.Store(m.browseScope().CacheKey(), "AWS::EC2::Subnet", "subnet-12345", subnetDetailJSON)
 		m = drive(m, hotkey('o'))
-		m.related.tbl.SetCursor(3) // SubnetId row
+		m.related.tbl.SetCursor(4) // SubnetId row
 		return drive(m, keyName(tea.KeyEnter))
 	}},
 }

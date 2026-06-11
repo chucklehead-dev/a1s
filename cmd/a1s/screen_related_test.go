@@ -15,14 +15,17 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 )
 
-// instanceDetailJSON populates three reference shapes for the harness type
+// instanceDetailJSON populates four reference shapes for the harness type
 // AWS::EC2::Instance: a plain scalar (SubnetId), a scalar array fan-out
-// (SecurityGroupIds), and a secondary-key value (IamInstanceProfile).
+// (SecurityGroupIds), a secondary-key value (IamInstanceProfile), and an
+// ARN whose identifier derives via the arn-final-segment recipe
+// (HostResourceGroupArn -> ResourceGroups::Group "web-group").
 const instanceDetailJSON = `{
 	"InstanceId": "i-1",
 	"SubnetId": "subnet-12345",
 	"SecurityGroupIds": ["sg-1", "sg-2"],
-	"IamInstanceProfile": "web-profile"
+	"IamInstanceProfile": "web-profile",
+	"HostResourceGroupArn": "arn:aws:resource-groups:us-east-1:111111111111:group/web-group"
 }`
 
 // cacheActiveDetail stores detail JSON for the selected row through the
@@ -45,6 +48,8 @@ func TestRelatedHotkeyOpensOverlayFromList(t *testing.T) {
 		t.Fatal("cached detail should extract immediately, not load")
 	}
 	wantRows := []struct{ field, target, value string }{
+		// HostResourceGroupArn shows the DERIVED identifier, not the raw ARN.
+		{"HostResourceGroupArn", "AWS::ResourceGroups::Group", "web-group"},
 		{"IamInstanceProfile", "AWS::IAM::InstanceProfile", "web-profile"},
 		{"SecurityGroupIds[0]", "AWS::EC2::SecurityGroup", "sg-1"},
 		{"SecurityGroupIds[1]", "AWS::EC2::SecurityGroup", "sg-2"},
@@ -59,10 +64,13 @@ func TestRelatedHotkeyOpensOverlayFromList(t *testing.T) {
 			t.Errorf("row %d = %+v, want %+v", i, got, want)
 		}
 	}
-	if m.related.rows[0].Jumpable {
+	if !m.related.rows[0].Jumpable {
+		t.Error("HostResourceGroupArn must be jumpable via arn derivation")
+	}
+	if m.related.rows[1].Jumpable {
 		t.Error("IamInstanceProfile must be a secondary key (not jumpable)")
 	}
-	if !m.related.rows[3].Jumpable {
+	if !m.related.rows[4].Jumpable {
 		t.Error("SubnetId must be jumpable")
 	}
 }
@@ -157,8 +165,8 @@ func TestRelatedPopulatesWhenPriorityDetailLands(t *testing.T) {
 	if m.related.loading {
 		t.Fatal("detail landed; overlay should have populated")
 	}
-	if len(m.related.rows) != 4 {
-		t.Fatalf("rows = %+v, want 4", m.related.rows)
+	if len(m.related.rows) != 5 {
+		t.Fatalf("rows = %+v, want 5", m.related.rows)
 	}
 }
 

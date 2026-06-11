@@ -26,5 +26,5 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <peek>    <AWS::EC2::Instance>                                                                     
+ <AWS::EC2::Instance>    <peek>    <AWS::EC2::Subnet>                                               
 ↑/k up • ↓/j down • o related • esc back • ? help                                                   

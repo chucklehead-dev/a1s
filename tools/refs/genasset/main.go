@@ -40,6 +40,51 @@ type ref struct {
 	Target     string `json:"target"`
 	TargetPath string `json:"targetPath,omitempty"`
 	Jumpable   bool   `json:"jumpable,omitempty"`
+	Derive     string `json:"derive,omitempty"`
+}
+
+// deriveARNFinalSegment marks a reference whose ARN value embeds the target's
+// primary identifier as the final resource segment (after the last '/' or
+// ':'); mirrors refs.DeriveARNFinalSegment.
+const deriveARNFinalSegment = "arn-final-segment"
+
+// arnDerivableTargets is the curated allowlist for the arn-final-segment
+// recipe: target types whose published ARN format provably carries the
+// (single, Name/Id-shaped) primary identifier as the final resource segment,
+// each verified manually against the AWS ARN documentation. Targets whose
+// identifier may legally contain '/' or ':' (Logs::LogGroup,
+// ECR::Repository, IoT::Thing, partner Events::EventBus), whose ARNs carry
+// qualifiers (Lambda::Function aliases/versions), or whose Id-named primary
+// identifier is itself the full ARN (SecretsManager::Secret,
+// CertificateManager::Certificate) are deliberately NOT listed — when
+// unsure, the reference stays a secondary key. See tools/refs/README.md.
+var arnDerivableTargets = map[string]bool{
+	// iam: "type/path/name" — the final segment excludes the path, exactly
+	// like the Name-shaped primary identifier.
+	"AWS::IAM::Role":            true,
+	"AWS::IAM::User":            true,
+	"AWS::IAM::Group":           true,
+	"AWS::IAM::InstanceProfile": true,
+	// "type/identifier" formats whose identifier charset excludes '/' and ':'.
+	"AWS::KMS::Key":                         true, // key/<uuid>
+	"AWS::S3::Bucket":                       true, // arn:aws:s3:::<name>
+	"AWS::S3::AccessPoint":                  true, // accesspoint/<name>
+	"AWS::Kinesis::Stream":                  true, // stream/<name>
+	"AWS::KinesisFirehose::DeliveryStream":  true, // deliverystream/<name>
+	"AWS::ResourceGroups::Group":            true, // group/<name>
+	"AWS::SageMaker::StudioLifecycleConfig": true, // studio-lifecycle-config/<name>
+	"AWS::EKS::Cluster":                     true, // cluster/<name>
+	"AWS::ECS::Cluster":                     true, // cluster/<name>
+	"AWS::DynamoDB::Table":                  true, // table/<name>
+	"AWS::Cognito::UserPool":                true, // userpool/<region_id>
+	"AWS::Wisdom::Assistant":                true, // assistant/<uuid>
+	"AWS::NetworkManager::CoreNetwork":      true, // core-network/<id>
+	"AWS::EC2::Subnet":                      true, // subnet/<subnet-...>
+	"AWS::EC2::VPC":                         true, // vpc/<vpc-...>
+	"AWS::EC2::SecurityGroup":               true, // security-group/<sg-...>
+	"AWS::EC2::RouteTable":                  true, // route-table/<rtb-...>
+	"AWS::EC2::NetworkInterface":            true, // network-interface/<eni-...>
+	"AWS::EC2::TransitGateway":              true, // transit-gateway/<tgw-...>
 }
 
 type relRef struct {
@@ -76,7 +121,7 @@ func run() error {
 	}
 
 	out := make(map[string][]ref, len(catalog))
-	var total, jumpable int
+	var total, jumpable, derived int
 	for source, props := range catalog {
 		entries := make([]ref, 0, len(props))
 		for propKey, target := range props {
@@ -90,6 +135,9 @@ func run() error {
 			if e.Jumpable {
 				jumpable++
 			}
+			if e.Derive != "" {
+				derived++
+			}
 		}
 	}
 
@@ -100,7 +148,8 @@ func run() error {
 	if err := os.WriteFile(assetOut, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	fmt.Printf("wrote %s: %d source types, %d references, %d jumpable\n", assetOut, len(out), total, jumpable)
+	fmt.Printf("wrote %s: %d source types, %d references, %d jumpable (%d via arn derivation)\n",
+		assetOut, len(out), total, jumpable, derived)
 	return nil
 }
 
@@ -123,8 +172,34 @@ func resolveRef(path, target, authTargetPath string, primaryID []string) ref {
 	if k := identifierKind(leafName(path)); k != "" && k == identifierKind(leafName(prim)) {
 		r.TargetPath = prim // presumed: leaf-name kind matches the primary identifier's kind
 		r.Jumpable = true
+		return r
+	}
+	if arnDerivable(path, target, prim) {
+		// The ARN value embeds the primary identifier as the final resource
+		// segment: jumpable WITH derivation (the extractor applies the
+		// recipe to each actual value; underivable values stay secondary).
+		r.TargetPath = prim
+		r.Jumpable = true
+		r.Derive = deriveARNFinalSegment
 	}
 	return r
+}
+
+// arnDerivable grants the arn-final-segment recipe: the source property is
+// ARN-valued, the target's single primary identifier is Name/Id-shaped (and
+// not URL-shaped), and the target's ARN format is on the verified allowlist.
+func arnDerivable(path, target, prim string) bool {
+	if identifierKind(leafName(path)) != "arn" {
+		return false
+	}
+	primLeaf := strings.ToLower(leafName(prim))
+	if strings.Contains(primLeaf, "url") || strings.Contains(primLeaf, "uri") {
+		return false
+	}
+	if k := identifierKind(leafName(prim)); k != "name" && k != "id" {
+		return false
+	}
+	return arnDerivableTargets[target]
 }
 
 func leafName(path string) string {

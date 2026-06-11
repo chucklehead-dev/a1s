@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <enter> peek                                    
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌──────────────────────────────────── YAML(east/bucket-alpha) ─────────────────────────────────────┐
+│bucket-alpha                                                                                      │
+│HostResourceGroupArn: arn:aws:resource-groups:us-east-1:111111111111:group/web-group              │
+│IamInstanceProfile: web-profile                                                                   │
+│InstanceId: i-1                                                                                   │
+│SecurityGroupIds:                                                                                 │
+│    - sg-1                                                                                        │
+│    - sg-2                                                                                        │
+│SubnetI┌─────────────────────────────── Related references ───────────────────────────────┐       │
+│       │ Field                 Target Type                     Identifier                 │       │
+│       │ HostResourceGroupArn  AWS::ResourceGroups::Group      web-group                  │       │
+│       │ IamInstanceProfile    AWS::IAM::InstanceProfile       web-profile (secondary key)│       │
+│       │ SecurityGroupIds[0]   AWS::EC2::SecurityGroup         sg-1                       │       │
+│       │ SecurityGroupIds[1]   AWS::EC2::SecurityGroup         sg-2                       │       │
+│       │ SubnetId              AWS::EC2::Subnet                subnet-12345               │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <AWS::EC2::Instance>    <related>                                                                  
+↑/k up • ↓/j down • enter peek • esc back • ? help                                                  

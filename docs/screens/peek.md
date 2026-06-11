@@ -28,6 +28,27 @@ primary identifier and renders it with the detail screen's machinery
 - Refresh (`ctrl+r`) is swallowed: the detail screen's refresh path re-fetches
   through the ACTIVE browse type, which a peeked resource is not (v1).
 
+## Breadcrumbs
+
+Crumbs are DERIVED on every frame from `m.state` + `m.overlay` + the peek
+stack (`shellBreadcrumbs`) — never stored, per the load-bearing "no stored
+breadcrumb" rule in `docs/ARCHITECTURE.md`. The trailing crumbs over the
+type crumb are:
+
+- `<type> <related>` — the related modal over the list or detail. On the
+  detail view `<related>` REPLACES `<yaml>`.
+- `<type> <peek> <T>` — an open peek; `<peek>` replaces `<related>` and `T`
+  is the TOP of the stack: the peeked type's command alias when one is
+  configured, else the full type name.
+- `<type> <peek> <T> <related>` — the chained related modal over a peek
+  appends its crumb to the right.
+
+Chain rendering rule: chained peeks REPLACE the rightmost type crumb (the
+trail never grows with depth — `... <peek> <T1>` becomes `... <peek> <T2>`),
+and esc restores the previous peek's crumb as the stack unwinds. Depth is
+shown by the peek body's own `peek N · <type>` line, not by the crumbs, so
+the trail stays bounded at any chain length.
+
 ## Boundaries
 
 The active browse target never changes: no scope/type/generation writes, no

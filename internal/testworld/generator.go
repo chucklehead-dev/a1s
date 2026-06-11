@@ -83,16 +83,16 @@ func Generate(opts GenerateOptions) (World, error) {
 		return World{}, err
 	}
 	selected := pickTypes(corpus, rng, profile, typeCount)
-	var relationProp string
+	var relationRef refs.Ref
 	if opts.RelationPair {
-		source, target, prop, err := relationPairTypes(corpus)
+		source, target, pairRef, err := relationPairTypes(corpus)
 		if err != nil {
 			return World{}, err
 		}
 		// Source first: it becomes the oracle's active type, so the world
 		// resumes straight into the listing the jump starts from.
 		selected = []CorpusType{source, target}
-		relationProp = prop
+		relationRef = pairRef
 	}
 	if len(selected) == 0 {
 		return World{}, fmt.Errorf("no types selected")
@@ -230,7 +230,7 @@ func Generate(opts GenerateOptions) (World, error) {
 		}
 	}
 	if opts.RelationPair {
-		seedRelation(&world, selected[0], selected[1], relationProp)
+		seedRelation(&world, selected[0], selected[1], relationRef)
 	}
 	world.Config = buildConfig(world)
 	if len(world.Regions) > 1 {
@@ -431,9 +431,11 @@ func rowsForProfile(profile string) int {
 // relationPairTypes returns the first (corpus-order, hence deterministic)
 // pair of corpus types where the embedded reference catalog marks a
 // TOP-LEVEL source property as a jumpable reference to the target's primary
-// identifier. Top-level keeps the seeding a single property write; jumpable
-// is what makes the o -> enter -> peek flow resolvable.
-func relationPairTypes(corpus []CorpusType) (source, target CorpusType, prop string, err error) {
+// identifier — directly, or via an ARN derivation recipe (the seeded value
+// then embeds the identifier in ARN form). Top-level keeps the seeding a
+// single property write; jumpable is what makes the o -> enter -> peek flow
+// resolvable.
+func relationPairTypes(corpus []CorpusType) (source, target CorpusType, pairRef refs.Ref, err error) {
 	byName := make(map[string]CorpusType, len(corpus))
 	for _, doc := range corpus {
 		byName[doc.TypeName] = doc
@@ -454,17 +456,21 @@ func relationPairTypes(corpus []CorpusType) (source, target CorpusType, prop str
 			if !ok || tgt.TypeName == doc.TypeName {
 				continue
 			}
-			return doc, tgt, name, nil
+			return doc, tgt, ref, nil
 		}
 	}
-	return CorpusType{}, CorpusType{}, "", fmt.Errorf("no jumpable relation pair found in corpus")
+	return CorpusType{}, CorpusType{}, refs.Ref{}, fmt.Errorf("no jumpable relation pair found in corpus")
 }
 
-// seedRelation overwrites every source detail's reference property with the
-// first generated target identifier in the same scope (region rows must
-// reference same-region targets — peek fetches in the row's origin scope)
-// and records the seed on World.Relation.
-func seedRelation(world *World, source, target CorpusType, prop string) {
+// seedRelation overwrites every source detail's reference property with a
+// value resolving to the first generated target identifier in the same
+// scope (region rows must reference same-region targets — peek fetches in
+// the row's origin scope) and records the seed on World.Relation. For a
+// reference carrying an ARN derivation recipe the seeded value is a mock
+// ARN EMBEDDING the identifier as its final resource segment, so extraction
+// derives back exactly the target identifier.
+func seedRelation(world *World, source, target CorpusType, pairRef refs.Ref) {
+	prop := strings.TrimPrefix(pairRef.Path, "/properties/")
 	byScope := map[string]string{}
 	for _, d := range world.Details {
 		if d.TypeName == target.TypeName {
@@ -482,7 +488,12 @@ func seedRelation(world *World, source, target CorpusType, prop string) {
 		if json.Unmarshal([]byte(d.Properties), &props) != nil {
 			continue
 		}
-		props[prop] = byScope[d.Scope]
+		value := byScope[d.Scope]
+		if pairRef.Derive != "" {
+			value = fmt.Sprintf("arn:aws:mock:%s:111111111111:%s/%s",
+				d.Region, shortTypeName(target.TypeName), value)
+		}
+		props[prop] = value
 		d.Properties = mustJSON(props)
 	}
 	world.Relation = &RelationSeed{

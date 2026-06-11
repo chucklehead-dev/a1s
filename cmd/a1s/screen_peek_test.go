@@ -24,9 +24,9 @@ func relatedOpenOnInstance(t *testing.T) model {
 	if m.overlay != overlayRelated {
 		t.Fatalf("overlay = %v, want overlayRelated", m.overlay)
 	}
-	// rows (catalog path order): IamInstanceProfile, SecurityGroupIds[0],
-	// SecurityGroupIds[1], SubnetId
-	m.related.tbl.SetCursor(3)
+	// rows (catalog path order): HostResourceGroupArn, IamInstanceProfile,
+	// SecurityGroupIds[0], SecurityGroupIds[1], SubnetId
+	m.related.tbl.SetCursor(4)
 	return m
 }
 
@@ -80,7 +80,7 @@ func TestPeekDoesNotMutateBrowseTarget(t *testing.T) {
 
 func TestPeekSecondaryKeyRowIsNotJumpable(t *testing.T) {
 	m := relatedOpenOnInstance(t)
-	m.related.tbl.SetCursor(0) // IamInstanceProfile: secondary key
+	m.related.tbl.SetCursor(1) // IamInstanceProfile: secondary key
 
 	m = drive(m, keyName(tea.KeyEnter))
 
@@ -202,5 +202,105 @@ func TestRelatedEscReturnsToPeekWhenChained(t *testing.T) {
 
 	if m.overlay != overlayPeek || len(m.peeks) != 1 {
 		t.Fatalf("overlay = %v peeks = %d, want the peek restored", m.overlay, len(m.peeks))
+	}
+}
+
+// ---- breadcrumb derivation (crumbs are derived per frame, never stored) ----
+
+// flatFrame renders the frame with runs of whitespace collapsed, so crumb
+// assertions are independent of crumb-style padding and column alignment.
+func flatFrame(m model) string {
+	return strings.Join(strings.Fields(frame(m)), " ")
+}
+
+func TestBreadcrumbsRelatedReplacesYamlOverDetail(t *testing.T) {
+	m := browsingWithRows(t)
+	m = cacheActiveDetail(m, "bucket-alpha", instanceDetailJSON)
+	m = drive(m, keyName(tea.KeyEnter)) // open the detail view
+	if got := flatFrame(m); !strings.Contains(got, "<AWS::EC2::Instance> <yaml>") {
+		t.Fatalf("detail crumbs missing <yaml>:\n%s", got)
+	}
+
+	m = drive(m, hotkey('o'))
+
+	got := flatFrame(m)
+	if !strings.Contains(got, "<AWS::EC2::Instance> <related>") {
+		t.Fatalf("related crumb should replace <yaml>:\n%s", got)
+	}
+	if strings.Contains(got, "<yaml>") {
+		t.Fatalf("<yaml> crumb must not survive under the related modal:\n%s", got)
+	}
+}
+
+func TestBreadcrumbsPeekChainReplacesRightmostTypeCrumb(t *testing.T) {
+	m := relatedOpenOnInstance(t)
+	m.fetch.Store(m.browseScope().CacheKey(), "AWS::EC2::Subnet", "subnet-12345", subnetDetailJSON)
+	m.fetch.Store(m.browseScope().CacheKey(), "AWS::EC2::VPC", "vpc-9", `{"VpcId":"vpc-9"}`)
+
+	m = drive(m, keyName(tea.KeyEnter)) // peek 1: the subnet
+	got := flatFrame(m)
+	if !strings.Contains(got, "<AWS::EC2::Instance> <peek> <AWS::EC2::Subnet>") {
+		t.Fatalf("peek crumbs: want type › peek › peeked type:\n%s", got)
+	}
+	if strings.Contains(got, "<related>") {
+		t.Fatalf("<peek> should replace <related>:\n%s", got)
+	}
+
+	m = drive(m, hotkey('o')) // chained related modal over the peek
+	if got := flatFrame(m); !strings.Contains(got, "<peek> <AWS::EC2::Subnet> <related>") {
+		t.Fatalf("chained modal should append <related> after the peek crumbs:\n%s", got)
+	}
+
+	m = drive(m, keyName(tea.KeyEnter)) // peek 2: the VPC replaces the rightmost type crumb
+	got = flatFrame(m)
+	if !strings.Contains(got, "<AWS::EC2::Instance> <peek> <AWS::EC2::VPC>") {
+		t.Fatalf("chained peek should replace the rightmost type crumb:\n%s", got)
+	}
+	if strings.Contains(got, "<AWS::EC2::Subnet>") {
+		t.Fatalf("the previous peek's type crumb must be replaced, not extended:\n%s", got)
+	}
+
+	m = drive(m, keyName(tea.KeyEscape)) // unwind to peek 1: the subnet crumb returns
+	if got := flatFrame(m); !strings.Contains(got, "<peek> <AWS::EC2::Subnet>") {
+		t.Fatalf("esc should restore the previous peek's crumb:\n%s", got)
+	}
+}
+
+func TestBreadcrumbsPeekUsesConfiguredAlias(t *testing.T) {
+	m := relatedOpenOnInstance(t)
+	m.contexts.Index.ResourceTypeAliases["subnet"] = "AWS::EC2::Subnet"
+	m.fetch.Store(m.browseScope().CacheKey(), "AWS::EC2::Subnet", "subnet-12345", subnetDetailJSON)
+
+	m = drive(m, keyName(tea.KeyEnter))
+
+	if got := flatFrame(m); !strings.Contains(got, "<peek> <subnet>") {
+		t.Fatalf("peeked-type crumb should use the configured alias:\n%s", got)
+	}
+}
+
+// TestPeekFromDerivedArnReference covers the arn-derivation jump: the modal
+// row for HostResourceGroupArn shows the DERIVED identifier ("web-group",
+// not the raw ARN), and enter peeks AWS::ResourceGroups::Group BY that
+// derived identifier in the row's origin scope.
+func TestPeekFromDerivedArnReference(t *testing.T) {
+	m := relatedOpenOnInstance(t)
+	m.related.tbl.SetCursor(0) // HostResourceGroupArn: jumpable via derivation
+	m.fetch.Store(m.browseScope().CacheKey(), "AWS::ResourceGroups::Group", "web-group", `{"Name":"web-group"}`)
+
+	if got := flatFrame(m); !strings.Contains(got, "web-group") || strings.Contains(got, "arn:aws:resource-groups") {
+		t.Fatalf("modal should show the derived identifier, not the raw ARN:\n%s", got)
+	}
+
+	m = drive(m, keyName(tea.KeyEnter))
+
+	if m.overlay != overlayPeek || len(m.peeks) != 1 {
+		t.Fatalf("overlay = %v peeks = %d, want one peek", m.overlay, len(m.peeks))
+	}
+	top := m.peekTop()
+	if top.typeName != "AWS::ResourceGroups::Group" || top.ref.Identifier != "web-group" {
+		t.Fatalf("peek target = %s %q, want the DERIVED group identifier", top.typeName, top.ref.Identifier)
+	}
+	if !top.detail.Loaded() {
+		t.Fatal("peek should load from the cache keyed by the derived identifier")
 	}
 }

@@ -2240,15 +2240,24 @@ surface RelatedReferences {
         PeekRelatedResource(operator, resource, reference) when reference.is_primary_identifier
 
     @guidance
-        -- Columns: Field | Target Type | Identifier. Array-valued reference
-        -- properties fan out to one row per element, the concrete index shown
-        -- in the field path. References whose value is not the target type's
-        -- CloudControl primary identifier render dimmed with a
-        -- "(secondary key)" marker and cannot be peeked (v1: CloudControl
+        -- A centered modal over the surface it was opened from (resource
+        -- table, detail view, or a peek): the covered surface stays visible
+        -- behind it, and the trailing breadcrumb shows the related table —
+        -- replacing the detail view's yaml crumb. Columns: Field |
+        -- Target Type | Identifier. Array-valued reference properties fan
+        -- out to one row per element, the concrete index shown in the field
+        -- path. A reference is peekable when its value is the target type's
+        -- CloudControl primary identifier, or when the identifier derives
+        -- deterministically from an ARN value (the catalogued
+        -- final-resource-segment recipe, granted per verified target ARN
+        -- format — see tools/refs/README.md); derived rows show the DERIVED
+        -- identifier, not the raw ARN. Everything else — including ARN
+        -- values the recipe cannot parse — renders dimmed with a
+        -- "(secondary key)" marker and cannot be peeked (CloudControl
         -- fetches by primary identifier only). Empty state:
-        -- "no populated references". The catalog is heuristic+LLM derived
-        -- (see tools/refs/README.md): rows are navigation hints, and a wrong
-        -- hint surfaces as a visible failed peek, never a mutation.
+        -- "no populated references". The catalog is heuristic+LLM derived:
+        -- rows are navigation hints, and a wrong hint surfaces as a visible
+        -- failed peek, never a mutation.
 }
 
 surface CreateTargetSelection {
