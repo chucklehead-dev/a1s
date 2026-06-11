@@ -77,6 +77,23 @@ func TestReadOnlyGatesDeleteFromListAndDetail(t *testing.T) {
 	}
 }
 
+func TestReadOnlyGatesTagEditorFromList(t *testing.T) {
+	m := browsingWithRows(t)
+	m.readOnly = true
+
+	cmd, handled := m.handleGlobalKeys(hotkey('T'))
+
+	if !handled || cmd != nil {
+		t.Fatalf("tag gate = (handled %v, cmd %v), want handled with nil cmd", handled, cmd)
+	}
+	if m.overlay != overlayNone {
+		t.Fatalf("overlay = %v, want none (no tag editor opened)", m.overlay)
+	}
+	if m.status != readOnlyStatus {
+		t.Fatalf("status = %q, want %q", m.status, readOnlyStatus)
+	}
+}
+
 // Export and prefetch never mutate AWS, so read-only mode leaves them alone.
 func TestReadOnlyAllowsExport(t *testing.T) {
 	m := browsingWithRows(t)

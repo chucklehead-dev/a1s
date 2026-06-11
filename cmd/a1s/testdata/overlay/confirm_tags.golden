@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <y> confirm   <n> cancel                        
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌──────────────────────────────────────────── confirm ─────────────────────────────────────────────┐
+│⚠ Tag update — set tag "Team" = "blue"                                                            │
+│                                                                                                  │
+│2 marked resources:                                                                               │
+│Scope               Region        Identifier                                                      │
+│east                us-east-1     bucket-alpha                                                    │
+│east                us-east-1     bucket-gamma                                                    │
+│                                                                                                  │
+│This modifies the Tags property of 2 resources via UpdateResource.                                │
+│                                                                                                  │
+│y/enter confirm · n/esc cancel                                                                    │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <confirm>    <AWS::EC2::Instance>                                                                  
+y confirm • n cancel • ? help                                                                       

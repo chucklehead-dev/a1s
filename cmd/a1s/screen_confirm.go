@@ -29,6 +29,10 @@ func (a confirmAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 			// beginDeleteConfirmation, so the batch state is always populated
 			// here (submitDeleteBatch no-ops defensively if it is not).
 			return m.mutate.SubmitDeleteBatch(m)
+		case mutate.ConfirmTags:
+			// Armed by BeginTagConfirmation; runs on the shared row-batch
+			// machinery with one UpdateResource tag patch per row.
+			return m.mutate.SubmitTagBatch(m)
 		case mutate.ConfirmUpdate:
 			return m.mutate.SubmitUpdate(m)
 		default:
@@ -52,6 +56,9 @@ func (a confirmAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 			return nil
 		case mutate.ConfirmDelete:
 			m.mutate.CancelDeleteConfirmation(m)
+			return nil
+		case mutate.ConfirmTags:
+			m.mutate.CancelTagConfirmation(m)
 			return nil
 		}
 		return m.goBack()
@@ -109,6 +116,20 @@ func (a saveExportAdapter) view(m *model) string { return m.mutate.SaveExport.Vi
 func (a saveExportAdapter) setSize(w, h int)     { a.m.mutate.SaveExport.SetSize(w, h) }
 func (a saveExportAdapter) helpBindings(m *model) []key.Binding {
 	return m.mutate.SaveExport.HelpBindings(m)
+}
+
+// tagEditorAdapter binds mutate.TagEditorScreen onto screenController.
+type tagEditorAdapter struct{ m *model }
+
+var _ screenController = tagEditorAdapter{}
+
+func (a tagEditorAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	return m.mutate.UpdateTagEditor(m, msg)
+}
+func (a tagEditorAdapter) view(m *model) string { return m.mutate.TagEditor.View(m) }
+func (a tagEditorAdapter) setSize(w, h int)     { a.m.mutate.TagEditor.SetSize(w, h) }
+func (a tagEditorAdapter) helpBindings(m *model) []key.Binding {
+	return m.mutate.TagEditor.HelpBindings(m)
 }
 
 // prefetchWarningAdapter binds mutate.PrefetchWarningScreen onto

@@ -57,6 +57,7 @@ const (
 	overlayRelated
 	overlayPeek
 	overlayEventStream
+	overlayTagEditor
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
