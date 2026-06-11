@@ -48,6 +48,72 @@ func TestResourceDetailShellShowsYAMLBreadcrumbAndContextTitle(t *testing.T) {
 	}
 }
 
+// detailWithContent parks the model on the detail view with loaded text, the
+// state from which the inline `/` search is live.
+func detailWithContent(t *testing.T) model {
+	t.Helper()
+	m := withSession(newTestModel(t))
+	m.state = screenResourceDetail
+	m.browse.Detail.Reset("i-0abc123")
+	m.browse.Detail.Show("i-0abc123", "InstanceId: i-0abc123\nState: running\n")
+	return m
+}
+
+func TestDetailSlashOpensInlineSearch(t *testing.T) {
+	m := detailWithContent(t)
+
+	m = drive(m, hotkey('/'))
+
+	if m.overlay != overlayNone {
+		t.Fatalf("overlay = %v, want none (detail search is inline, not the list filter)", m.overlay)
+	}
+	if !m.browse.Detail.SearchActive() || !m.browse.Detail.SearchFocused() {
+		t.Fatal("detail search should open focused on /")
+	}
+	if !m.textEntryFocused() {
+		t.Fatal("textEntryFocused must report the search input so global hotkeys are suppressed")
+	}
+}
+
+func TestDetailSearchTypingSuppressesGlobalHotkeys(t *testing.T) {
+	m := detailWithContent(t)
+
+	// 'e' is the global edit hotkey; while the search input is focused it must
+	// land in the query instead of opening the editor flow.
+	m = drive(m, hotkey('/'), hotkey('e'))
+
+	if m.overlay != overlayNone || m.state != screenResourceDetail {
+		t.Fatalf("overlay/state = %v/%v, want unchanged detail view", m.overlay, m.state)
+	}
+	if got := m.browse.Detail.SearchMatches(); got == 0 {
+		t.Fatal("typed 'e' should have reached the search query (matches in content)")
+	}
+}
+
+func TestDetailSearchEscRestoresBackNavigation(t *testing.T) {
+	m := detailWithContent(t)
+
+	m = drive(m, hotkey('/'), hotkey('r'), keyName(tea.KeyEnter))
+	if !m.browse.Detail.SearchActive() {
+		t.Fatal("setup: committed search should be active")
+	}
+
+	// First esc clears the search and stays on the detail view.
+	m = drive(m, keyName(tea.KeyEscape))
+	if m.browse.Detail.SearchActive() {
+		t.Fatal("first esc should clear the search")
+	}
+	if m.state != screenResourceDetail {
+		t.Fatalf("state = %v, want detail after clearing search", m.state)
+	}
+
+	// Second esc performs the normal back navigation to the list.
+	m = drive(m, keyName(tea.KeyEscape))
+	if m.state != screenResourceList {
+		t.Fatalf("state = %v, want resource list after second esc", m.state)
+	}
+}
+
 // TestArnPopulatedFromDetail: a detail result patches the matching row's Arn
 // cell. bucket-gamma has no Arn in its list props; a detail with an Arn fills it.
 func TestArnPopulatedFromDetail(t *testing.T) {

@@ -85,6 +85,10 @@ func (s *resourceTypeScreen) update(m *model, msg tea.Msg) tea.Cmd {
 			switch event.Kind {
 			case tuiprompt.EventSubmit:
 				if text := s.commandText(); text != "" {
+					// Per-session recall (up/down on an empty prompt); recorded
+					// before resolution so mistyped commands can be recalled and
+					// fixed, shell-style.
+					s.prompt.RecordHistory(text)
 					if cmd, handled := s.confirmCommandText(m, text); handled {
 						return cmd
 					}

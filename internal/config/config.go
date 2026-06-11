@@ -74,6 +74,11 @@ type Config struct {
 	// Fetch tunes the paged-prefetch + detail fan-out behaviour of the resource
 	// browser. Zero fields fall back to defaultFetchConfig via FetchConfig().
 	Fetch FetchSettings `yaml:"fetch"`
+	// ReadOnly gates the AWS-mutating entry points (create/edit/delete) behind
+	// a status notice while leaving browsing, export, and prefetch untouched
+	// (those don't mutate AWS). The --readonly CLI flag overrides this value
+	// for the session without persisting it.
+	ReadOnly bool `yaml:"readOnly,omitempty"`
 }
 
 type CredentialID string

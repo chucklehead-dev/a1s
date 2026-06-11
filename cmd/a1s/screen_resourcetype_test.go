@@ -540,6 +540,61 @@ func TestApplyTypePersistsCurrentActiveScopeType(t *testing.T) {
 	}
 }
 
+// TestCommandPromptHistoryRecall covers the ':' prompt's per-session submit
+// history: a submitted command is recorded and recalled with up on an EMPTY
+// prompt, while a non-empty prompt keeps today's completion cycling.
+func TestCommandPromptHistoryRecall(t *testing.T) {
+	m := browsing(t)
+	m.overlay = overlayTypePalette
+	setResourceTypePrompt(&m, "credentials")
+	_ = m.resourceType.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.state != screenContextTable {
+		t.Fatalf("setup: state = %v, want context table after submit", m.state)
+	}
+
+	// Reopen the prompt: the input resets to empty but history persists.
+	m.resourceType.showCommands(&m)
+	if got := m.resourceType.prompt.Value(); got != "" {
+		t.Fatalf("reopened prompt value = %q, want empty", got)
+	}
+	_ = m.resourceType.update(&m, tea.KeyPressMsg{Code: tea.KeyUp})
+	if got := m.resourceType.prompt.Value(); got != "credentials" {
+		t.Fatalf("recalled value = %q, want credentials", got)
+	}
+}
+
+func TestCommandPromptHistoryDoesNotInterruptCompletionCycling(t *testing.T) {
+	m := browsing(t)
+	m.overlay = overlayTypePalette
+	setResourceTypePrompt(&m, "scopes")
+	_ = m.resourceType.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	m.resourceType.showCommands(&m)
+	setResourceTypePrompt(&m, "s")
+	before := m.resourceType.prompt.CompletionIndex()
+	_ = m.resourceType.update(&m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if got := m.resourceType.prompt.Value(); got != "s" {
+		t.Fatalf("value = %q, want typed text unchanged by down", got)
+	}
+	if got := m.resourceType.prompt.CompletionIndex(); got == before {
+		t.Fatalf("completion index = %d, want cycled away from %d", got, before)
+	}
+}
+
+func TestCommandPromptHistoryDedupsConsecutiveSubmits(t *testing.T) {
+	m := browsing(t)
+	m.overlay = overlayTypePalette
+	for i := 0; i < 2; i++ {
+		setResourceTypePrompt(&m, "credentials")
+		_ = m.resourceType.update(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		m.overlay = overlayTypePalette
+	}
+
+	if got := m.resourceType.prompt.History(); len(got) != 1 || got[0] != "credentials" {
+		t.Fatalf("history = %v, want single credentials entry", got)
+	}
+}
+
 func commandPaletteTargetModel(t *testing.T) model {
 	t.Helper()
 	cfg := activeTargetGroupConfig()

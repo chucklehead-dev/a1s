@@ -11,7 +11,8 @@ import (
 )
 
 // DetailScreen shows the pretty-printed properties JSON of a single
-// resource in a scrollable viewport.
+// resource in a scrollable viewport, with an inline `/` search over the
+// shown text (screen_detail_search.go).
 type DetailScreen struct {
 	vp         viewport.Model
 	scope      Scope
@@ -24,6 +25,12 @@ type DetailScreen struct {
 	// (show calls GotoTop) nor let a late error clobber shown content. An error
 	// leaves loaded false, so a later success still replaces it.
 	loaded bool
+	// content is the raw text currently in the viewport; the search computes
+	// its byte-offset matches against it. width/height are the last SetSize so
+	// toggling the search bar can re-derive the viewport height (layout).
+	content       string
+	width, height int
+	search        detailSearch
 }
 
 func NewDetailScreen() DetailScreen {
@@ -40,8 +47,7 @@ func (s *DetailScreen) ResetRef(ref Ref) {
 	s.identifier = ref.Identifier
 	s.ready = false
 	s.loaded = false
-	s.vp.SetContent("loading…")
-	s.vp.GotoTop()
+	s.setBody("loading…")
 }
 
 // show renders pretty content for identifier immediately. Used both when the
@@ -59,11 +65,10 @@ func (s *DetailScreen) ShowRef(ref Ref, pretty string) {
 	s.ready = true
 	s.loaded = true
 	if pretty == "" {
-		s.vp.SetContent("(no properties returned)")
+		s.setBody("(no properties returned)")
 	} else {
-		s.vp.SetContent(pretty)
+		s.setBody(pretty)
 	}
-	s.vp.GotoTop()
 }
 
 // showError renders a fetch error for identifier in place of the content, so a
@@ -76,7 +81,15 @@ func (s *DetailScreen) ShowErrorRef(ref Ref, err error) {
 	s.scope = ref.Scope
 	s.identifier = ref.Identifier
 	s.ready = true
-	s.vp.SetContent("⚠ could not load resource detail:\n\n" + awserror.Format(err))
+	s.setBody("⚠ could not load resource detail:\n\n" + awserror.Format(err))
+}
+
+// setBody replaces the viewport text. The inline search is cleared with it:
+// its byte-offset matches were computed against the old content.
+func (s *DetailScreen) setBody(content string) {
+	s.content = content
+	s.clearSearch()
+	s.vp.SetContent(content)
 	s.vp.GotoTop()
 }
 
@@ -115,9 +128,20 @@ func (s *DetailScreen) Refresh(h Host) tea.Cmd {
 }
 
 func (s *DetailScreen) SetSize(w, h int) {
-	s.vp.SetWidth(w)
-	// reserve one line for the identifier header rendered in view()
-	vpH := h - 1
+	s.width, s.height = w, h
+	s.layout()
+}
+
+// layout re-derives the viewport size from the stored body size: one line is
+// reserved for the identifier header rendered in view(), plus one more for
+// the search bar while it is open.
+func (s *DetailScreen) layout() {
+	s.vp.SetWidth(s.width)
+	reserved := 1
+	if s.search.active {
+		reserved++
+	}
+	vpH := s.height - reserved
 	if vpH < 1 {
 		vpH = 1
 	}
@@ -129,14 +153,39 @@ func (s *DetailScreen) Update(h Host, msg tea.Msg) tea.Cmd {
 	// the root Update (which re-renders the open detail view through show); this
 	// screen only handles its own key bindings + viewport scrolling.
 	if msg, ok := msg.(tea.KeyPressMsg); ok {
+		if s.search.typing {
+			// The search input owns every key while it is focused (the app's
+			// textEntryFocused gate keeps global single-char hotkeys away too).
+			s.updateSearchInput(h, msg)
+			return nil
+		}
 		// Refresh goes through the (config-overridable) keymap; esc stays literal.
 		if key.Matches(msg, h.Session().Keys.Refresh) {
 			// Refresh just this resource, bypassing the prefetch cache.
 			return s.Refresh(h)
 		}
 		switch msg.String() {
+		case "/":
+			s.openSearch(h)
+			return nil
 		case "esc":
+			// esc clears a committed search first; back navigation needs a
+			// second esc, mirroring the overlay-then-screen goBack ritual.
+			if s.search.active {
+				s.clearSearch()
+				return nil
+			}
 			return h.GoBack()
+		case "n":
+			if s.search.active {
+				s.moveMatch(1)
+				return nil
+			}
+		case "N":
+			if s.search.active {
+				s.moveMatch(-1)
+				return nil
+			}
 		}
 	}
 
@@ -149,21 +198,32 @@ func (s *DetailScreen) Update(h Host, msg tea.Msg) tea.Cmd {
 // splits these into header actions and footer navigation help for rendering.
 func (s *DetailScreen) HelpBindings(h Host) []key.Binding {
 	km := h.Session().Keys
-	return []key.Binding{
+	bindings := []key.Binding{
 		km.Up, km.Down, km.Back,
-		km.Filter, km.Refresh, km.Edit, km.Delete,
+		km.Filter, keys.DetailSearch, km.Refresh, km.Edit, km.Delete,
 	}
+	if s.search.active {
+		bindings = append(bindings, keys.SearchNav)
+	}
+	return bindings
 }
 
 func (s *DetailScreen) HelpLayout(h Host) keys.HelpLayout {
 	km := h.Session().Keys
+	footer := []key.Binding{km.Up, km.Down, km.Back, km.Filter, keys.DetailSearch}
+	if s.search.active {
+		footer = append(footer, keys.SearchNav)
+	}
 	return keys.HelpLayout{
 		Header: []key.Binding{km.Refresh, km.Edit, km.Delete},
-		Footer: []key.Binding{km.Up, km.Down, km.Back, km.Filter},
+		Footer: footer,
 	}
 }
 
 func (s *DetailScreen) View(h Host) string {
 	header := h.Session().Styles.Accent.Render(s.identifier)
+	if s.search.active {
+		return lipgloss.JoinVertical(lipgloss.Left, header, s.searchBar(h), s.vp.View())
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, s.vp.View())
 }

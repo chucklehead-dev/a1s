@@ -264,6 +264,14 @@ var (
 		key.WithKeys("y"),
 		key.WithHelp("y", "YAML"),
 	)
+	DetailSearch = key.NewBinding(
+		key.WithKeys("/"),
+		key.WithHelp("/", "search"),
+	)
+	SearchNav = key.NewBinding(
+		key.WithKeys("n", "N"),
+		key.WithHelp("n/N", "next/prev"),
+	)
 	RowMarkRange = key.NewBinding(
 		key.WithKeys("ctrl+space"),
 		key.WithHelp("ctrl+space", "range"),

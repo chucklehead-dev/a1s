@@ -12,6 +12,9 @@ Core flags:
 - `--version`: print the build version and exit.
 - `--reset-config`: clear the resolved config, credentials, and cache files,
   rewrite current defaults, then exit without launching the TUI.
+- `--readonly`: read-only mode for this session. Overrides the `readOnly`
+  config key when explicitly set (so `--readonly=false` can lift a read-only
+  config for one session); the resolved value is never persisted.
 
 Fetch tuning flags:
 
@@ -53,6 +56,11 @@ Configuration is split by sensitivity.
 - `delete`: defaults for marked-delete batches.
 - `skin`: the selected color skin (see Theme).
 - `columns`, `fetch`, `theme`, and `keybindings`.
+- `readOnly`: gate the AWS-mutating entry points (resource create, edit,
+  delete) behind a "read-only mode" status notice. Browsing, export, and
+  prefetch stay available — they never mutate AWS — and credential/scope/alias
+  management is unaffected. The shell header shows an `[RO]` indicator next to
+  the scope while active. `--readonly` overrides this key per session.
 
 An optional `themes/` directory next to these files holds user color skins,
 one `<name>.yaml` per skin (see Theme).

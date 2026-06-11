@@ -11,6 +11,17 @@ or from a priority detail fetch.
 - Stores the open resource reference and viewport state.
 - Shows loading, content, empty-property fallback, or detail-fetch errors.
 - Handles local scrolling, back navigation, and refresh for the open resource.
+- Owns the inline `/` search (`browse/screen_detail_search.go`): a
+  case-insensitive substring search over the shown text. `/` opens a search
+  bar under the identifier header and focuses the query input; every edit
+  re-runs the search live, highlights all occurrences through the viewport's
+  own highlight support, and jumps to the first match. Enter commits the
+  query; `n`/`N` then step to the next/previous match (wrapping, scrolling
+  the match into view) while the bar shows a `current/total` counter — or
+  `no matches`. Esc clears the search first; back navigation needs a second
+  esc. While the query input is focused, typed characters are kept away from
+  global single-char hotkeys (`textEntryFocused`). New content (refresh,
+  another resource) clears the search.
 - Renders in the shared shell with `<resource type> <yaml>` breadcrumbs and a
   frame title of `YAML(region-scope-alias/identifier)`.
 

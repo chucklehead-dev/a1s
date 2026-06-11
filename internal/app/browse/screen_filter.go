@@ -16,9 +16,12 @@ const filterDebounceDelay = 200 * time.Millisecond
 
 // FilterScreen is a prompt-only overlay used to filter the current resource
 // table. The committed filter lives on the list screen; this overlay owns only
-// transient input and debounce sequencing. Submit/cancel are reported as
-// FilterEvents — the app-side adapter applies the filter and closes the
-// overlay (both app-level concerns).
+// transient input, debounce sequencing, and the per-session submit history
+// (recalled with up/down while the input is empty). Submit/cancel are
+// reported as FilterEvents — the app-side adapter applies the filter and
+// closes the overlay (both app-level concerns). The query grammar (substring
+// / `re:` regex / `~` fuzzy / leading `!` inverse) is parsed by the list
+// side; see filter_match.go.
 type FilterScreen struct {
 	prompt tuiprompt.Model
 	seq    int
@@ -62,6 +65,9 @@ func (s *FilterScreen) Update(msg tea.Msg) (FilterEvent, tea.Cmd) {
 		switch event.Kind {
 		case tuiprompt.EventSubmit:
 			s.seq++
+			// Per-session filter history, recalled with up/down on an empty
+			// input (the prompt component owns dedup/cap/recall mechanics).
+			s.prompt.RecordHistory(event.Text)
 			return FilterEvent{Kind: FilterEventSubmit, Query: event.Text}, cmd
 		case tuiprompt.EventCancel:
 			s.seq++
@@ -69,6 +75,8 @@ func (s *FilterScreen) Update(msg tea.Msg) (FilterEvent, tea.Cmd) {
 		}
 		after := s.prompt.Value()
 		if after != before {
+			// Covers typed edits AND history recall: a recalled query previews
+			// live through the same debounce as typing.
 			return FilterEvent{}, tea.Batch(cmd, s.debounce(after))
 		}
 		return FilterEvent{}, cmd

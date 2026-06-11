@@ -119,9 +119,14 @@ func shortResourceTypeName(typeName string) string {
 }
 
 func (m model) shellHeader() tuishell.HeaderSpec {
+	scope := m.headerContextValue()
+	if m.readOnly {
+		// Subtle session-wide read-only indicator next to the scope context.
+		scope += " [RO]"
+	}
 	return tuishell.HeaderSpec{
 		Fields: []tuishell.Field{
-			{Label: "Scope", Value: m.headerContextValue()},
+			{Label: "Scope", Value: scope},
 			{Label: "Credential", Value: m.headerCredentialValue()},
 			{Label: "Account", Value: m.headerAccountValue()},
 			{Label: "Region", Value: m.headerRegionValue()},

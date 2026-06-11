@@ -48,6 +48,44 @@ func TestResourceFilterSelectedRefUsesVisibleKey(t *testing.T) {
 	}
 }
 
+func TestResourceFilterRegexErrorSurfacesInStatus(t *testing.T) {
+	m := browsingWithRows(t)
+
+	_ = m.applyResourceFilter("re:[")
+
+	if !strings.HasPrefix(m.status, "⚠ filter:") {
+		t.Fatalf("status = %q, want regex compile error", m.status)
+	}
+	if got := len(m.browse.List.Tbl.Rows()); got != 3 {
+		t.Fatalf("rows = %d, want all 3 shown while the regex is invalid (filter inert)", got)
+	}
+
+	// A now-valid pattern applies and clears the error status.
+	_ = m.applyResourceFilter("re:beta$")
+
+	if m.status != "" {
+		t.Fatalf("status = %q, want cleared after the regex compiles", m.status)
+	}
+	if got := len(m.browse.List.Tbl.Rows()); got != 1 {
+		t.Fatalf("rows = %d, want 1 regex match", got)
+	}
+}
+
+func TestResourceFilterInverseAndFuzzyModes(t *testing.T) {
+	m := browsingWithRows(t)
+
+	m.browse.List.ApplyFilter(&m, "!bucket-beta")
+	if got := len(m.browse.List.Tbl.Rows()); got != 2 {
+		t.Fatalf("inverse rows = %d, want 2 (complement of the beta match)", got)
+	}
+
+	m.browse.List.ApplyFilter(&m, "~bga")
+	rows := m.browse.List.Tbl.Rows()
+	if len(rows) != 1 || rows[0][0] != "bucket-gamma" {
+		t.Fatalf("fuzzy rows = %#v, want bucket-gamma only", rows)
+	}
+}
+
 func TestResourceFilterTitleShowsMatchCountAndFilterBadge(t *testing.T) {
 	m := browsingWithRows(t)
 
