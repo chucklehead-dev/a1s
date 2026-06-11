@@ -27,7 +27,10 @@ data "aws_iam_policy_document" "assume_fixture" {
 resource "aws_iam_role" "fixture" {
   name               = var.fixture_role_name
   assume_role_policy = data.aws_iam_policy_document.assume_fixture.json
-  tags               = local.tags
+  # The provisioner's iam:CreateRole carries an iam:PermissionsBoundary
+  # condition: every role the fixtures create must wear the CI boundary.
+  permissions_boundary = "arn:aws:iam::${var.account_id}:policy/a1s-ci-resource-boundary"
+  tags                 = local.tags
 }
 
 data "aws_iam_policy_document" "readonly" {
