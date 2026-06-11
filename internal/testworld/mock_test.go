@@ -768,6 +768,159 @@ func TestMockServerModelsCloudControlMutations(t *testing.T) {
 	}
 }
 
+// TestMockServerShapesMutationStatusPolling proves the World.Mutation knob
+// through the REAL generated cloudcontrol.Client: InProgressPolls holds the
+// shaped number of IN_PROGRESS polls before SUCCESS, and a MutationFailure
+// terminates FAILED with the typed HandlerErrorCode and StatusMessage while
+// leaving the world's rows untouched.
+func TestMockServerShapesMutationStatusPolling(t *testing.T) {
+	ctx := context.Background()
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+	newWorld := func(t *testing.T, shaping *MutationShaping) (World, *cloudcontrol.Client) {
+		t.Helper()
+		world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileMutationCancel, CorpusDir: writeMiniCorpus(t)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		world.Mutation = shaping
+		server := httptest.NewServer(NewMockHandler(world, filepath.Join(t.TempDir(), "calls.jsonl")))
+		t.Cleanup(server.Close)
+		cc := cloudcontrol.New(cloudcontrol.Options{Region: "us-east-1", Credentials: creds, BaseEndpoint: aws.String(server.URL)})
+		return world, cc
+	}
+	poll := func(t *testing.T, cc *cloudcontrol.Client, token *string) cctypes.ProgressEvent {
+		t.Helper()
+		out, err := cc.GetResourceRequestStatus(ctx, &cloudcontrol.GetResourceRequestStatusInput{RequestToken: token})
+		if err != nil {
+			t.Fatalf("GetResourceRequestStatus: %v", err)
+		}
+		return *out.ProgressEvent
+	}
+
+	t.Run("in-progress polls before success", func(t *testing.T) {
+		world, cc := newWorld(t, &MutationShaping{InProgressPolls: 2})
+		typeName := world.Oracle.ActiveType
+		idName := testSchemaPrimaryIdentifier(t, world, typeName)
+		created, err := cc.CreateResource(ctx, &cloudcontrol.CreateResourceInput{
+			TypeName:     aws.String(typeName),
+			DesiredState: aws.String(fmt.Sprintf(`{"%s":"poll-shaped","Name":"poll-shaped"}`, idName)),
+		})
+		if err != nil {
+			t.Fatalf("CreateResource: %v", err)
+		}
+		token := created.ProgressEvent.RequestToken
+		for i := 1; i <= 2; i++ {
+			if event := poll(t, cc, token); event.OperationStatus != cctypes.OperationStatusInProgress {
+				t.Fatalf("poll %d status = %v, want IN_PROGRESS", i, event.OperationStatus)
+			}
+		}
+		final := poll(t, cc, token)
+		if final.OperationStatus != cctypes.OperationStatusSuccess {
+			t.Fatalf("terminal poll status = %v, want SUCCESS", final.OperationStatus)
+		}
+		if aws.ToString(final.Identifier) != "poll-shaped" {
+			t.Errorf("terminal identifier = %q, want poll-shaped", aws.ToString(final.Identifier))
+		}
+	})
+
+	t.Run("failure terminates FAILED and leaves rows untouched", func(t *testing.T) {
+		world, cc := newWorld(t, &MutationShaping{
+			InProgressPolls: 1,
+			Failures: []MutationFailure{{
+				Operation: string(cctypes.OperationDelete),
+				ErrorCode: string(cctypes.HandlerErrorCodeGeneralServiceException),
+				Message:   "mock handler refused the delete",
+			}},
+		})
+		typeName := world.Oracle.ActiveType
+		target := world.Oracle.Identifiers[0]
+		deleted, err := cc.DeleteResource(ctx, &cloudcontrol.DeleteResourceInput{
+			TypeName:   aws.String(typeName),
+			Identifier: aws.String(target),
+		})
+		if err != nil {
+			t.Fatalf("DeleteResource: %v", err)
+		}
+		if deleted.ProgressEvent.OperationStatus != cctypes.OperationStatusInProgress {
+			t.Fatalf("accept status = %v, want IN_PROGRESS", deleted.ProgressEvent.OperationStatus)
+		}
+		token := deleted.ProgressEvent.RequestToken
+		if event := poll(t, cc, token); event.OperationStatus != cctypes.OperationStatusInProgress {
+			t.Fatalf("first poll status = %v, want IN_PROGRESS", event.OperationStatus)
+		}
+		final := poll(t, cc, token)
+		if final.OperationStatus != cctypes.OperationStatusFailed {
+			t.Fatalf("terminal poll status = %v, want FAILED", final.OperationStatus)
+		}
+		if final.ErrorCode != cctypes.HandlerErrorCodeGeneralServiceException {
+			t.Errorf("error code = %v, want GeneralServiceException", final.ErrorCode)
+		}
+		if aws.ToString(final.StatusMessage) != "mock handler refused the delete" {
+			t.Errorf("status message = %q, want the shaped message", aws.ToString(final.StatusMessage))
+		}
+		// The failed delete must not have removed the row.
+		got, err := cc.GetResource(ctx, &cloudcontrol.GetResourceInput{
+			TypeName:   aws.String(typeName),
+			Identifier: aws.String(target),
+		})
+		if err != nil {
+			t.Fatalf("GetResource after failed delete: %v", err)
+		}
+		if aws.ToString(got.ResourceDescription.Identifier) != target {
+			t.Errorf("surviving identifier = %q, want %s", aws.ToString(got.ResourceDescription.Identifier), target)
+		}
+		listOut, err := cc.ListResources(ctx, &cloudcontrol.ListResourcesInput{TypeName: aws.String(typeName)})
+		if err != nil {
+			t.Fatalf("ListResources after failed delete: %v", err)
+		}
+		var present bool
+		for _, rd := range listOut.ResourceDescriptions {
+			if aws.ToString(rd.Identifier) == target {
+				present = true
+			}
+		}
+		if !present {
+			t.Errorf("failed delete removed %s from the listing", target)
+		}
+	})
+
+	t.Run("failure matches only its operation", func(t *testing.T) {
+		world, cc := newWorld(t, &MutationShaping{
+			Failures: []MutationFailure{{
+				Operation: string(cctypes.OperationUpdate),
+				ErrorCode: string(cctypes.HandlerErrorCodeNotUpdatable),
+				Message:   "mock type is not updatable",
+			}},
+		})
+		typeName := world.Oracle.ActiveType
+		target := world.Oracle.Identifiers[0]
+		// UPDATE is shaped to fail…
+		updated, err := cc.UpdateResource(ctx, &cloudcontrol.UpdateResourceInput{
+			TypeName:      aws.String(typeName),
+			Identifier:    aws.String(target),
+			PatchDocument: aws.String(`[{"op":"replace","path":"/Name","value":"renamed"}]`),
+		})
+		if err != nil {
+			t.Fatalf("UpdateResource: %v", err)
+		}
+		final := poll(t, cc, updated.ProgressEvent.RequestToken)
+		if final.OperationStatus != cctypes.OperationStatusFailed || final.ErrorCode != cctypes.HandlerErrorCodeNotUpdatable {
+			t.Fatalf("update terminal = %v/%v, want FAILED NotUpdatable", final.OperationStatus, final.ErrorCode)
+		}
+		// …while DELETE still succeeds untouched.
+		deleted, err := cc.DeleteResource(ctx, &cloudcontrol.DeleteResourceInput{
+			TypeName:   aws.String(typeName),
+			Identifier: aws.String(target),
+		})
+		if err != nil {
+			t.Fatalf("DeleteResource: %v", err)
+		}
+		if event := poll(t, cc, deleted.ProgressEvent.RequestToken); event.OperationStatus != cctypes.OperationStatusSuccess {
+			t.Fatalf("delete terminal = %v, want SUCCESS", event.OperationStatus)
+		}
+	})
+}
+
 func testSchemaPrimaryIdentifier(t *testing.T, world World, typeName string) string {
 	t.Helper()
 	for _, schema := range world.Schemas {
