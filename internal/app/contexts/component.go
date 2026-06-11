@@ -18,10 +18,12 @@ type Loaders struct {
 	Regions  func(r CredentialResolution) awsclient.RegionLister
 }
 
-// Session carries the cluster's construction-stable dependencies. Keys and
-// Styles are immutable construction values shared by every cluster Session;
-// the single-source rule binds the mutable deps (ScopeCache pointer — the
-// model owns its lifecycle).
+// Session carries the cluster's construction-stable dependencies. Keys is an
+// immutable construction value shared by every cluster Session; Styles is a
+// value copy rewritten only through the root model's applyStyles funnel
+// (live theme switches and per-scope accents — see docs/ARCHITECTURE.md
+// Styles). The single-source rule binds the mutable deps (ScopeCache
+// pointer — the model owns its lifecycle).
 type Session struct {
 	Keys            keys.Map
 	Styles          theme.Styles

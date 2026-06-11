@@ -14,6 +14,9 @@ func (s *resourceTypeScreen) promptCompletions(m *model, text string) []tuipromp
 	if len(fields) > 0 && fields[0] == "alias" {
 		return s.aliasCommandCompletions(m, text, fields)
 	}
+	if len(fields) > 0 && (fields[0] == "theme" || fields[0] == "skin") {
+		return themeCommandCompletions(m, text, fields)
+	}
 	if len(fields) == 0 || (len(fields) == 1 && !strings.HasSuffix(text, " ")) {
 		prefix := ""
 		if len(fields) == 1 {
@@ -88,6 +91,29 @@ func (s *resourceTypeScreen) aliasCommandCompletions(m *model, text string, fiel
 	out := make([]tuiprompt.Completion, 0, len(values))
 	for _, value := range values {
 		out = append(out, tuiprompt.Completion{Value: "alias " + alias + " " + value})
+	}
+	return out
+}
+
+// themeCommandCompletions completes the :theme/:skin second token from the
+// available skins (built-ins plus the user themes/ directory), preserving
+// whichever command spelling was typed.
+func themeCommandCompletions(m *model, text string, fields []string) []tuiprompt.Completion {
+	if len(fields) > 2 {
+		return nil
+	}
+	if len(fields) == 1 && !strings.HasSuffix(text, " ") {
+		return []tuiprompt.Completion{{Value: fields[0]}}
+	}
+	prefix := ""
+	if len(fields) == 2 {
+		prefix = fields[1]
+	}
+	var out []tuiprompt.Completion
+	for _, name := range availableSkinNames(themesDirForStore(m.store)) {
+		if completionMatches(name, prefix) {
+			out = append(out, tuiprompt.Completion{Value: fields[0] + " " + name})
+		}
 	}
 	return out
 }

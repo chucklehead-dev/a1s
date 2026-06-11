@@ -5,6 +5,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
 
@@ -84,6 +85,12 @@ type model struct {
 	gen                 int       // current browse generation, for stale-result rejection
 	providers           providers // test seam for AWS loader construction; zero value = production wiring
 	styles              Styles
+	// basePalette is the scope-independent resolved palette (defaults ← skin
+	// ← inline theme); scopeAccent is the active target's accent override
+	// ("" = none). refreshStyles derives m.styles from the pair and
+	// propagates it to every live Styles copy (applyStyles).
+	basePalette theme.Palette
+	scopeAccent string
 
 	help          help.Model
 	status        string
@@ -120,17 +127,19 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		cfg.Columns = make(map[string][]string)
 	}
 
+	basePalette := paletteForConfig(themesDirForStore(rt.Store), cfg)
 	m := model{
-		state:      screenResourceType,
-		store:      rt.Store,
-		cfg:        cfg,
-		typeCache:  make(map[string][]list.Item),
-		typeStore:  rt.TypeStore,
-		scopeStore: rt.ScopeStore,
-		fetch:      rt.Fetcher,
-		help:       help.New(),
-		spinner:    sp,
-		styles:     stylesForTheme(cfg.Theme),
+		state:       screenResourceType,
+		store:       rt.Store,
+		cfg:         cfg,
+		typeCache:   make(map[string][]list.Item),
+		typeStore:   rt.TypeStore,
+		scopeStore:  rt.ScopeStore,
+		fetch:       rt.Fetcher,
+		help:        help.New(),
+		spinner:     sp,
+		styles:      theme.FromPalette(basePalette),
+		basePalette: basePalette,
 	}
 	m.help.Styles.ShortKey = m.styles.HotkeyLabel
 	m.help.Styles.FullKey = m.styles.HotkeyLabel

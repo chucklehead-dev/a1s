@@ -84,8 +84,11 @@ a deliberate facade instead of `*model`:
   the SINGLE source for them: the shared fetcher pointer (the model owns its
   lifecycle), `FetchCfg`, `Prefetch`, `Keys`, `Styles`, and the session caches
   (`SchemaCols`, `ListCache`). The model holds no duplicate copies. The
-  single-source rule binds the MUTABLE deps; immutable construction values
-  (`Keys`, `Styles`) are value-copied into every cluster Session.
+  single-source rule binds the MUTABLE deps; construction values (`Keys`,
+  `Styles`) are value-copied into every cluster Session — `Keys` stays
+  immutable for the model's lifetime, while the `Styles` copies are rewritten
+  exclusively through the root model's `applyStyles` funnel on live theme
+  switches and per-scope accent changes (see Styles).
 - `browse.Snapshot` is the staleness seam: built on the Update goroutine by
   `m.browseSnapshot()` while COMMANDS are constructed, never read from a
   command goroutine. `Stamp.StaleFor(Snapshot)` is the single stale-guard.
@@ -243,13 +246,28 @@ with `lipgloss.Width`.
 ## Styles
 
 Styles are a value object with a single source and no package globals. The
-palette and `Styles` types live in `internal/app/theme`; `cmd/a1s/styles.go`
-derives one `Styles` value from the config theme (`stylesForTheme`, pure:
-valid ANSI16 overrides overlay `theme.Default`). `newModel` wires that value
-into `m.styles` and value-copies it into the cluster Sessions — theme
-application rides the config into construction, so there is no startup
-ordering to get wrong. Render paths read `m.styles` (or their Session's
-copy); helpers that need styles take the model or a `Styles` value.
+palette, `Styles`, and `Skin` types (plus the embedded built-in skins) live
+in `internal/app/theme`; `cmd/a1s/styles.go` derives the model's base palette
+from the config (`paletteForConfig`, pure given the filesystem: built-in
+defaults ← the `skin:` file or built-in ← the inline `theme:` block, with
+invalid colors ignored field-wise — see `docs/CONFIGURATION.md`). `newModel`
+wires the derived `Styles` value into `m.styles` and value-copies it into the
+cluster Sessions — theme application rides the config into construction, so
+there is no startup ordering to get wrong. Render paths read `m.styles` (or
+their Session's copy); helpers that need styles take the model or a `Styles`
+value.
+
+Styles are NOT immutable after construction: the `:theme` command and
+per-scope accent overrides (config `accent:` on credentials/scopes, applied
+on target activation and cleared on teardown) rebuild them live. Every
+change funnels through the `refreshStyles`/`applyStyles` pair in
+`cmd/a1s/styles.go`: `refreshStyles` recomputes from `m.basePalette` plus
+`m.scopeAccent`, and `applyStyles` writes the ONE resulting value into
+`m.styles`, the help model, and each cluster Session's copy (mutate reads the
+browse Session through its embedded Host). Do not write a Session's `Styles`
+copy directly — a copy updated outside `applyStyles` is exactly the stale-copy
+bug the funnel exists to prevent. `switchSkin` additionally persists the
+`skin:` choice and calls `propagateSize()`.
 
 The shell receives header label/value/logo styles plus body and prompt border
 colors from this value object. Table and modal body borders use the body border
