@@ -360,6 +360,7 @@ Default global keys:
 - `+` create.
 - `e` edit.
 - `ctrl+d` delete.
+- `shift+t` bulk tag editor over marked rows (else the selected row).
 - `enter` select.
 - `esc` back.
 - `?` help.
@@ -410,9 +411,9 @@ credentials. Creation writes one `regionScope` for each selected region and
 supporting credential pair. Multiple created scopes also create a `groupScope`
 over them.
 
-`c`, `E`, `shift+p`, `ctrl+s`, `+`, and the `1`-`0` sort digits are list-only.
-`e` and `ctrl+d` work on list and detail. Single-character hotkeys are gated behind `textEntryFocused()`
-so they do not fire while typing.
+`c`, `E`, `shift+p`, `ctrl+s`, `+`, `shift+t`, and the `1`-`0` sort digits are
+list-only. `e` and `ctrl+d` work on list and detail. Single-character hotkeys
+are gated behind `textEntryFocused()` so they do not fire while typing.
 
 `keyMap.withOverrides(cfg.Keybindings)` overlays an action-name-to-keys map onto
 defaults. The rebindable action vocabulary is single-sourced as
