@@ -15,30 +15,30 @@ func (m model) shellBreadcrumbs() string {
 	resourceCrumbs := m.aws != nil && m.aws.typeName != "" && (m.state == screenResourceList || m.state == screenResourceDetail)
 	switch m.state {
 	case screenContextTable:
-		parts = append(parts, breadcrumbBox(m.contexts.Table.Title()))
+		parts = append(parts, m.breadcrumbBox(m.contexts.Table.Title()))
 	}
 	if m.overlay != overlayNone && !(m.overlay == overlaySaveExport && resourceCrumbs) {
 		if m.overlay != overlayTypePalette && m.overlay != overlayResourceFilter {
-			parts = append(parts, breadcrumbBox(overlayLabel(m.overlay)))
+			parts = append(parts, m.breadcrumbBox(overlayLabel(m.overlay)))
 		}
 	}
 	if resourceCrumbs {
-		parts = append(parts, breadcrumbBox(m.aws.typeName))
+		parts = append(parts, m.breadcrumbBox(m.aws.typeName))
 		if m.state == screenResourceDetail {
-			parts = append(parts, breadcrumbBox("yaml"))
+			parts = append(parts, m.breadcrumbBox("yaml"))
 		}
 		if m.overlay == overlaySaveExport {
-			parts = append(parts, breadcrumbBox(overlayLabel(m.overlay)))
+			parts = append(parts, m.breadcrumbBox(overlayLabel(m.overlay)))
 		}
 	}
 	return strings.Join(parts, "  ")
 }
 
-func breadcrumbBox(label string) string {
+func (m model) breadcrumbBox(label string) string {
 	if label == "" {
 		return ""
 	}
-	return crumbStyle.Render("<" + label + ">")
+	return m.styles.Crumb.Render("<" + label + ">")
 }
 
 func (m model) shellActivity() string {
@@ -51,7 +51,7 @@ func (m model) shellActivity() string {
 			status = spin + " " + status
 		}
 	}
-	return dimStyle.Render(status)
+	return m.styles.Dim.Render(status)
 }
 
 func (m model) loadingStatusText() string {

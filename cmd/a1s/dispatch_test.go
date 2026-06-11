@@ -221,7 +221,7 @@ func helpBindingText(bindings []key.Binding) string {
 }
 
 func TestHeaderActionsAlignHotkeyAndDescriptionColumns(t *testing.T) {
-	rows := formatHeaderActions([]headerAction{
+	rows := newTestModel(t).formatHeaderActions([]headerAction{
 		{key: "r", desc: "refresh"},
 		{key: "P", desc: "prefetch"},
 		{key: "ctrl+x", desc: "extended"},
