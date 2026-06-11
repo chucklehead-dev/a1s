@@ -39,9 +39,9 @@ resource "aws_organizations_policy" "protect_ci_roles_and_cloudtrail" {
   })
 }
 
-# WHY: two regions bound blast radius, simplify the sweeper, and cap spend.
-# Global services are exempted via NotAction (IAM/STS/Route53/etc. always
-# resolve to us-east-1 or no region at all).
+# WHY: a small region allowlist bounds blast radius, simplifies the sweeper,
+# and caps spend. Global services are exempted via NotAction (IAM/STS/
+# Route53/etc. resolve to a single global home region or none at all).
 resource "aws_organizations_policy" "region_allowlist" {
   name        = "a1s-ci-region-allowlist"
   description = "Deny non-global actions outside the allowed regions."

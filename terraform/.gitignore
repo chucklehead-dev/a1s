@@ -1,0 +1,8 @@
+# Local variable files for bootstrap/admin runs. Account IDs, OU ID, role
+# ARNs, regions, and budget emails are never committed — CI feeds them as
+# TF_VAR_* from GitHub Actions variables/secrets; local runs use TF_VAR_*
+# env or one of these ignored files.
+*.auto.tfvars
+*.auto.tfvars.json
+terraform.tfvars
+terraform.tfvars.json

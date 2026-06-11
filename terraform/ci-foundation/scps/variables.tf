@@ -4,9 +4,13 @@ variable "ou_id" {
 }
 
 variable "allowed_regions" {
-  description = "Regions allowed for non-global services. Must match ci-foundation's allowed_regions. NOTE: live-bombadil-fixtures defaults to four regions incl. eu-west-1/ap-southeast-2 — change its fixture_regions or widen this list (see recommendations doc)."
+  description = "Regions allowed for non-global services. Must match ci-foundation's allowed_regions AND cover every fixture_regions entry of the fixture stacks. No default: supply via TF_VAR_allowed_regions."
   type        = list(string)
-  default     = ["us-east-1", "us-west-2"]
+
+  validation {
+    condition     = length(var.allowed_regions) > 0
+    error_message = "allowed_regions must contain at least one region."
+  }
 }
 
 variable "allowed_services" {

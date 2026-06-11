@@ -2,11 +2,25 @@
 # keys. The lane role may only assume per-account provisioner roles and
 # read/write its own state prefix; see terraform/ci-foundation/README.md.
 #
-# Required repository variables (set from ci-foundation outputs):
-#   A1S_CI_TERRAFORM_ROLE_ARN  lane A role ARN (central account)
-#   A1S_CI_REGION              e.g. us-east-1
-#   A1S_CI_TFSTATE_BUCKET      central state bucket name
-#   A1S_CI_ACCOUNT_IDS         comma-separated four sandbox account IDs
+# Nothing account-specific lives in this repo. Everything flows from GitHub
+# repository VARIABLES into terraform as TF_VAR_* (none of these are
+# secrets — account IDs, role ARNs, and regions are identifiers, and OIDC
+# means no credentials are stored at all):
+#
+#   A1S_CI_TERRAFORM_ROLE_ARN     lane A role ARN (central account)
+#   A1S_CI_REGION                 OIDC session + state backend region
+#   A1S_CI_TFSTATE_BUCKET         central state bucket name
+#   A1S_CI_ACCOUNT_IDS            comma-separated four sandbox account IDs
+#   A1S_CI_FIXTURE_REGIONS        comma-separated four fixture regions
+#                                 (must satisfy the OU region-allowlist SCP)
+#   A1S_CI_PROVISIONER_ROLE_ARNS  comma-separated four provisioner role ARNs
+#   A1S_CI_LIVE_ROLE_ARN          lane B role ARN (kept assumable into the
+#                                 fixture roles so the live spec exercises
+#                                 a1s assume-role browsing)
+#
+# The full variable list (including the budget-email SECRET consumed only by
+# admin applies of ci-foundation) is documented in
+# terraform/ci-foundation/README.md.
 #
 # Scope: this workflow manages the FIXTURE stacks only. ci-foundation and
 # the SCPs are admin-applied by design — the OU SCPs deny a1s-ci-* role
@@ -15,8 +29,7 @@
 #
 # NOTE (drafts, not yet true on main): live-bombadil-fixtures needs two small
 # patches before this workflow can drive it — an empty `backend "s3" {}`
-# block and `permissions_boundary` on the fixture role. See
-# docs/recommendations/live-ci-accounts.md.
+# block and `permissions_boundary` on the fixture role.
 
 name: Terraform
 
@@ -59,7 +72,7 @@ jobs:
       - name: terraform fmt
         run: terraform fmt -check -recursive terraform/
 
-      # validate needs providers but no backend/credentials.
+      # validate needs providers but no backend/credentials/variable values.
       - name: terraform validate
         shell: bash
         run: |
@@ -91,32 +104,42 @@ jobs:
           role-to-assume: ${{ vars.A1S_CI_TERRAFORM_ROLE_ARN }}
           aws-region: ${{ vars.A1S_CI_REGION }}
 
-      - name: Write tfvars
+      # Repository variables -> TF_VAR_* env. No tfvars files are written and
+      # no ARNs/role names are constructed here: every account-specific value
+      # arrives whole from vars.*.
+      - name: Export TF_VARs from repository variables
         shell: bash
         env:
           ACCOUNT_IDS: ${{ vars.A1S_CI_ACCOUNT_IDS }}
+          FIXTURE_REGIONS: ${{ vars.A1S_CI_FIXTURE_REGIONS }}
+          PROVISIONER_ROLE_ARNS: ${{ vars.A1S_CI_PROVISIONER_ROLE_ARNS }}
+          LIVE_ROLE_ARN: ${{ vars.A1S_CI_LIVE_ROLE_ARN }}
         run: |
           set -euo pipefail
-          IFS=',' read -r -a accounts <<< "$ACCOUNT_IDS"
-          if [[ "${#accounts[@]}" -ne 4 ]]; then
-            echo "A1S_CI_ACCOUNT_IDS must contain exactly four account IDs" >&2
-            exit 2
-          fi
+          csv_to_json() { # "a,b" -> ["a","b"]
+            local IFS=',' parts out=""
+            read -r -a parts <<< "$1"
+            printf -v out '"%s",' "${parts[@]}"
+            printf '[%s]' "${out%,}"
+          }
+          require_four() {
+            local IFS=',' parts
+            read -r -a parts <<< "$2"
+            if [[ "${#parts[@]}" -ne 4 ]]; then
+              echo "$1 must contain exactly four comma-separated values" >&2
+              exit 2
+            fi
+          }
+          [[ -n "$LIVE_ROLE_ARN" ]] || { echo "A1S_CI_LIVE_ROLE_ARN is required" >&2; exit 2; }
+          require_four A1S_CI_ACCOUNT_IDS "$ACCOUNT_IDS"
+          require_four A1S_CI_FIXTURE_REGIONS "$FIXTURE_REGIONS"
+          require_four A1S_CI_PROVISIONER_ROLE_ARNS "$PROVISIONER_ROLE_ARNS"
           {
-            printf 'fixture_account_ids = ["%s","%s","%s","%s"]\n' "${accounts[@]}"
-            printf 'terraform_role_arns = ['
-            sep=""
-            for a in "${accounts[@]}"; do
-              printf '%s"arn:aws:iam::%s:role/a1s-ci-provisioner"' "$sep" "$a"
-              sep=","
-            done
-            printf ']\n'
-            # Fixture roles stay assumable by the test lane so the live spec
-            # can exercise a1s assume-role browsing against them.
-            printf 'ci_principal_arns = ["arn:aws:iam::%s:role/a1s-ci-live-tests"]\n' "${accounts[0]}"
-            # Regions must satisfy the OU region-allowlist SCP.
-            printf 'fixture_regions = ["us-east-1","us-west-2","us-east-1","us-west-2"]\n'
-          } > "$STACK_PATH/ci.auto.tfvars"
+            echo "TF_VAR_fixture_account_ids=$(csv_to_json "$ACCOUNT_IDS")"
+            echo "TF_VAR_fixture_regions=$(csv_to_json "$FIXTURE_REGIONS")"
+            echo "TF_VAR_terraform_role_arns=$(csv_to_json "$PROVISIONER_ROLE_ARNS")"
+            echo "TF_VAR_ci_principal_arns=$(csv_to_json "$LIVE_ROLE_ARN")"
+          } >> "$GITHUB_ENV"
 
       - name: terraform init
         run: >
@@ -137,7 +160,7 @@ jobs:
     timeout-minutes: 20
     # Optional but recommended: bind apply to a protected GitHub environment
     # and pin the lane-A trust policy to its environment claim instead of the
-    # bare main ref (see docs/recommendations/live-ci-accounts.md).
+    # bare main ref.
     environment: terraform-apply
     concurrency: terraform-apply
 
@@ -156,29 +179,39 @@ jobs:
           role-to-assume: ${{ vars.A1S_CI_TERRAFORM_ROLE_ARN }}
           aws-region: ${{ vars.A1S_CI_REGION }}
 
-      - name: Write tfvars
+      - name: Export TF_VARs from repository variables
         shell: bash
         env:
           ACCOUNT_IDS: ${{ vars.A1S_CI_ACCOUNT_IDS }}
+          FIXTURE_REGIONS: ${{ vars.A1S_CI_FIXTURE_REGIONS }}
+          PROVISIONER_ROLE_ARNS: ${{ vars.A1S_CI_PROVISIONER_ROLE_ARNS }}
+          LIVE_ROLE_ARN: ${{ vars.A1S_CI_LIVE_ROLE_ARN }}
         run: |
           set -euo pipefail
-          IFS=',' read -r -a accounts <<< "$ACCOUNT_IDS"
-          if [[ "${#accounts[@]}" -ne 4 ]]; then
-            echo "A1S_CI_ACCOUNT_IDS must contain exactly four account IDs" >&2
-            exit 2
-          fi
+          csv_to_json() { # "a,b" -> ["a","b"]
+            local IFS=',' parts out=""
+            read -r -a parts <<< "$1"
+            printf -v out '"%s",' "${parts[@]}"
+            printf '[%s]' "${out%,}"
+          }
+          require_four() {
+            local IFS=',' parts
+            read -r -a parts <<< "$2"
+            if [[ "${#parts[@]}" -ne 4 ]]; then
+              echo "$1 must contain exactly four comma-separated values" >&2
+              exit 2
+            fi
+          }
+          [[ -n "$LIVE_ROLE_ARN" ]] || { echo "A1S_CI_LIVE_ROLE_ARN is required" >&2; exit 2; }
+          require_four A1S_CI_ACCOUNT_IDS "$ACCOUNT_IDS"
+          require_four A1S_CI_FIXTURE_REGIONS "$FIXTURE_REGIONS"
+          require_four A1S_CI_PROVISIONER_ROLE_ARNS "$PROVISIONER_ROLE_ARNS"
           {
-            printf 'fixture_account_ids = ["%s","%s","%s","%s"]\n' "${accounts[@]}"
-            printf 'terraform_role_arns = ['
-            sep=""
-            for a in "${accounts[@]}"; do
-              printf '%s"arn:aws:iam::%s:role/a1s-ci-provisioner"' "$sep" "$a"
-              sep=","
-            done
-            printf ']\n'
-            printf 'ci_principal_arns = ["arn:aws:iam::%s:role/a1s-ci-live-tests"]\n' "${accounts[0]}"
-            printf 'fixture_regions = ["us-east-1","us-west-2","us-east-1","us-west-2"]\n'
-          } > "$STACK_PATH/ci.auto.tfvars"
+            echo "TF_VAR_fixture_account_ids=$(csv_to_json "$ACCOUNT_IDS")"
+            echo "TF_VAR_fixture_regions=$(csv_to_json "$FIXTURE_REGIONS")"
+            echo "TF_VAR_terraform_role_arns=$(csv_to_json "$PROVISIONER_ROLE_ARNS")"
+            echo "TF_VAR_ci_principal_arns=$(csv_to_json "$LIVE_ROLE_ARN")"
+          } >> "$GITHUB_ENV"
 
       - name: terraform init
         run: >
