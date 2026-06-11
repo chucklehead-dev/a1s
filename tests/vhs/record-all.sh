@@ -5,6 +5,10 @@
 # docs/demo/*.gif, and print a per-tape pass/fail summary. Idempotent — the
 # world is regenerated on every run and GIFs are overwritten.
 #
+# Tapes that use the relation-pair world (related.tape) launch their own world
+# via start-related-world.sh; both worlds run concurrently during that tape's
+# recording and are torn down at exit.
+#
 # Usage:
 #   tests/vhs/record-all.sh [--seed N]
 #
@@ -23,19 +27,26 @@ for tool in vhs ttyd ffmpeg; do
   fi
 done
 
-# Tape order matters: mutate.tape writes a new row into the (in-memory) mock
-# world, so it records last; the fresh-config tapes (scopes, sso) never touch
-# the shared scenario config.
-tapes=(browse scopes sso edit-cancel mutate)
+# Tape order matters:
+#   - theme, streams, tags use the shared demo world.
+#   - mutate.tape writes a new row into the (in-memory) mock world, so it
+#     records last among demo-world tapes.
+#   - fresh-config tapes (scopes, sso) never touch the shared scenario config.
+#   - related.tape uses the separate relation-pair world.
+demo_tapes=(browse theme streams scopes sso edit-cancel tags mutate)
+related_tapes=(related)
 
 "$script_dir/start-demo-world.sh" "$@"
-trap '"$script_dir/stop-demo-world.sh" > /dev/null 2>&1 || true' EXIT
+"$script_dir/start-related-world.sh" "$@"
+trap '"$script_dir/stop-demo-world.sh" > /dev/null 2>&1 || true; "$script_dir/stop-related-world.sh" > /dev/null 2>&1 || true' EXIT
 
 mkdir -p docs/demo .tmp/vhs-demo/frames
 
 declare -A results
 failures=0
-for tape in "${tapes[@]}"; do
+
+all_tapes=("${demo_tapes[@]}" "${related_tapes[@]}")
+for tape in "${all_tapes[@]}"; do
   tape_path="$script_dir/tapes/$tape.tape"
   if [[ ! -f "$tape_path" ]]; then
     results[$tape]="MISSING"
@@ -53,7 +64,7 @@ done
 
 echo
 echo "tape summary:"
-for tape in "${tapes[@]}"; do
+for tape in "${all_tapes[@]}"; do
   size=""
   if [[ -s "docs/demo/$tape.gif" ]]; then
     size=" ($(du -h "docs/demo/$tape.gif" | cut -f1))"
