@@ -40,6 +40,19 @@ that bear on the task before planning:
 - Work in small, compile-clean, conventional-commit-sized slices. Validate
   each slice before starting the next.
 
+## Repo-Local Skills
+
+`.agents/skills/` holds operational skills distilled from real sessions —
+read the matching one before working in its area:
+
+- `code-exploration` — WaveScope/Chiasmus-led exploration and change
+  planning (and the tool-signal pitfalls: builtin-polluted hubs,
+  name-collision cycle noise, verify-against-source).
+- `testworld-mock` — generated worlds, the SDK mock and its smithy-fidelity
+  gate, the oracle/integration pattern, swarm batches + mining.
+- `bombadil-terminal` — the spec sandbox's hard constraints, property
+  calibration rules, and the violation diagnosis flow.
+
 ## Validation Gates
 
 Before any change is done:
