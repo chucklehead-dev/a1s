@@ -20,6 +20,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if debug {
 		log.Printf("%T %+v", msg, msg)
 	}
+	// Sweep in-flight SSO token refreshes to disk. The lazy refresh_token
+	// grant runs inside the SDK credentials cache on whatever goroutine needed
+	// role creds and cannot persist from there; sweeping on every message
+	// means the result message of the command that triggered the refresh
+	// lands the rotated token in credentials.yaml. No-drift sweeps are a few
+	// mutex-guarded field compares.
+	m.contexts.PersistRefreshedSSOTokens(&m)
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		return m, m.handleWindowSize(msg)

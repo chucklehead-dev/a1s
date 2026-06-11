@@ -354,3 +354,36 @@ func (c *Component) PersistSsoCreds(h Host, id config.CredentialID, creds config
 	}
 	c.SyncResolverCreds()
 }
+
+// PersistRefreshedSSOTokens writes back token material the resolver's cached
+// SSO clients refreshed in flight (see CredentialResolver.RefreshedSSOCreds
+// for why the refresh itself cannot persist). It runs on the Update
+// goroutine — the shell calls it for every message, so the result message of
+// whatever command triggered the refresh sweeps the rotated token to disk.
+// Deliberately no SyncResolverCreds: the resolver's clients are the source
+// of this material, and resetting them would discard cached role credentials
+// for nothing. On save failure UpdateCreds rolls back, so the drift stays
+// visible and the next message retries.
+func (c *Component) PersistRefreshedSSOTokens(h Host) {
+	if c.Runtime == nil {
+		return
+	}
+	resolver, ok := c.Runtime.Resolver().(*CredentialResolver)
+	if !ok {
+		return
+	}
+	refreshed := resolver.RefreshedSSOCreds(c.Creds)
+	if len(refreshed) == 0 {
+		return
+	}
+	if err := c.UpdateCreds(h, func(cr *config.Creds) {
+		if cr.SSORegistrations == nil {
+			cr.SSORegistrations = make(map[config.CredentialID]config.SSOCreds, len(refreshed))
+		}
+		for id, creds := range refreshed {
+			cr.SSORegistrations[id] = creds
+		}
+	}); err != nil {
+		h.SetStatus("⚠ " + err.Error())
+	}
+}

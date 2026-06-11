@@ -350,6 +350,39 @@ func (r *CredentialResolver) SSOClient(id config.CredentialID, reg config.SSOReg
 	return client
 }
 
+// RefreshedSSOCreds returns the token snapshot for each cached SSO client
+// whose material has drifted from creds: a lazy refresh_token grant inside
+// RoleCredentialsProvider ran on an SDK goroutine, where nothing can reach
+// the credential store. Component.PersistRefreshedSSOTokens sweeps these to
+// disk from the Update goroutine; without that a rotated refresh token would
+// survive only in memory and a restart would resume from the stale one.
+func (r *CredentialResolver) RefreshedSSOCreds(creds config.Creds) map[config.CredentialID]config.SSOCreds {
+	var out map[config.CredentialID]config.SSOCreds
+	for id, client := range r.ssoClients {
+		// A registration deleted from the config must never be resurrected
+		// from a lingering client (config mutations reset the client cache,
+		// so this is belt-and-braces).
+		if _, ok := r.index.Credentials[id]; !ok {
+			continue
+		}
+		snapshot := client.CredsSnapshot()
+		if snapshot.AccessToken == "" {
+			continue
+		}
+		have := creds.SSORegistrations[id]
+		if snapshot.AccessToken == have.AccessToken &&
+			snapshot.RefreshToken == have.RefreshToken &&
+			snapshot.TokenExpires.Equal(have.TokenExpires) {
+			continue
+		}
+		if out == nil {
+			out = map[config.CredentialID]config.SSOCreds{}
+		}
+		out[id] = snapshot
+	}
+	return out
+}
+
 // AccountIDFromRoleARN extracts the 12-digit account from a role ARN, or ""
 // when the ARN doesn't carry one.
 func AccountIDFromRoleARN(arn string) string {
