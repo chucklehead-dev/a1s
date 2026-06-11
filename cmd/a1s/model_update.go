@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+	"github.com/chucklehead-dev/a1s/internal/app/invoke"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
@@ -102,6 +103,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Matched by the live handoff's session id, not generation: the
 		// modal closes before the terminal handoff (see sessions/messages.go).
 		return m, m.sessions.HandlePluginExited(&m, msg)
+
+	case invoke.EditorClosedMsg:
+		// Only handled when the invoke overlay owns a temp file; stale
+		// closes (path mismatch) are dropped inside the cluster.
+		return m, m.lambdaInvoke.HandleEditorClosed(&m, msg)
+
+	case invoke.InvokeResultMsg:
+		// Generation-guarded; stale results are dropped inside the cluster.
+		return m, m.lambdaInvoke.HandleInvokeResult(&m, msg)
+
+	case invoke.LogsFromInvokeMsg:
+		// 'l' from the result view: jump to CloudWatch logs for the function
+		// WITH follow on. The invoke overlay is closed inside openLogStreamFromInvoke.
+		return m, m.openLogStreamFromInvoke(msg.FunctionName)
 
 	case mutate.CreateSchemaLoadedMsg:
 		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
@@ -359,6 +374,16 @@ func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 					return nil, true
 				}
 				return m.openSessionModal(), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.Invoke):
+			// Lambda invoke is gated to AWS::Lambda::Function rows; elsewhere
+			// the key falls through. Invoke is behind the read-only gate:
+			// it calls lambda:Invoke which runs the function (side effects).
+			if m.invokeAvailable() {
+				if m.readOnlyGate() {
+					return nil, true
+				}
+				return m.openInvokeModal(), true
 			}
 		}
 	}
