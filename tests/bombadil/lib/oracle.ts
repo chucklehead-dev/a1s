@@ -9,6 +9,11 @@ export type Oracle = {
   activeType: string;
   expectedColumns: string[];
   identifiers: string[];
+  // The identifier union across EVERY generated type. The action vocabulary
+  // includes the type palette, so runs legitimately switch the browsed type;
+  // visible rows then must come from the world's universe, not the startup
+  // type's `identifiers` slice. Optional for older oracle files.
+  allIdentifiers?: string[];
   identifiersByKey: Record<string, string[]>;
   detailKeys: Record<string, string[]>;
   aliases: Record<string, string>;
@@ -56,7 +61,14 @@ export function visibleIdentifiersComeFromOracle(): boolean {
   // assert chrome against the oracle.
   const screen = surface.current.screen;
   if (screen !== "resource-list" && screen !== "resource-detail") return true;
-  const known = new Set(oracle.identifiers);
+  // Multi-type worlds switch the browsed type via the palette, so membership
+  // is asserted against the world's full identifier universe (allIdentifiers)
+  // when the generator provides it — the startup type's set alone fired
+  // falsely after a legitimate type switch (swarm seed 22).
+  const known = new Set([
+    ...oracle.identifiers,
+    ...(oracle.allIdentifiers ?? []),
+  ]);
   const current = surface.current;
   for (const identifier of current.list.identifiers) {
     if (!matchesKnownIdentifier(known, identifier)) return false;
@@ -109,6 +121,10 @@ export function columnPickerMentionsOracleColumns(): boolean {
   if (!oracle) return true;
   if (!frameSettled()) return true;
   if (surface.current.screen !== "columns") return true;
+  // expectedColumns describes the STARTUP type's schema. After a palette
+  // type switch the picker shows the new type's columns, which the oracle
+  // does not model — only assert while the active-type crumb is visible.
+  if (surface.current.typeName !== oracle.activeType) return true;
   const visible = new Set([
     ...surface.current.columns.available,
     ...surface.current.columns.selected,

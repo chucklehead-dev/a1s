@@ -15,6 +15,9 @@ const KEY = {
   tab: "\x09",
   ctrlSpace: "\x00",
   ctrlBackslash: "\x1c",
+  ctrlD: "\x04",
+  ctrlR: "\x12",
+  ctrlS: "\x13",
   backspace: "\x7f",
   delete: "\x1b[3~",
   up: "\x1b[A",
@@ -38,6 +41,25 @@ const TYPE_FRAGMENTS = [
   "role",
   "policy",
   "log",
+  "changes",
+];
+
+// Resource-filter queries, including the mode grammar: `!` inversion, `re:`
+// regex (one deliberately invalid pattern to exercise the inert-filter path),
+// and `~` fuzzy subsequence. Mutation words (creating/updating/deleting) are
+// deliberately absent: a typed query echoes into the title's filter badge and
+// must never trip the chrome-anchored mutation-progress detector.
+const FILTER_QUERIES = [
+  "bucket",
+  "s3",
+  "a",
+  "!bucket",
+  "!xyz",
+  "re:bu.k",
+  "re:^b",
+  "re:[",
+  "~bkt",
+  "~zzz",
 ];
 
 declare const process: { env: Record<string, string | undefined> };
@@ -184,13 +206,22 @@ export const browserReadOnlyActions = actions((): Action[] => {
 
   switch (current.screen) {
     case "resource-list": {
+      // Refresh/save moved to ctrl+r/ctrl+s; digits sort the addressed
+      // visible column; "/" opens the filter prompt; "l"/"H" open the
+      // event-stream pane (logs only on log-capable types — elsewhere "l"
+      // pans right); "o" opens the related-references modal. All read-only.
       const out: Action[] = [
-        typeText("r"),
+        typeText(KEY.ctrlR),
         typeText(":"),
         typeText("c"),
         typeText("P"),
-        typeText("S"),
+        typeText(KEY.ctrlS),
         typeText("E"),
+        typeText("/"),
+        typeText("o"),
+        typeText("l"),
+        typeText("H"),
+        typeText(oneOf(["1", "2", "3", "0"])),
         typeText(KEY.up),
         typeText(KEY.down),
       ];
@@ -199,9 +230,10 @@ export const browserReadOnlyActions = actions((): Action[] => {
     }
     case "resource-detail":
       return [
-        typeText("r"),
+        typeText(KEY.ctrlR),
         typeText(":"),
-        typeText("S"),
+        typeText("/"),
+        typeText("o"),
         typeText(KEY.esc),
         typeText(KEY.up),
         typeText(KEY.down),
@@ -219,12 +251,21 @@ export const liveBrowserReadOnlyActions = actions((): Action[] => {
 
   switch (current.screen) {
     case "resource-list": {
+      // Same read-only vocabulary as the hermetic generator: refresh/save are
+      // ctrl-chords now, digits sort locally, "/" filters, "o" opens the
+      // related modal, and "l"/"H" open the read-only event-stream pane
+      // (FilterLogEvents / rate-limited LookupEvents).
       const out: Action[] = [
-        typeText("r"),
+        typeText(KEY.ctrlR),
         typeText(":"),
         typeText("c"),
         typeText("P"),
-        typeText("S"),
+        typeText(KEY.ctrlS),
+        typeText("/"),
+        typeText("o"),
+        typeText("l"),
+        typeText("H"),
+        typeText(oneOf(["1", "2", "3", "0"])),
         typeText(KEY.up),
         typeText(KEY.down),
       ];
@@ -233,8 +274,10 @@ export const liveBrowserReadOnlyActions = actions((): Action[] => {
     }
     case "resource-detail":
       return [
-        typeText("r"),
+        typeText(KEY.ctrlR),
         typeText(":"),
+        typeText("/"),
+        typeText("o"),
         typeText(KEY.esc),
         typeText(KEY.up),
         typeText(KEY.down),
@@ -249,8 +292,24 @@ export const liveBrowserReadOnlyActions = actions((): Action[] => {
 export const overlayActions = actions((): Action[] => {
   if (!swarmGroupEnabled("overlayActions")) return [];
   const current = surface.current;
+  // The "/" resource filter renders as a prompt over the list body, so the
+  // screen stays "resource-list"; gate on the overlay instead. Queries cover
+  // the mode grammar (substring, !invert, re: regex incl. one invalid, ~fuzzy);
+  // up/down recall history while the input is empty.
+  if (current.overlay === "filter") {
+    return [
+      typeText(oneOf(FILTER_QUERIES)),
+      typeText(KEY.backspace),
+      typeText(KEY.up),
+      typeText(KEY.down),
+      typeText(KEY.enter),
+      typeText(KEY.esc),
+    ];
+  }
   switch (current.screen) {
     case "columns":
+      // "t" opens the one-field tag-key form (text entry; enter adds the
+      // tag:Key column, esc cancels) — the picker's only typed input.
       return [
         typeText(" "),
         typeText(KEY.ctrlSpace),
@@ -259,6 +318,7 @@ export const overlayActions = actions((): Action[] => {
         typeText(KEY.backspace),
         typeText("J"),
         typeText("K"),
+        typeText("t"),
         typeText(KEY.up),
         typeText(KEY.down),
         typeText(KEY.enter),
@@ -315,6 +375,55 @@ export const overlayActions = actions((): Action[] => {
         typeText(oneOf(TYPE_FRAGMENTS)),
         typeText(KEY.backspace),
       ];
+    case "event-stream": {
+      // Read-only pane. While its server-side filter prompt is open (the
+      // header line reads "filter/ …"), type patterns and commit/cancel;
+      // otherwise refresh, widen/narrow the window, toggle follow (logs
+      // only; a no-op on history), filter, and peek the selected event.
+      if (current.frame.indexOf("filter/ ") >= 0) {
+        return [
+          typeText(oneOf(FILTER_QUERIES)),
+          typeText(KEY.backspace),
+          typeText(KEY.enter),
+          typeText(KEY.esc),
+        ];
+      }
+      return [
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText("j"),
+        typeText("k"),
+        typeText("r"),
+        typeText("["),
+        typeText("]"),
+        typeText("f"),
+        typeText("/"),
+        typeText(KEY.enter),
+        typeText(KEY.esc),
+      ];
+    }
+    case "related":
+      // Read-only references table: enter peeks a jumpable row (or sets a
+      // status notice on a secondary-key row); esc returns to the backdrop.
+      return [
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText("j"),
+        typeText("k"),
+        typeText(KEY.enter),
+        typeText(KEY.esc),
+      ];
+    case "peek":
+      // Read-only peeked YAML: scroll, chain into its own references ("o"),
+      // esc pops one level.
+      return [
+        typeText(KEY.up),
+        typeText(KEY.down),
+        typeText(KEY.pageUp),
+        typeText(KEY.pageDown),
+        typeText("o"),
+        typeText(KEY.esc),
+      ];
     default:
       return [];
   }
@@ -331,7 +440,9 @@ export const writeCancelEntrypoints = actions((): Action[] => {
     out.push(typeText("+"));
   }
   if (hasRows() || current.screen === "resource-detail") {
-    out.push(typeText("e"), typeText(KEY.delete));
+    // Delete rebound from the Delete key to ctrl+d; the confirm overlay's
+    // generated actions remain cancel-only ("n"/esc — never "y").
+    out.push(typeText("e"), typeText(KEY.ctrlD));
   }
   return out;
 });
@@ -342,7 +453,7 @@ export const liveWriteCancelEntrypoints = actions((): Action[] => {
   if (!isBrowser()) return [];
   if (!hasRows() && current.screen !== "resource-detail") return [];
 
-  return [typeText(KEY.delete)];
+  return [typeText(KEY.ctrlD)];
 });
 
 export const readOnlyTerminalActions = weighted([
