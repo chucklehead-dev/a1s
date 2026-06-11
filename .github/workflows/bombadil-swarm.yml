@@ -1,0 +1,95 @@
+# Opt-in swarm batch: hermetic Bombadil runs against generated worlds
+# (sdk-mock; no AWS credentials), one run per seed, each with a seeded world
+# feature vector and action subset, followed by trigger/suppressor mining.
+# Resize actions stay disabled until the upstream terminal-emulation capture
+# race is fixed; see tests/bombadil/lib/actions.ts.
+name: Bombadil Swarm
+
+on:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Number of swarm seeds to run (1..N).
+        required: true
+        default: "25"
+      time-limit:
+        description: Bombadil time limit per run.
+        required: true
+        default: "20s"
+
+permissions:
+  contents: read
+
+jobs:
+  swarm:
+    name: Swarm batch + mining
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Nix
+        uses: DeterminateSystems/determinate-nix-action@v3
+
+      - name: Install Bombadil
+        run: |
+          nix profile install github:antithesishq/bombadil
+          bombadil --help
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Type-check Bombadil specs
+        run: npm run test:bombadil:types
+
+      - name: Run swarm batch
+        env:
+          A1S_BOMBADIL_NO_RESIZE: "1"
+          A1S_BOMBADIL_SWARM_PROFILES: swarm
+          BOMBADIL_TIME_LIMIT: ${{ inputs.time-limit }}
+          A1S_BOMBADIL_SWARM_OUTPUT_ROOT: .tmp/swarm-batch
+        run: |
+          A1S_BOMBADIL_SWARM_SEEDS="$(seq -s, 1 "${{ inputs.seeds }}")" \
+            bash tests/bombadil/run-sdk-mock-profiles.sh
+        continue-on-error: true
+
+      - name: Mine triggers and suppressors
+        if: always()
+        run: |
+          go run ./internal/testworld/cmd/mine-swarm \
+            --runs .tmp/swarm-batch \
+            --json .tmp/swarm-batch/mine-report.json | tee .tmp/swarm-batch/mine-report.txt
+
+      - name: Upload batch artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swarm-batch
+          path: |
+            .tmp/swarm-batch/summary.tsv
+            .tmp/swarm-batch/mine-report.txt
+            .tmp/swarm-batch/mine-report.json
+            .tmp/swarm-batch/**/run-identity.json
+            .tmp/swarm-batch/**/trace.jsonl
+          if-no-files-found: warn
+
+      - name: Fail if any run failed
+        run: |
+          if grep -q $'^FAIL\t' .tmp/swarm-batch/summary.tsv; then
+            echo "Failing swarm runs (see mine-report and artifacts):"
+            grep $'^FAIL\t' .tmp/swarm-batch/summary.tsv
+            exit 1
+          fi
