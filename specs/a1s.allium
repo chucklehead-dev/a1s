@@ -3332,3 +3332,225 @@ open question "Is a created resource's identifier always available from the Crea
 -- superseding the old material. Manual authorization tries the
 -- refresh-token path first with device-authorization fallback. See the
 -- ReregisterSsoRegistration guidance.
+
+-- ==== DynamoDB ====
+------------------------------------------------------------
+-- DynamoDB table viewer and item editor (service wave)
+-- Sources: specs/drafts/dynamodb-viewer.allium (integrated 2026-06)
+------------------------------------------------------------
+
+-- A table or GSI key schema. index_name null means the base table.
+value DynamoKeySchema {
+    index_name: String?
+    partition_key: String
+    sort_key: String?
+}
+
+enum DynamoSkConditionOp { eq | begins_with | between | lt | gt | le | ge }
+
+value DynamoSkCondition {
+    op: DynamoSkConditionOp
+    value: String
+    value2: String?
+}
+
+-- An item rendered as attributes. Schemaless beyond the key attributes; the
+-- column set is the union of attributes across loaded items.
+value DynamoItem {
+    partition_value: String
+    sort_value: String?
+    attributes_json: String
+}
+
+-- The query form's resolved state. index_name null = base table.
+-- generation guards async query/scan results.
+entity DynamoQuery {
+    operator: Operator
+    table: Resource
+    index_name: String?
+    partition_value: String
+    sk_condition: DynamoSkCondition?
+    generation: Integer
+}
+
+-- Scan is explicit and warned. The first page is gated by a cost-warning
+-- confirm; subsequent pages are load-more.
+entity DynamoScan {
+    operator: Operator
+    table: Resource
+    status: warning | scanning | done
+    generation: Integer
+
+    transitions status {
+        warning -> scanning
+        scanning -> done
+        terminal: done
+    }
+}
+
+enum DynamoWriteOp { put_item | create_item }
+
+entity DynamoWriteRequest {
+    operator: Operator
+    table: Resource
+    operation: DynamoWriteOp
+    status: confirming | in_progress | succeeded | failed
+
+    transitions status {
+        confirming -> in_progress
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
+-- DynamoDB API integration contract.
+contract DynamoApiContract {
+    describe_table: (table: Resource) -> List<DynamoKeySchema>
+    query: (table: Resource, index_name: String, partition_value: String, sk_condition: DynamoSkCondition, page_token: String) -> List<DynamoItem>
+    scan: (table: Resource, page_token: String) -> List<DynamoItem>
+    put_item: (table: Resource, item_json: String) -> Boolean
+
+    @invariant QueryRequiresPartitionKey
+        -- query targets a single partition value; the sort condition is
+        -- optional. GSI queries use the chosen index's key schema.
+
+    @invariant ScanReadsWholeTable
+        -- scan reads the whole table page by page; it is the explicit fallback
+        -- behind a cost warning, capped to one page with load-more.
+}
+
+rule OpenDynamoQueryForm {
+    when: OpenDynamoQueryForm(operator, table)
+    ensures:
+        DynamoQuery.created(
+            operator: operator,
+            table: table
+        )
+        DynamoTableDescribed(table: table)
+
+    @guidance
+        -- describe_table resolves the key schema and GSIs first (cached per
+        -- table). The form pins PK/SK fields to the chosen index's schema.
+}
+
+rule RunDynamoQuery {
+    when: RunDynamoQuery(operator, query)
+    requires: query.partition_value != null
+    ensures: DynamoResultsChanged(query: query)
+}
+
+rule DynamoQueryPageLoaded {
+    when: DynamoQueryPageLoaded(query, items)
+    ensures: DynamoResultsChanged(query: query)
+}
+
+rule BeginDynamoScan {
+    when: BeginDynamoScan(operator, table)
+    ensures:
+        DynamoScan.created(
+            operator: operator,
+            table: table,
+            status: warning
+        )
+
+    @guidance
+        -- Scan is the explicit fallback; the first page is gated by a cost
+        -- warning confirm.
+}
+
+rule ConfirmDynamoScan {
+    when: ConfirmDynamoScan(operator, scan)
+    requires: scan.status = warning
+    ensures: scan.status = scanning
+}
+
+rule DynamoScanPageLoaded {
+    when: DynamoScanPageLoaded(scan, items)
+    requires: scan.status = scanning
+    ensures: DynamoScanResultsChanged(scan: scan)
+
+    @guidance
+        -- One page per load; load-more continues. The 1-page cap stays until
+        -- the operator asks for more.
+}
+
+rule FinishDynamoScan {
+    when: FinishDynamoScan(operator, scan)
+    requires: scan.status = scanning
+    ensures: scan.status = done
+}
+
+rule ViewDynamoItem {
+    when: ViewDynamoItem(operator, item)
+    ensures: DynamoItemViewed(operator)
+
+    @guidance
+        -- y opens the item as JSON detail.
+}
+
+rule BeginDynamoEdit {
+    when: BeginDynamoEdit(operator, table, item)
+    requires: not config.read_only
+    ensures:
+        DynamoWriteRequest.created(
+            operator: operator,
+            table: table,
+            operation: put_item,
+            status: confirming
+        )
+
+    @guidance
+        -- Edit loads the fresh item, opens $EDITOR, computes a unified diff,
+        -- confirms, then PutItem (the mutate pattern).
+}
+
+rule BeginDynamoCreate {
+    when: BeginDynamoCreate(operator, table)
+    requires: not config.read_only
+    ensures:
+        DynamoWriteRequest.created(
+            operator: operator,
+            table: table,
+            operation: create_item,
+            status: confirming
+        )
+
+    @guidance
+        -- Item create uses the same editor->diff->confirm->PutItem flow seeded
+        -- with an empty skeleton from the key schema.
+}
+
+rule ConfirmDynamoWrite {
+    when: ConfirmDynamoWrite(operator, request)
+    requires: request.status = confirming
+    ensures: request.status = in_progress
+}
+
+rule DynamoWriteSucceeded {
+    when: DynamoWriteSucceeded(request)
+    requires: request.status = in_progress
+    ensures: request.status = succeeded
+}
+
+rule DynamoWriteFailed {
+    when: DynamoWriteFailed(request, reason)
+    requires: request.status = in_progress
+    ensures: request.status = failed
+}
+
+invariant DynamoWritesRespectReadOnly {
+    for r in DynamoWriteRequests:
+        not config.read_only
+}
+
+invariant DynamoQueryHasPartitionValue {
+    for q in DynamoQueries:
+        q.partition_value != null
+}
+
+invariant DynamoWritesIdentifyTable {
+    for r in DynamoWriteRequests:
+        r.table != null
+}
+-- ==== end DynamoDB ====
