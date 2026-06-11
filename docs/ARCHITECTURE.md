@@ -134,6 +134,14 @@ text-entry focus, mode checks) are exported Component methods read directly
 by the shell — `cmd/a1s` → `contexts` is the free direction, so the Host
 never grows for status taps.
 
+Every cluster boundary carries TWO channels. Host interfaces carry app-effect
+WRITES: capped, compile-asserted facades whose growth is the leak alarm.
+Exported Component methods carry shell READS — `cmd/a1s` → cluster is the
+free direction, so the Host never grows for a status tap. The read channel
+has no leak alarm: nothing fails the build when a Component sprouts another
+exported read, so boundary reviews must watch BOTH channels, not just the
+facade method count.
+
 Do not split the remaining `cmd/a1s` screens into independent Bubble Tea
 models. There is no remaining cluster to carve: `cmd/a1s` is the composition
 root — the root model and dispatch, the screen/overlay registries and thin
@@ -196,9 +204,7 @@ Top-level non-browser surfaces:
 
 - `screenContextTable`: credentials, scopes, and read-only resource-type aliases.
 
-There is no action menu. Copying resource identifiers and console URLs should
-move through explicit row actions or future commands instead of a generic
-resource menu.
+There is no action menu.
 
 `goBack()` closes an overlay first. Without an overlay, list/detail screens step
 back to the command/resource-type prompt or the list.

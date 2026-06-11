@@ -36,10 +36,11 @@ func (t SurfaceToken) Parts() (state, overlay int) { return t.state, t.overlay }
 
 // Host is the contexts cluster's narrow facade onto the app. Unlike
 // mutate.Host it does NOT embed browse.Host: contexts precedes browsing and
-// drives no browse components. Sixteen methods — one over the ≤15 discipline,
-// accepted deliberately: ActivateTarget already absorbs three former model
-// touches and FinishScopeDelete the whole post-delete teardown; folding more
-// would trade clarity for a count. Cross-cluster status reads (activity text,
+// drives no browse components. Seventeen methods — two over the ≤15
+// discipline, accepted deliberately: ActivateTarget already absorbs three
+// former model touches, FinishScopeDelete the whole post-delete teardown, and
+// Status() is the accepted read (see below); folding more would trade clarity
+// for a count. Cross-cluster status reads (activity text,
 // text-entry focus, mode checks) are exported Component/screen methods read
 // directly by the shell instead — cmd/a1s → contexts is the free direction.
 type Host interface {
