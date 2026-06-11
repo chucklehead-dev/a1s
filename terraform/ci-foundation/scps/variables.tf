@@ -1,6 +1,27 @@
 variable "ou_id" {
-  description = "The ci-sandbox OU ID (ou-xxxx-xxxxxxxx) these SCPs attach to."
+  description = <<-EOT
+    The ci-sandbox OU ID (ou-xxxx-xxxxxxxx) these SCPs attach to. ASSUMPTION:
+    this OU contains ONLY the four target accounts; the central account
+    (OIDC provider, lane roles, state bucket) lives OUTSIDE it, so the
+    region/service allowlists never constrain central. To extend the
+    role-guard SCP to central anyway, list it in
+    protect_additional_target_ids.
+  EOT
   type        = string
+}
+
+variable "protect_additional_target_ids" {
+  description = <<-EOT
+    Extra Organizations targets (account IDs or OU IDs) that also get the
+    protect-ci-roles-and-cloudtrail SCP — typically the central account,
+    which sits outside the ci-sandbox OU but hosts the a1s-ci-terraform and
+    a1s-ci-live-tests roles. Only the role guard is attached: the
+    region/service allowlists are sized for the target sandboxes, not for
+    central. Empty by default (central protected by IAM-only: bootstrap-role
+    applies plus OIDC sub pinning).
+  EOT
+  type        = list(string)
+  default     = []
 }
 
 variable "allowed_regions" {

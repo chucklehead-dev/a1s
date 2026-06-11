@@ -1,9 +1,19 @@
 # This stack is applied by a human admin with org-management credentials,
-# assuming the bootstrap role in each sandbox account. It is intentionally
-# NOT applied by the CI lanes: the SCPs protect a1s-ci-* roles from every
+# assuming the bootstrap role in each account. It is intentionally NOT
+# applied by the CI lanes: the SCPs protect a1s-ci-* roles from every
 # principal except the bootstrap role, which would make a CI self-apply fail.
 #
-# account_1 is the central account (OIDC provider, lanes A/B, state bucket).
+# `central` is the central account (OIDC provider, lanes A/B, state bucket),
+# separate from the four target accounts account_1..account_4.
+
+provider "aws" {
+  alias  = "central"
+  region = var.allowed_regions[0]
+
+  assume_role {
+    role_arn = "arn:aws:iam::${var.central_account_id}:role/${var.bootstrap_role_name}"
+  }
+}
 
 provider "aws" {
   alias  = "account_1"

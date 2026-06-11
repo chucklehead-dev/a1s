@@ -1,16 +1,30 @@
+variable "central_account_id" {
+  description = <<-EOT
+    The central account: hosts the GitHub OIDC provider, the two pipeline
+    roles (terraform lane A, test lane B), and the Terraform state bucket.
+    Separate from the four target accounts and assumed to live OUTSIDE the
+    ci-sandbox OU (see README). No default: supply via
+    TF_VAR_central_account_id.
+  EOT
+  type        = string
+}
+
 variable "account_ids" {
   description = <<-EOT
-    Exactly four ci-sandbox account IDs. Index 0 is the CENTRAL account: it
-    hosts the GitHub OIDC provider, the two pipeline roles (terraform lane A,
-    test lane B), and the Terraform state bucket. All four accounts (including
-    the central one) receive the per-account provisioner/poweruser/readonly
-    roles so they can all host fixtures.
+    Exactly four TARGET ci-sandbox account IDs (the central account is NOT
+    one of them). Each receives the per-account
+    provisioner/poweruser/readonly roles and hosts fixtures.
   EOT
   type        = list(string)
 
   validation {
     condition     = length(var.account_ids) == 4
-    error_message = "account_ids must contain exactly four account IDs (index 0 is the central account)."
+    error_message = "account_ids must contain exactly four target account IDs."
+  }
+
+  validation {
+    condition     = !contains(var.account_ids, var.central_account_id)
+    error_message = "account_ids are the four target accounts only; central_account_id must not be among them."
   }
 }
 
