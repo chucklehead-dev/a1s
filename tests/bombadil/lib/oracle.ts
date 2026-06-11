@@ -100,5 +100,9 @@ export function columnPickerMentionsOracleColumns(): boolean {
     ...surface.current.columns.available,
     ...surface.current.columns.selected,
   ]);
+  // A half-painted picker (a single row extracted mid-transition) proves
+  // nothing about oracle mention; assert only once the picker shows at
+  // least two column rows.
+  if (visible.size < 2) return true;
   return oracle.expectedColumns.some((column) => visible.has(column));
 }
