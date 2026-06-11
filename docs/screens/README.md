@@ -47,6 +47,12 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - [`overlayS3Object`](s3.md) (object viewer / props detail)
 - [`overlayS3FilePicker`](s3.md) (upload file picker)
 - [`overlayHelp`](help.md)
+- [`overlayDynamo`](dynamodb.md) (DynamoDB table viewer: query form, scan, results, item detail, write)
+- [`overlaySQSPoll`](sqs.md) (SQS bounded-poll form, message list, peek, consume, redrive)
+- [`overlaySecretsReveal`](secrets.md) (Secrets Manager confirm-gated reveal, masked display)
+- [`overlaySNSPublish`](sns.md) (SNS publish: editor message, FIFO group-id, confirm)
+- [`overlayECSExec`](ecs.md) (ECS exec: task/container resolver, confirm, session-manager-plugin handoff)
+- [`overlayEventStream` (SFN executions source)](stepfunctions.md) (Step Functions execution stream via `overlayEventStream`)
 
 ## Maintenance Rules
 
