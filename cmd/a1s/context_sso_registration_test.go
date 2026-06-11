@@ -174,3 +174,53 @@ func TestContextTableSSOModalAuthCompletePersistsTokenAndClearsDevicePrompt(t *t
 		t.Fatalf("modal status did not reflect completed authorization:\n%s", view)
 	}
 }
+
+// TestUpdateSweepsRefreshedSSOTokensToStore guards the shell wiring: every
+// Update pass persists token material the resolver's cached SSO clients
+// refreshed in flight (the lazy refresh_token grant runs on SDK goroutines
+// and cannot reach the credential store itself).
+func TestUpdateSweepsRefreshedSSOTokensToStore(t *testing.T) {
+	cfg := config.Config{Version: config.CurrentConfigVersion, Credentials: []config.Credential{
+		testSSORegistrationCredential("portal", "corp"),
+		testSSORoleCredential("prod-admin", "prod", "portal"),
+	}}
+	creds := config.Creds{SSORegistrations: map[config.CredentialID]config.SSOCreds{
+		"portal": {
+			ClientID:            "client",
+			ClientSecret:        "secret",
+			RegistrationExpires: time.Now().Add(time.Hour),
+			AccessToken:         "access",
+			RefreshToken:        "refresh",
+			TokenExpires:        time.Now().Add(time.Hour),
+		},
+	}}
+	st, err := config.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(st, cfg, creds)
+	seedCredentialPassphrase(t, &m)
+	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+
+	resolver, ok := m.contexts.Runtime.Resolver().(*contexts.CredentialResolver)
+	if !ok {
+		t.Fatal("runtime resolver is not a *contexts.CredentialResolver")
+	}
+	client := resolver.SSOClient("portal", *cfg.Credentials[0].SSORegistration)
+	// Simulate the lazy refresh_token grant performed on an SDK goroutine:
+	// rotated token material lands on the cached client only.
+	client.SetToken("access-2", "refresh-2", time.Now().Add(8*time.Hour))
+
+	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+
+	if got := m.contexts.Creds.SSORegistrations["portal"].RefreshToken; got != "refresh-2" {
+		t.Fatalf("component creds refresh token after sweep = %q, want refresh-2", got)
+	}
+	stored, err := st.Creds.Load()
+	if err != nil {
+		t.Fatalf("Creds.Load: %v", err)
+	}
+	if got := stored.SSORegistrations["portal"].RefreshToken; got != "refresh-2" {
+		t.Fatalf("persisted refresh token = %q, want refresh-2", got)
+	}
+}

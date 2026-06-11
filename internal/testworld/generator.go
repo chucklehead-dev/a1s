@@ -84,11 +84,17 @@ func Generate(opts GenerateOptions) (World, error) {
 			AllowedServices:       []string{"sts", "cloudformation", "cloudcontrol"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
-				{Service: "cloudformation", Operation: "ListTypes", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},
 				{Service: "cloudcontrol", Operation: "ListResources", Min: 1},
 			},
 		},
+	}
+	if profile != ProfileSwarm {
+		// ListTypes fires only when the resource-type picker opens. Curated
+		// profiles always drive it; a swarm action subset may never reach
+		// the picker (that omission is the point), so it cannot be required.
+		world.AWSMock.ExpectedCalls = append(world.AWSMock.ExpectedCalls,
+			ExpectedCall{Service: "cloudformation", Operation: "ListTypes", Min: 1})
 	}
 	if profile == ProfileGroupErrors || (features != nil && features.MultiRegion) {
 		world.Regions = []string{"us-east-1", "us-west-2"}

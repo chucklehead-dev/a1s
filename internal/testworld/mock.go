@@ -163,7 +163,10 @@ func (s *MockServer) listResources(w http.ResponseWriter, region, typeName, next
 	scope := scopeID(region)
 	if errFixture, ok := s.mockError("cloudcontrol", "ListResources", scope, region, typeName); ok {
 		writeAWSJSONError(w, errFixture.Status, errFixture.Code, errFixture.Message)
-		return errFixture.Status, errFixture.Message
+		// A fixture error is a MODELED interaction: the scenario asked for
+		// it, so the call is matched (empty errText) — otherwise every
+		// error-bearing world fails CheckCalls on its own deliberate 403s.
+		return errFixture.Status, ""
 	}
 	for _, page := range s.world.ListResources {
 		if page.Region == region && page.TypeName == typeName && page.PageToken == nextToken {
@@ -183,7 +186,8 @@ func (s *MockServer) getResource(w http.ResponseWriter, region, typeName, identi
 	scope := scopeID(region)
 	if errFixture, ok := s.mockError("cloudcontrol", "GetResource", scope, region, typeName); ok {
 		writeAWSJSONError(w, errFixture.Status, errFixture.Code, errFixture.Message)
-		return errFixture.Status, errFixture.Message
+		// Modeled fixture error — matched; see listResources.
+		return errFixture.Status, ""
 	}
 	for _, detail := range s.world.Details {
 		if detail.Region == region && detail.TypeName == typeName && detail.Identifier == identifier {
