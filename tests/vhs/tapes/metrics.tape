@@ -41,11 +41,11 @@ Type "M"
 Sleep 4s
 
 # Widen the time range from 1h to 3h.
-Type "]"
+Type "["
 Sleep 2.5s
 
 # Widen again to 24h.
-Type "]"
+Type "["
 Sleep 2.5s
 
 # Close the metrics pane.

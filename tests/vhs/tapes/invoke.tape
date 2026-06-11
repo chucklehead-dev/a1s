@@ -40,9 +40,9 @@ Sleep 4s
 Type "i"
 Sleep 4s
 
-# In vim: add an "action" field to the default {} stub.
-# Position before the closing brace and insert a key.
-Type "O"
+# In vim: replace the contents of {} with a key/value pair.
+# `ci{` deletes inside the braces and enters insert mode.
+Type 'ci{'
 Sleep 400ms
 Type '"action": "ping"'
 Sleep 600ms
@@ -51,7 +51,7 @@ Sleep 400ms
 
 # Save and quit vim.
 Type ":wq"
-Sleep 400ms
+Sleep 600ms
 Enter
 
 # The confirm modal: shows function name, payload, and danger prompt.
