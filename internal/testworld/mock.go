@@ -18,6 +18,9 @@ type MockServer struct {
 	world     World
 	callsPath string
 	mu        sync.Mutex
+	// errorHits counts matches per world.Errors index so Times-bounded
+	// (transient) errors stop firing once consumed. Guarded by mu.
+	errorHits map[int]int
 }
 
 func NewMockHandler(world World, callsPath string) http.Handler {
@@ -199,7 +202,9 @@ func (s *MockServer) getResource(w http.ResponseWriter, region, typeName, identi
 }
 
 func (s *MockServer) mockError(service, operation, scope, region, typeName string) (MockError, bool) {
-	for _, errFixture := range s.world.Errors {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, errFixture := range s.world.Errors {
 		if errFixture.Service != service || errFixture.Operation != operation {
 			continue
 		}
@@ -211,6 +216,16 @@ func (s *MockServer) mockError(service, operation, scope, region, typeName strin
 		}
 		if errFixture.TypeName != "" && errFixture.TypeName != typeName {
 			continue
+		}
+		// A Times-bounded (transient) error stops matching once consumed.
+		if errFixture.Times > 0 {
+			if s.errorHits[i] >= errFixture.Times {
+				continue
+			}
+			if s.errorHits == nil {
+				s.errorHits = map[int]int{}
+			}
+			s.errorHits[i]++
 		}
 		if errFixture.Status == 0 {
 			errFixture.Status = http.StatusBadRequest

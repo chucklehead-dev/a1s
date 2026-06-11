@@ -15,6 +15,13 @@ const (
 	ProfileResizeOverlay  = "resize-overlay"
 	ProfileExportPrefetch = "export-prefetch"
 	ProfileMutationCancel = "mutation-cancel"
+	// ProfileSwarm composes the world from independent seeded coin flips over
+	// SwarmFeatures instead of a curated bundle — swarm testing proper (Groce
+	// et al., ISSTA 2012): random feature OMISSION matters because an
+	// always-on feature can suppress bugs in everything else. The drawn
+	// vector is recorded on World.Features so runs can be mined later for
+	// trigger/suppressor correlations.
+	ProfileSwarm = "swarm"
 )
 
 var Profiles = []string{
@@ -26,6 +33,31 @@ var Profiles = []string{
 	ProfileResizeOverlay,
 	ProfileExportPrefetch,
 	ProfileMutationCancel,
+	ProfileSwarm,
+}
+
+// SwarmFeatures is one swarm world's feature vector. Each field is drawn
+// independently (~50%) from the scenario seed unless supplied explicitly;
+// hard constraints are normalized afterwards (EmptyFinalPage implies
+// Paginate; PermanentError requires a second browsable surface).
+type SwarmFeatures struct {
+	// Paginate splits each type's listing into token-chained pages of two
+	// rows (matching the scenario fetch PageSize) so the app genuinely pages.
+	Paginate bool `json:"paginate"`
+	// EmptyFinalPage terminates pagination with a zero-resource page that
+	// still carried a NextToken on its predecessor.
+	EmptyFinalPage bool `json:"emptyFinalPage"`
+	// TransientErrors throttles the FIRST ListResources and GetResource call
+	// for the active type (the SDK retryer should recover transparently).
+	TransientErrors bool `json:"transientErrors"`
+	// PermanentError denies one non-active listing surface outright.
+	PermanentError bool `json:"permanentError"`
+	// MultiRegion adds a second region and a group scope over both.
+	MultiRegion bool `json:"multiRegion"`
+	// ManyTypes selects three resource types instead of one.
+	ManyTypes bool `json:"manyTypes"`
+	// ManyRows generates twelve rows per type instead of three.
+	ManyRows bool `json:"manyRows"`
 }
 
 type CorpusType struct {
@@ -42,8 +74,11 @@ type CorpusType struct {
 }
 
 type World struct {
-	Seed          int64           `json:"seed"`
-	SwarmProfile  string          `json:"swarmProfile"`
+	Seed         int64  `json:"seed"`
+	SwarmProfile string `json:"swarmProfile"`
+	// Features is the drawn feature vector for ProfileSwarm worlds (nil for
+	// curated profiles) — the run's identity for trigger/suppressor mining.
+	Features      *SwarmFeatures  `json:"swarmFeatures,omitempty"`
 	Accounts      []Account       `json:"accounts"`
 	Regions       []string        `json:"regions"`
 	ResourceTypes []ResourceType  `json:"resourceTypes"`
@@ -105,6 +140,10 @@ type MockError struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	Status    int    `json:"status"`
+	// Times bounds how many matching calls fail: 0 means every call
+	// (permanent), N > 0 fails only the first N (transient; the mock counts
+	// per error entry).
+	Times int `json:"times,omitempty"`
 }
 
 type ConfigFiles struct {
