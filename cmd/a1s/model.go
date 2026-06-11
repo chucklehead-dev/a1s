@@ -64,6 +64,7 @@ const (
 	overlayTagEditor
 	overlaySession
 	overlayInvoke
+	overlayHelp
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -120,6 +121,7 @@ type model struct {
 	groupedErrs  groupedErrorsScreen
 	errorModal   errorModalScreen
 	related      relatedScreen
+	helpOverlay  helpScreen  // fullscreen help overlay behind overlayHelp
 	peeks        []peekEntry // related-resource peek stack; top renders under overlayPeek
 	peekSeq      int         // monotonically increasing peek token source
 }
@@ -208,6 +210,7 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	m.groupedErrs = newGroupedErrorsScreen()
 	m.errorModal = newErrorModalScreen()
 	m.related = newRelatedScreen()
+	m.helpOverlay = newHelpScreen()
 	m.resourceType.showCommands(&m)
 	if p, ok := rt.Dependencies.ModelProviders.(providers); ok {
 		m.providers = p

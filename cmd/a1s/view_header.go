@@ -11,6 +11,10 @@ import (
 )
 
 func (m model) shellBodyTitle() string {
+	// The fullscreen help overlay has its own dedicated title.
+	if m.overlay == overlayHelp {
+		return "Help"
+	}
 	// Centered-modal overlays over the resource list keep the LIST title on
 	// the body border: the list stays visible behind the modal, whose own
 	// frame carries the overlay's title.

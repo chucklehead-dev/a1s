@@ -37,13 +37,10 @@ func TestColumnPickerTagForm_EndToEnd(t *testing.T) {
 	}
 
 	// While the form is focused, global single-char keys are text entry: '?'
-	// must not toggle full help.
-	if m.help.ShowAll {
-		t.Fatal("precondition: full help off")
-	}
+	// must not open the fullscreen help overlay.
 	m = step(m, keyPress('?', "?"))
-	if m.help.ShowAll {
-		t.Fatal("'?' while typing a tag key toggled help")
+	if m.overlay == overlayHelp {
+		t.Fatal("'?' while typing a tag key opened the help overlay")
 	}
 	if got := m.browse.Columns.TagForm.Value("key"); got != "?" {
 		t.Fatalf("form value = %q, want the typed '?'", got)

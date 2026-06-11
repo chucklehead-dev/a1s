@@ -385,12 +385,13 @@ func (s *ListScreen) HelpLayout(h Host) keys.HelpLayout {
 		h.Session().Keys.Create,
 		h.Session().Keys.Edit,
 		h.Session().Keys.Delete,
-		h.Session().Keys.Copy,
 	)
 	if h.GroupListingErrors() == 0 {
+		// YAML fills the last header slot (slot 8 of 4×2); Copy and related
+		// overflow into full help (? screen), where they remain discoverable.
 		header = append(header, keys.ResourceYAML)
 	}
-	header = append(header, keys.RelatedRefs)
+	header = append(header, keys.RelatedRefs, h.Session().Keys.Copy)
 	return keys.HelpLayout{
 		Header: header,
 		Footer: []key.Binding{
