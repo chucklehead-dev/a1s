@@ -542,7 +542,13 @@ rule RefreshSsoToken {
     @guidance
         -- The access token is refreshed on demand when a credential resolution
         -- needs it and the token is inside the refresh skew. This models the
-        -- request-time guarantee, not a background scheduler.
+        -- request-time guarantee, not a background scheduler. The refresh grant
+        -- rotates the access token, the refresh token, and the expiry; a1s
+        -- persists the rotated material to the encrypted store so a restart
+        -- resumes from the current refresh token rather than the stale one.
+        -- Persistence is best-effort and rolls back on save failure, leaving the
+        -- in-memory token usable and the drift to be retried; a registration
+        -- deleted from config is never resurrected by a persisted refresh.
 }
 
 rule SsoRegistrationExpires {
