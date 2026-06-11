@@ -3332,3 +3332,291 @@ open question "Is a created resource's identifier always available from the Crea
 -- superseding the old material. Manual authorization tries the
 -- refresh-token path first with device-authorization fallback. See the
 -- ReregisterSsoRegistration guidance.
+
+-- ==== Kinesis ====
+-- Kinesis shard tailer (service wave slice 4): poll-based, no enhanced fan-out.
+-- Entities and externals (Operator, Account, Region, RegionScope) are already
+-- declared above; KinesisStream and Kinesis are extensions added here.
+
+-- The AWS Kinesis service: the counterpart a1s lists shards from and
+-- calls GetRecords / PutRecord on.
+external entity Kinesis {}
+
+external entity KinesisStream {
+    name: String
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- Kinesis Value Types and Enums
+------------------------------------------------------------
+
+-- LATEST is the default; TRIM_HORIZON, AT_TIMESTAMP, and the sequence-number
+-- variants are selectable before tailing.
+enum KinesisIteratorType {
+    latest
+    trim_horizon
+    at_timestamp
+    at_sequence_number
+    after_sequence_number
+}
+
+value KinesisShard {
+    shard_id: String
+    parent_shard_id: String?
+}
+
+-- A record as polled from a shard. The offset (sequence_number) is managed
+-- locally so the next GetRecords continues from where the last left off.
+value KinesisRecord {
+    sequence_number: String
+    partition_key: String
+    body: String
+    arrival: Timestamp
+}
+
+------------------------------------------------------------
+-- Kinesis Contract
+------------------------------------------------------------
+
+contract KinesisApi {
+    list_shards: (stream: KinesisStream) -> List<KinesisShard>
+    get_shard_iterator: (stream: KinesisStream, shard: KinesisShard, iterator_type: KinesisIteratorType, after_sequence: String) -> String
+    get_records: (iterator: String) -> List<KinesisRecord>
+    put_record: (stream: KinesisStream, partition_key: String, body: String) -> Boolean
+
+    @invariant OffsetsAreLocallyManaged
+        -- get_records returns a continuation token / next iterator; a1s holds
+        -- the per-shard sequence position. No consumer registration is created.
+
+    @invariant NoEnhancedFanOut
+        -- Tailing is polled GetRecords only; no enhanced fan-out consumer is
+        -- registered.
+}
+
+------------------------------------------------------------
+-- Kinesis Entities
+------------------------------------------------------------
+
+entity KinesisShardTable {
+    operator: Operator
+    stream: KinesisStream
+    marked_shards: List<String>
+    generation: Integer
+}
+
+-- The tail session: selected shards polled into the stream pane. iterator_type
+-- is chosen at start; generation guards the poll loop so a stale session is
+-- closed on arrival.
+entity KinesisShardTail {
+    operator: Operator
+    stream: KinesisStream
+    shards: List<String>
+    iterator_type: KinesisIteratorType
+    status: tailing | closed
+    generation: Integer
+
+    transitions status {
+        tailing -> closed
+        terminal: closed
+    }
+}
+
+entity KinesisProduceRequest {
+    operator: Operator
+    stream: KinesisStream
+    partition_key: String
+    status: confirming | in_progress | succeeded | failed
+
+    transitions status {
+        confirming -> in_progress
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
+------------------------------------------------------------
+-- Kinesis Rules
+------------------------------------------------------------
+
+rule OpenKinesisShardTable {
+    when: OpenKinesisShardTable(operator, stream)
+    ensures:
+        KinesisShardTable.created(
+            operator: operator,
+            stream: stream
+        )
+        KinesisShardListingChanged(stream: stream)
+}
+
+rule MarkKinesisShard {
+    when: MarkKinesisShard(operator, table, shard)
+    ensures: KinesisShardMarksChanged(table: table)
+}
+
+rule StartKinesisShardTail {
+    when: StartKinesisShardTail(operator, table, iterator_type)
+    ensures:
+        KinesisShardTail.created(
+            operator: operator,
+            stream: table.stream,
+            shards: table.marked_shards,
+            iterator_type: iterator_type,
+            status: tailing
+        )
+
+    @guidance
+        -- Feeds GetShardIterator + polled GetRecords into the stream pane
+        -- machinery. Records render as timestamp / partitionKey / body summary.
+}
+
+rule KinesisShardRecordsPolled {
+    when: KinesisShardRecordsPolled(tail, records)
+    requires: tail.status = tailing
+    ensures: KinesisStreamPaneAppended(tail: tail)
+
+    @guidance
+        -- Records arriving under a stale tail generation are dropped and the
+        -- poller is closed, mirroring the stream pane's live-tail guard.
+}
+
+rule DecodeKinesisRecordBody {
+    when: DecodeKinesisRecordBody(operator, record)
+    ensures: KinesisRecordBodyRendered(operator)
+
+    @guidance
+        -- Optimistically decodes the body as JSON or plaintext and renders
+        -- through the props display (shape detectors apply to JSON).
+}
+
+rule OpenKinesisRecordInEditor {
+    when: OpenKinesisRecordInEditor(operator, record)
+    ensures: KinesisRecordOpened(operator)
+}
+
+rule CloseKinesisShardTail {
+    when: CloseKinesisShardTail(operator, tail)
+    requires: tail.status = tailing
+    ensures: tail.status = closed
+}
+
+rule BeginKinesisProduce {
+    when: BeginKinesisProduce(operator, stream, partition_key)
+    requires: not stream.origin_scope.read_only
+    ensures:
+        KinesisProduceRequest.created(
+            operator: operator,
+            stream: stream,
+            partition_key: partition_key,
+            status: confirming
+        )
+
+    @guidance
+        -- Produce via $EDITOR with a partition-key prompt (the invoke-flow
+        -- precedent). Gated by the origin scope's read_only flag.
+}
+
+rule ConfirmKinesisProduce {
+    when: ConfirmKinesisProduce(operator, request)
+    requires: request.status = confirming
+    ensures: request.status = in_progress
+}
+
+rule KinesisProduceSucceeded {
+    when: KinesisProduceSucceeded(request)
+    requires: request.status = in_progress
+    ensures: request.status = succeeded
+}
+
+rule KinesisProduceFailed {
+    when: KinesisProduceFailed(request, reason)
+    requires: request.status = in_progress
+    ensures: request.status = failed
+}
+
+------------------------------------------------------------
+-- Kinesis Invariants
+------------------------------------------------------------
+
+invariant KinesisProduceRespectsReadOnly {
+    for r in KinesisProduceRequests:
+        not r.stream.origin_scope.read_only
+}
+
+invariant KinesisTailIdentifiesStream {
+    for t in KinesisShardTails:
+        t.stream != null
+}
+
+invariant KinesisTailHasShards {
+    for t in KinesisShardTails:
+        t.shards.count > 0
+}
+
+------------------------------------------------------------
+-- Kinesis Surfaces
+------------------------------------------------------------
+
+surface KinesisStreamRow {
+    facing operator: Operator
+    context stream: KinesisStream
+
+    exposes:
+        stream.name
+        stream.origin_scope.alias
+        stream.origin_scope.region
+
+    provides:
+        OpenKinesisShardTable(operator, stream)
+}
+
+surface KinesisShardTableSurface {
+    facing operator: Operator
+    context table: KinesisShardTable
+
+    exposes:
+        table.stream.name
+        for shard in KinesisShards:
+            shard.shard_id
+            shard.parent_shard_id
+
+    provides:
+        MarkKinesisShard(operator, table, shard)
+        StartKinesisShardTail(operator, table, iterator_type)
+
+    @guidance
+        -- Mark/select shards, choose an iterator type (LATEST default), then
+        -- tail into the stream pane.
+}
+
+surface KinesisTailPane {
+    facing operator: Operator
+    context tail: KinesisShardTail
+
+    exposes:
+        for record in KinesisRecords:
+            record.arrival
+            record.partition_key
+            record.body
+
+    provides:
+        DecodeKinesisRecordBody(operator, record)
+        OpenKinesisRecordInEditor(operator, record)
+        BeginKinesisProduce(operator, tail.stream, partition_key) when not tail.stream.origin_scope.read_only
+        ConfirmKinesisProduce(operator, request)
+        CloseKinesisShardTail(operator, tail)
+}
+
+surface KinesisIntegration {
+    facing _: Kinesis
+    -- Kinesis is modelled as an external entity (AWS); no new external needed.
+
+    contracts:
+        demands KinesisApi
+
+    provides:
+        KinesisShardRecordsPolled(tail, records)
+        KinesisProduceSucceeded(request)
+        KinesisProduceFailed(request, reason)
+}
