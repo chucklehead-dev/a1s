@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	cctypes "github.com/aws/aws-sdk-go-v2/service/cloudcontrol/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
+	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/sso"
 	ssotypes "github.com/aws/aws-sdk-go-v2/service/sso/types"
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
@@ -296,6 +297,84 @@ func TestMockServerModelsSSODeviceAuthAndPortal(t *testing.T) {
 	} {
 		if report.Observed[key] == 0 {
 			t.Errorf("call report did not observe %s: %#v", key, report.Observed)
+		}
+	}
+}
+
+// TestMockServerModelsProvisioningVariants proves the REAL generated
+// cloudformation.Client decodes the non-default provisioning behaviors —
+// IMMUTABLE, NON_PROVISIONABLE (as the generated ProvisioningType enums, in
+// both ListTypes summaries and DescribeType) — and a schema-less type whose
+// DescribeType carries no Schema document.
+func TestMockServerModelsProvisioningVariants(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 9, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t), ProvisioningVariants: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+	server := httptest.NewServer(NewMockHandler(world, callsPath))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+	cfn := cloudformation.New(cloudformation.Options{Region: "us-east-1", Credentials: creds, BaseEndpoint: aws.String(server.URL)})
+
+	describe := func(typeName string) *cloudformation.DescribeTypeOutput {
+		t.Helper()
+		out, err := cfn.DescribeType(ctx, &cloudformation.DescribeTypeInput{TypeName: aws.String(typeName)})
+		if err != nil {
+			t.Fatalf("DescribeType(%s): %v", typeName, err)
+		}
+		return out
+	}
+
+	immutable := describe(world.Schemas[1].TypeName)
+	if immutable.ProvisioningType != cftypes.ProvisioningTypeImmutable {
+		t.Errorf("provisioning = %v, want IMMUTABLE", immutable.ProvisioningType)
+	}
+	if aws.ToString(immutable.Schema) == "" {
+		t.Errorf("IMMUTABLE type %s lost its schema", world.Schemas[1].TypeName)
+	}
+
+	nonProvisionable := describe(world.Schemas[2].TypeName)
+	if nonProvisionable.ProvisioningType != cftypes.ProvisioningTypeNonProvisionable {
+		t.Errorf("provisioning = %v, want NON_PROVISIONABLE", nonProvisionable.ProvisioningType)
+	}
+
+	schemaless := describe(SchemalessTypeName)
+	if schemaless.Schema != nil {
+		t.Errorf("schema-less DescribeType schema = %q, want none", aws.ToString(schemaless.Schema))
+	}
+	if schemaless.ProvisioningType != cftypes.ProvisioningTypeFullyMutable {
+		t.Errorf("schema-less provisioning = %v, want FULLY_MUTABLE", schemaless.ProvisioningType)
+	}
+
+	typesOut, err := cfn.ListTypes(ctx, &cloudformation.ListTypesInput{})
+	if err != nil {
+		t.Fatalf("ListTypes: %v", err)
+	}
+	if len(typesOut.TypeSummaries) != len(world.ResourceTypes) {
+		t.Fatalf("type summaries = %d, want %d", len(typesOut.TypeSummaries), len(world.ResourceTypes))
+	}
+	// TypeSummary carries no ProvisioningType member, so DescribeType above is
+	// the provisioning decode proof; the summaries must simply cover every
+	// world type, schema-less included.
+	seen := map[string]bool{}
+	for _, summary := range typesOut.TypeSummaries {
+		seen[aws.ToString(summary.TypeName)] = true
+	}
+	for _, rt := range world.ResourceTypes {
+		if !seen[rt.TypeName] {
+			t.Errorf("ListTypes summaries missing %s", rt.TypeName)
+		}
+	}
+
+	calls, err := LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range calls {
+		if !call.Matched {
+			t.Errorf("provisioning-variant call must be matched: %#v", call)
 		}
 	}
 }

@@ -506,15 +506,39 @@ func cfnListTypesXML(world World) string {
 	var b strings.Builder
 	b.WriteString(`<ListTypesResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><ListTypesResult><TypeSummaries>`)
 	for _, rt := range world.ResourceTypes {
-		fmt.Fprintf(&b, `<member><Type>RESOURCE</Type><TypeName>%s</TypeName><ProvisioningType>FULLY_MUTABLE</ProvisioningType><Visibility>PUBLIC</Visibility></member>`, xmlEscape(rt.TypeName))
+		fmt.Fprintf(&b, `<member><Type>RESOURCE</Type><TypeName>%s</TypeName><ProvisioningType>%s</ProvisioningType><Visibility>PUBLIC</Visibility></member>`,
+			xmlEscape(rt.TypeName), xmlEscape(provisioningTypeFor(world, rt.TypeName)))
 	}
 	b.WriteString(`</TypeSummaries></ListTypesResult><ResponseMetadata><RequestId>mock-request</RequestId></ResponseMetadata></ListTypesResponse>`)
 	return b.String()
 }
 
+// provisioningTypeFor resolves a type's provisioning behavior from its world
+// schema fixture, defaulting to FULLY_MUTABLE when the fixture is silent.
+// Values are the generated cloudformation/types ProvisioningType enum strings.
+func provisioningTypeFor(world World, typeName string) string {
+	for _, schema := range world.Schemas {
+		if schema.TypeName == typeName && schema.ProvisioningType != "" {
+			return schema.ProvisioningType
+		}
+	}
+	return "FULLY_MUTABLE"
+}
+
+// cfnDescribeTypeXML renders one type description. A fixture WITHOUT a schema
+// document omits the <Schema> element entirely (registry types can publish no
+// schema), so the generated client decodes a nil Schema rather than "".
 func cfnDescribeTypeXML(schema SchemaFixture) string {
-	return fmt.Sprintf(`<DescribeTypeResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><DescribeTypeResult><Type>RESOURCE</Type><TypeName>%s</TypeName><ProvisioningType>%s</ProvisioningType><Schema>%s</Schema></DescribeTypeResult><ResponseMetadata><RequestId>mock-request</RequestId></ResponseMetadata></DescribeTypeResponse>`,
-		xmlEscape(schema.TypeName), xmlEscape(schema.ProvisioningType), xmlEscape(schema.Schema))
+	provisioning := schema.ProvisioningType
+	if provisioning == "" {
+		provisioning = "FULLY_MUTABLE"
+	}
+	schemaElement := ""
+	if schema.Schema != "" {
+		schemaElement = "<Schema>" + xmlEscape(schema.Schema) + "</Schema>"
+	}
+	return fmt.Sprintf(`<DescribeTypeResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><DescribeTypeResult><Type>RESOURCE</Type><TypeName>%s</TypeName><ProvisioningType>%s</ProvisioningType>%s</DescribeTypeResult><ResponseMetadata><RequestId>mock-request</RequestId></ResponseMetadata></DescribeTypeResponse>`,
+		xmlEscape(schema.TypeName), xmlEscape(provisioning), schemaElement)
 }
 
 func xmlEscape(value string) string {
