@@ -48,6 +48,11 @@ external entity Operator {}
 -- submits mutations to. See the CloudControlApi contract.
 external entity CloudControl {}
 
+-- The AWS session-manager-plugin executable on the operator's machine. It
+-- owns an SSM session's data channel end to end: a1s starts the session and
+-- hands the terminal to the plugin, then observes only its exit.
+external entity SessionManagerPlugin {}
+
 external entity Account {
     id: String
     name: String
@@ -141,6 +146,26 @@ value EventWindow {
     end: Timestamp
 }
 
+-- An instance's SSM management status. Absence of an instance-information
+-- record means the instance is not SSM-managed — an expected answer, not an
+-- error.
+value SsmInstanceStatus {
+    managed: Boolean
+    agent_online: Boolean
+}
+
+-- The local/remote port pair a port-forwarding session binds.
+value PortForwardPorts {
+    local_port: Integer
+    remote_port: Integer
+}
+
+-- The one-time payload start_session yields for the plugin handoff. Opaque
+-- to a1s beyond the session id shown in status text.
+value SsmSessionHandle {
+    session_id: String
+}
+
 ------------------------------------------------------------
 -- Contracts
 ------------------------------------------------------------
@@ -200,6 +225,23 @@ contract CloudTrailApi {
         -- there is no follow mode, only manual refresh and bounded windows.
 }
 
+-- The SSM Session Manager operations the instance-session flow consumes,
+-- under the row's origin-scope credentials.
+contract SsmSessionApi {
+    describe_instance_information: (region_scope: RegionScope, instance_id: String) -> SsmInstanceStatus
+    start_session: (region_scope: RegionScope, instance_id: String, kind: SsmSessionKind, ports: PortForwardPorts?) -> SsmSessionHandle
+
+    @invariant AbsenceMeansUnmanaged
+        -- describe_instance_information answers "not managed" (rather than
+        -- failing) for an instance SSM has no record of; only transport or
+        -- authorization problems are errors.
+
+    @invariant SessionChannelIsDelegated
+        -- start_session yields a one-time handle (session id, stream URL,
+        -- token) consumed by the external session-manager-plugin; a1s never
+        -- speaks the session's websocket data channel.
+}
+
 ------------------------------------------------------------
 -- Enumerations
 ------------------------------------------------------------
@@ -214,6 +256,8 @@ enum DeleteFailureDecision { abort | retry | continue }
 enum ExportColumnMode { shown_columns | all_properties }
 enum ExportFormat { jsonl | csv | sqlite | duckdb }
 enum EventStreamKind { logs | history }
+enum SsmSessionKind { shell | port_forward }
+enum InstanceSessionStatus { choosing | confirming | starting | delegated | ended | failed | cancelled }
 enum MutationOp { create | update | delete }
 enum PrefetchJobStatus { running | paused_for_warning | completed | cancelled }
 enum ExportJobStatus { collecting | paused_for_warning | completed | cancelled | failed }
@@ -466,6 +510,35 @@ entity ExportJob {
     status: ExportJobStatus
     warnings_dismissed: Boolean
     next_warning_threshold: Integer
+}
+
+-- One in-flight SSM instance session, from the row action through kind
+-- selection, SSM-management verification, confirmation, and the terminal
+-- handoff to the external session-manager-plugin. While delegated, the
+-- session's data channel belongs entirely to the plugin; a1s observes only
+-- the start and the exit.
+entity InstanceSession {
+    operator: Operator
+    resource: Resource
+    kind: SsmSessionKind?
+    ports: PortForwardPorts?
+    agent_verified: Boolean
+    status: InstanceSessionStatus
+
+    transitions status {
+        choosing -> confirming
+        choosing -> failed
+        choosing -> cancelled
+        confirming -> starting
+        confirming -> failed
+        confirming -> cancelled
+        starting -> delegated
+        starting -> failed
+        starting -> cancelled
+        delegated -> ended
+        delegated -> failed
+        terminal: ended, failed, cancelled
+    }
 }
 
 ------------------------------------------------------------
@@ -1840,6 +1913,148 @@ rule OpenScopeChanges {
         -- change badge cleared.
 }
 
+-- ---- SSM instance sessions --------------------------------------------------
+
+rule BeginInstanceSession {
+    when: BeginInstanceSession(operator, resource)
+    requires: not config.read_only
+    requires: session_capable_type(resource.resource_type)
+    ensures:
+        if session_plugin_installed():
+            InstanceSession.created(
+                operator: operator,
+                resource: resource,
+                agent_verified: false,
+                status: choosing
+            )
+        else:
+            SessionPluginInstallHintShown()
+
+    @guidance
+        -- `!` on an AWS::EC2::Instance row (the only session-capable type;
+        -- elsewhere the key does nothing). BOTH session kinds sit behind
+        -- read-only mode: a shell or a forwarded port is a live channel into
+        -- the instance even though start_session itself only opens a
+        -- connection. A missing session-manager-plugin degrades to a status
+        -- install hint before any AWS call. Opening immediately verifies SSM
+        -- management through the row's origin scope
+        -- (describe_instance_information) while the operator picks the kind.
+}
+
+rule ChooseInstanceSessionKind {
+    when: ChooseInstanceSessionKind(operator, session, kind, ports)
+    requires: session.status = choosing
+    requires: kind = port_forward implies valid_forward_ports(ports)
+    ensures:
+        session.kind = kind
+        session.ports = ports
+        session.status = confirming
+
+    @guidance
+        -- Shell goes straight to confirmation; port forward first collects
+        -- local/remote ports (integers 1-65535) in the modal form, defaults
+        -- 8080 -> 80.
+}
+
+rule InstanceSessionVerified {
+    when: InstanceSessionVerified(session, instance_status)
+    requires: session.status in {choosing, confirming}
+    requires: instance_status.managed and instance_status.agent_online
+    ensures: session.agent_verified = true
+
+    @guidance
+        -- The result is stale-guarded to the live modal (its generation):
+        -- a result for a dismissed or superseded modal is dropped.
+}
+
+rule InstanceSessionVerificationFails {
+    when: InstanceSessionVerified(session, instance_status)
+    requires: session.status in {choosing, confirming}
+    requires: not (instance_status.managed and instance_status.agent_online)
+    ensures: session.status = failed
+
+    @guidance
+        -- An unmanaged instance or a disconnected agent fails the modal with
+        -- the reason (no record vs ping status) shown until the operator
+        -- dismisses it. A verification transport/authorization error fails
+        -- the modal the same way.
+}
+
+rule ConfirmInstanceSession {
+    when: ConfirmInstanceSession(operator, session)
+    requires: session.status = confirming
+    requires: session.agent_verified
+    ensures: session.status = starting
+
+    @guidance
+        -- The confirmation names the instance, the origin scope's credential
+        -- identity (role), and the session kind; port forwards also show
+        -- local -> remote. Confirming before verification completes is a
+        -- no-op with an explanatory note. start_session is issued through
+        -- the row's origin scope.
+}
+
+rule InstanceSessionStarts {
+    when: InstanceSessionStarted(session, handle)
+    requires: session.status = starting
+    ensures: session.status = delegated
+
+    @guidance
+        -- The modal closes and the terminal is handed to
+        -- session-manager-plugin with the AWS-CLI-shaped argv: the
+        -- start_session payload JSON, the region, "StartSession", the source
+        -- SDK profile name when the credential is profile-backed (else
+        -- empty), the request parameters JSON, and the SSM endpoint.
+}
+
+rule InstanceSessionStartFails {
+    when: InstanceSessionStartFailed(session, reason)
+    requires: session.status = starting
+    ensures: session.status = failed
+
+    @guidance
+        -- A start_session failure (denied, throttled, target dropped
+        -- offline) fails the modal with the formatted reason; the operator
+        -- dismisses it back to the table.
+}
+
+rule InstanceSessionEnds {
+    when: SessionPluginExited(session, reason)
+    requires: session.status = delegated
+    requires: not exists reason
+    ensures: session.status = ended
+
+    @guidance
+        -- Plugin exit returns the operator to a1s with a status line naming
+        -- the session kind and instance. The exit is matched to the live
+        -- handoff by session id — the documented exception to
+        -- generation-based staleness, kin to the editor-close path's
+        -- temp-file match.
+}
+
+rule InstanceSessionPluginFails {
+    when: SessionPluginExited(session, reason)
+    requires: session.status = delegated
+    requires: exists reason
+    ensures: session.status = failed
+
+    @guidance
+        -- A non-zero plugin exit surfaces as a warning status line naming
+        -- the plugin and the reason; a1s state is otherwise unaffected.
+}
+
+rule CancelInstanceSession {
+    when: CancelInstanceSession(operator, session)
+    requires: session.status in {choosing, confirming, starting}
+    ensures: session.status = cancelled
+
+    @guidance
+        -- Esc cancels from any pre-handoff step. Cancelling while starting
+        -- abandons the in-flight start_session; a late success is dropped by
+        -- the staleness guard (the unconsumed server-side session times out
+        -- idle on its own).
+}
+
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------
@@ -1946,6 +2161,16 @@ invariant ExportJobTargetIsSingular {
 invariant ExportPathsAreTimestamped {
     for j in ExportJobs:
         timestamped_export_path_format(j.output_path)
+}
+
+invariant PortForwardSessionsCarryPorts {
+    for s in InstanceSessions:
+        (s.kind = port_forward and s.status != choosing) implies s.ports != null
+}
+
+invariant DelegatedSessionsWereVerified {
+    for s in InstanceSessions:
+        s.status = delegated implies s.agent_verified
 }
 
 invariant AssumedRoleChainsAreAcyclic {
@@ -2174,6 +2399,7 @@ surface ResourceBrowser {
         ShowResourceConsoleURL(operator, resource)
         OpenResourceLogStream(operator, resource) when log_capable_type(resource.resource_type)
         OpenResourceHistory(operator, resource)
+        BeginInstanceSession(operator, resource) when session_capable_type(resource.resource_type)
         OpenScopeChanges(operator)
         BeginPrefetchAll(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
         BeginResourceExport(operator, app.active_region_scope, app.active_group_scope, resource.resource_type, column_mode)
@@ -2376,6 +2602,47 @@ surface EventStreamPane {
         -- guarded by a pane generation bumped on open/refresh/close.
 }
 
+-- The SSM session modal: one centered overlay walking kind selection, the
+-- port form, and confirmation, then handing the terminal away.
+surface InstanceSessionModal {
+    facing operator: Operator
+    context session: InstanceSession where status in {choosing, confirming, starting, failed}
+
+    exposes:
+        session.resource.identifier
+        session.resource.origin_scope.alias
+        session.resource.origin_scope.credential_identity
+        session.resource.origin_scope.region
+        session.kind
+        session.agent_verified
+
+    provides:
+        ChooseInstanceSessionKind(operator, session, kind, ports)
+        ConfirmInstanceSession(operator, session)
+        CancelInstanceSession(operator, session)
+
+    @guidance
+        -- Every step names the instance, role, and scope. The picker shows
+        -- live verification state ("verifying…" until the agent answer
+        -- lands); the failure step shows the verify/start reason until
+        -- dismissed. Typing in the port form suppresses global single-char
+        -- hotkeys.
+}
+
+-- The terminal handoff boundary with the external session-manager-plugin.
+surface SessionPluginIntegration {
+    facing _: SessionManagerPlugin
+
+    provides:
+        SessionPluginExited(session, reason)
+
+    @guarantee TerminalHandoffIsExclusive
+        -- While a session is delegated the plugin owns the terminal
+        -- entirely ($EDITOR-style suspend/resume); a1s resumes rendering
+        -- only when the plugin exits, and surfaces the exit as a status
+        -- line, never as session content.
+}
+
 surface ApplicationRuntime {
     facing _: Operator
 
@@ -2396,8 +2663,12 @@ surface AwsIntegration {
         demands CloudControlApi
         demands CloudWatchLogsApi
         demands CloudTrailApi
+        demands SsmSessionApi
 
     provides:
+        InstanceSessionVerified(session, instance_status)
+        InstanceSessionStarted(session, handle)
+        InstanceSessionStartFailed(session, reason)
         RegionScopePageLoaded(region_scope, resource_type, page)
         GroupScopePageLoaded(group_scope, region_scope, resource_type, page)
         GroupScopePageFailed(group_scope, region_scope, resource_type, reason)
