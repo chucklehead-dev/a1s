@@ -92,7 +92,13 @@ type World struct {
 	Schemas       []SchemaFixture `json:"schemas"`
 	ListResources []ListPage      `json:"listResources"`
 	Details       []Detail        `json:"details"`
-	Errors        []MockError     `json:"errors,omitempty"`
+	// LogEvents and TrailEvents back the event-stream surfaces: CloudWatch
+	// Logs FilterLogEvents and CloudTrail LookupEvents. Timestamps are epoch
+	// millis / seconds stamped relative to generation time so window-bounded
+	// queries issued shortly after generation observe them.
+	LogEvents   []LogEventFixture   `json:"logEvents,omitempty"`
+	TrailEvents []TrailEventFixture `json:"trailEvents,omitempty"`
+	Errors      []MockError         `json:"errors,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -171,6 +177,42 @@ type Detail struct {
 	Properties string `json:"properties"`
 }
 
+// LogEventFixture is one CloudWatch Logs event served by FilterLogEvents.
+// Timestamp/IngestionTime are epoch milliseconds (the wire unit).
+type LogEventFixture struct {
+	Scope         string `json:"scope"`
+	Region        string `json:"region"`
+	LogGroup      string `json:"logGroup"`
+	Stream        string `json:"stream"`
+	EventID       string `json:"eventId"`
+	Timestamp     int64  `json:"timestamp"`
+	IngestionTime int64  `json:"ingestionTime,omitempty"`
+	Message       string `json:"message"`
+}
+
+// TrailEventFixture is one CloudTrail management event served by
+// LookupEvents. EventTime is epoch seconds (the wire unit); CloudTrailEvent
+// is the raw event JSON document.
+type TrailEventFixture struct {
+	Scope           string                 `json:"scope"`
+	Region          string                 `json:"region"`
+	EventID         string                 `json:"eventId"`
+	EventName       string                 `json:"eventName"`
+	EventSource     string                 `json:"eventSource,omitempty"`
+	Username        string                 `json:"username"`
+	EventTime       int64                  `json:"eventTime"`
+	ReadOnly        bool                   `json:"readOnly,omitempty"`
+	Resources       []TrailResourceFixture `json:"resources,omitempty"`
+	CloudTrailEvent string                 `json:"cloudTrailEvent"`
+}
+
+// TrailResourceFixture is one resource reference on a trail event, matched
+// by LookupEvents' ResourceName attribute filter.
+type TrailResourceFixture struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
 type MockError struct {
 	Service   string `json:"service"`
 	Operation string `json:"operation"`
@@ -215,6 +257,11 @@ type Oracle struct {
 	IdentifiersByKey map[string][]string `json:"identifiersByKey"`
 	DetailKeys       map[string][]string `json:"detailKeys"`
 	Aliases          map[string]string   `json:"aliases"`
+	// LogMessagesByGroup is the chronological message list per log group;
+	// TrailEventNamesByResource the chronological event-name list per
+	// resource identifier. Both exist only in worlds that carry events.
+	LogMessagesByGroup        map[string][]string `json:"logMessagesByGroup,omitempty"`
+	TrailEventNamesByResource map[string][]string `json:"trailEventNamesByResource,omitempty"`
 }
 
 type CallRecord struct {

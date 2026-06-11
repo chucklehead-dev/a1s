@@ -7,6 +7,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
+	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
@@ -130,6 +132,10 @@ type RegionRuntime struct {
 	ccPrioKey awsclient.ClientKey
 	cfn       *cloudformation.Client
 	cfnKey    awsclient.ClientKey
+	cwl       *cloudwatchlogs.Client
+	cwlKey    awsclient.ClientKey
+	ct        *cloudtrail.Client
+	ctKey     awsclient.ClientKey
 }
 
 func (r *RegionRuntime) ID() config.RegionScopeID {
@@ -197,6 +203,36 @@ func (r *RegionRuntime) cfnClient() *cloudformation.Client {
 	return r.cfn
 }
 
+func (r *RegionRuntime) cwlClient() *cloudwatchlogs.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.cwl == nil || r.cwlKey != key {
+		opts := cloudwatchlogs.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "CLOUDWATCH_LOGS")
+		r.cwl = cloudwatchlogs.New(opts)
+		r.cwlKey = key
+	}
+	return r.cwl
+}
+
+func (r *RegionRuntime) ctClient() *cloudtrail.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.ct == nil || r.ctKey != key {
+		opts := cloudtrail.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "CLOUDTRAIL")
+		r.ct = cloudtrail.New(opts)
+		r.ctKey = key
+	}
+	return r.ct
+}
+
 func (r *RegionRuntime) DetailGetter() fetch.DetailGetter {
 	return awsclient.CCDetailGetter{CC: r.ccClient()}
 }
@@ -223,6 +259,14 @@ func (r *RegionRuntime) Mutator() awsclient.ResourceMutator {
 
 func (r *RegionRuntime) MutationWaiter() awsclient.MutationWaiter {
 	return awsclient.CCMutationWaiter{CC: r.ccClient()}
+}
+
+func (r *RegionRuntime) LogEventsLister() awsclient.LogEventsLister {
+	return awsclient.CWLLogEventsLister{Logs: r.cwlClient()}
+}
+
+func (r *RegionRuntime) TrailEventsLister() awsclient.TrailEventsLister {
+	return awsclient.CTTrailEventsLister{CT: r.ctClient()}
 }
 
 func describeScopeRef(ref config.ScopeRef) string {

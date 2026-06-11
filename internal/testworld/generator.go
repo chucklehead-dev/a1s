@@ -93,9 +93,10 @@ func Generate(opts GenerateOptions) (World, error) {
 		AWSMock: AWSMock{
 			RequireSignedRequests: true,
 			// ssooidc and sso are modeled for credential-creation demo flows
-			// (device auth, account/role listing); browse-only runs simply
-			// never call them.
-			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso"},
+			// (device auth, account/role listing); logs and cloudtrail for the
+			// event-stream pane and the scope change watch; browse-only runs
+			// simply never call them.
+			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "logs", "cloudtrail"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},
@@ -169,6 +170,9 @@ func Generate(opts GenerateOptions) (World, error) {
 			pageResources, detailResources := generatedResources(doc, rng, scope, region, rowsPerType, profile)
 			world.ListResources = append(world.ListResources,
 				listPagesFor(scope, world.Accounts[0].ID, region, doc.TypeName, pageResources, features)...)
+			if (profile == ProfileDemo || profile == ProfileListBasic) && doc.TypeName == world.Oracle.ActiveType {
+				addStreamEvents(&world, doc.TypeName, scope, region, detailResources)
+			}
 			for _, detail := range detailResources {
 				world.Details = append(world.Details, Detail{
 					Scope:      scope,

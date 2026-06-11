@@ -107,6 +107,14 @@ func (m *model) priorityDetailGetterForScope(scope browseScope) (fetch.DetailGet
 	return resolveForScope(m, scope, m.providers.detail, (*contexts.RegionRuntime).PriorityDetailGetter, m.priorityDetailGetter)
 }
 
+func (m *model) logEventsListerForScope(scope browseScope) (logEventsLister, error) {
+	return resolveForScope(m, scope, m.providers.logEvents, (*contexts.RegionRuntime).LogEventsLister, m.logEventsLister)
+}
+
+func (m *model) trailEventsListerForScope(scope browseScope) (trailEventsLister, error) {
+	return resolveForScope(m, scope, m.providers.trail, (*contexts.RegionRuntime).TrailEventsLister, m.trailEventsLister)
+}
+
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
 	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {
