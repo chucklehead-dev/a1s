@@ -387,3 +387,148 @@ func TestIntegration_DeleteBatchRoutesThroughMemberScopes(t *testing.T) {
 		t.Errorf("deletes hit regions %v, want both member regions", regionsHit)
 	}
 }
+
+// writeTagCorpus writes a widget schema with a list-shaped Tags property so
+// generated rows carry deterministic [{Key,Value}] tags (the generator emits
+// Name/Env tags for array properties named Tags).
+func writeTagCorpus(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	schema := map[string]any{
+		"typeName":          "AWS::Mock::Widget",
+		"provisioningType":  "FULLY_MUTABLE",
+		"primaryIdentifier": []string{"/properties/Id"},
+		"properties": map[string]any{
+			"Id":   map[string]any{"type": "string"},
+			"Name": map[string]any{"type": "string"},
+			"Tags": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+		},
+		"handlers": map[string]any{"read": map[string]any{}, "list": map[string]any{}},
+	}
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AWS__Mock__Widget_schema.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// TestIntegration_BulkTagEditorPatchesAndShowsTagColumn drives the bulk tag
+// editor end-to-end against the testworld mock (whose UpdateResource applies
+// RFC 6902): mark two rows, T → set Team=blue → confirm, then select a
+// tag:Team column and assert the refreshed FINAL MODEL paints the new tag
+// value on exactly the tagged rows — the tag-column round trip. The call log
+// proves the wire: one append patch per marked row.
+func TestIntegration_BulkTagEditorPatchesAndShowsTagColumn(t *testing.T) {
+	world, err := testworld.Generate(testworld.GenerateOptions{
+		Seed:      31,
+		Profile:   testworld.ProfileSwarm,
+		Features:  &testworld.SwarmFeatures{}, // one region, one type, three rows
+		CorpusDir: writeTagCorpus(t),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if world.Oracle.ActiveType != "AWS::Mock::Widget" {
+		t.Fatalf("active type = %s, want the corpus widget", world.Oracle.ActiveType)
+	}
+
+	h, callsPath := launchWorld(t, world)
+	for _, id := range world.Oracle.Identifiers {
+		h.waitFor(id)
+	}
+
+	// Park the cursor on the first row, then mark the first two rows.
+	rows := len(world.Oracle.Identifiers)
+	for i := 0; i < rows+4; i++ {
+		h.p.Send(tea.KeyPressMsg{Code: 'k', Text: "k"})
+		time.Sleep(10 * time.Millisecond)
+	}
+	for i := 0; i < 2; i++ {
+		h.p.Send(spaceKey())
+		time.Sleep(15 * time.Millisecond)
+		h.p.Send(tea.KeyPressMsg{Code: 'j', Text: "j"})
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// Stage one: the form. Typing the key text exercises suppression of
+	// single-char hotkeys while the input is focused.
+	h.p.Send(tea.KeyPressMsg{Code: 'T', Text: "T"})
+	h.waitFor("Edit Tags")
+	h.typeString("Team")
+	h.p.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	h.typeString("blue")
+	h.p.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	// Stage two: the confirmation lists both rows and the danger line.
+	h.waitFor(`set tag "Team" = "blue"`)
+	h.waitFor("2 marked resources")
+	h.waitFor("This modifies the Tags property of 2 resources")
+	h.typeString("y")
+	h.waitFor("tagged 2 resource(s)")
+
+	// The wire: one UpdateResource per marked row, each appending the
+	// canonical {Key,Value} element to the existing list-shaped Tags.
+	waitForCalls(t, callsPath, "tag update patches", func(calls []testworld.CallRecord) bool {
+		return countCalls(calls, "cloudcontrol", "UpdateResource") >= 2
+	})
+	calls, err := testworld.LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagged := map[string]bool{}
+	for _, call := range calls {
+		if call.Service != "cloudcontrol" || call.Operation != "UpdateResource" {
+			continue
+		}
+		if !call.Matched {
+			t.Errorf("UpdateResource call unmatched: %#v", call)
+		}
+		id, _ := call.Request["Identifier"].(string)
+		tagged[id] = true
+		patch, _ := call.Request["PatchDocument"].(string)
+		if patch != `[{"op":"add","path":"/Tags/-","value":{"Key":"Team","Value":"blue"}}]` {
+			t.Errorf("patch for %q = %s, want the canonical append", id, patch)
+		}
+	}
+	if len(tagged) != 2 {
+		t.Fatalf("observed UpdateResource for %v, want exactly the 2 marked rows", tagged)
+	}
+
+	// The round trip: select a tag:Team column via the picker's tag form;
+	// the post-batch reload + detail fill paint the new value.
+	h.typeString("c")
+	h.waitFor("Columns")
+	h.typeString("t")
+	h.waitFor("Tag Column")
+	h.typeString("Team")
+	h.p.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // add tag:Team, selected
+	time.Sleep(50 * time.Millisecond)
+	h.p.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // save the picker
+	h.waitFor("tag:Team")
+	h.waitFor("blue")
+
+	fm := h.finalModel()
+	cols := fm.browse.List.ExportColumns()
+	tagIdx := -1
+	for i, col := range cols {
+		if col == "tag:Team" {
+			tagIdx = i
+		}
+	}
+	if tagIdx < 0 {
+		t.Fatalf("columns = %v, want tag:Team selected", cols)
+	}
+	for i, id := range fm.browse.List.IDs {
+		row := fm.browse.List.ExportRow(&fm, i)
+		want := ""
+		if tagged[id] {
+			want = "blue"
+		}
+		if got := row[tagIdx]; got != want {
+			t.Errorf("row %q tag:Team = %q, want %q", id, got, want)
+		}
+	}
+}
