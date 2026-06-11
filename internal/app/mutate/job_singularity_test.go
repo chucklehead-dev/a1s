@@ -2,24 +2,21 @@ package mutate
 
 // Spec-propagated tests (specs/a1s.allium): ExportJobTargetIsSingular and
 // PrefetchJobTargetIsSingular — at most one live export job / prefetch fill,
-// each targeting exactly one browse scope. These document the guards (and one
-// gap) as they actually exist at the component seam:
+// each targeting exactly one browse scope. The guards at the component seam:
 //
-//   - Export, second start on the SAME path: the O_EXCL open fails and the
-//     live job is untouched — an accidental but effective guard.
-//   - Export, second start on a DIFFERENT path: *** FINDING *** there is NO
-//     component-level Active guard. startJob's unconditional closeJob() closes
-//     the live job's file mid-stream and silently replaces the job; the first
-//     export is abandoned as a partial file on disk with no error or status.
-//     Today this is unreachable through the UI — the Save hotkey requires
-//     overlay == none and UpdateSaveExport ignores every key while Job.Active
-//     (TestSaveExportIgnoresKeysWhileJobRuns) — so the test below pins
-//     CURRENT component behavior rather than a desired guard.
+//   - Export: StartAllPropertiesExportJob refuses to start while Job.Active
+//     ("⚠ export already running") — regardless of path, the live job's file,
+//     pending set, and overlay survive untouched and no second output file is
+//     created. (Before this guard, a second start on a different path closed
+//     the live job's file mid-stream and silently abandoned its partial
+//     output; only the UI key routing made that unreachable.)
 //   - Prefetch: there is no job object; singularity is the list's Loading
 //     re-entry guard (one page in flight) plus the group/region split —
 //     a group target never arms single-scope page filling (FillAll).
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,9 +46,9 @@ func TestExportJobSecondStartSamePathLeavesLiveJobIntact(t *testing.T) {
 	before := c.SaveExport.Job
 	closedBefore := h.closed
 
-	// Same path: the job's own output file makes the O_EXCL create fail.
+	// The Active guard refuses before the O_EXCL open is even attempted.
 	if cmd := c.StartAllPropertiesExportJob(h, path); cmd != nil {
-		t.Error("second start on the same path should fail before starting a job")
+		t.Error("second start must be refused while a job runs")
 	}
 
 	after := c.SaveExport.Job
@@ -59,8 +56,11 @@ func TestExportJobSecondStartSamePathLeavesLiveJobIntact(t *testing.T) {
 		after.Written != before.Written || len(after.Pending) != len(before.Pending) {
 		t.Errorf("live job changed: before %+v after %+v", before, after)
 	}
-	if len(h.shownErrs) != 1 || !strings.Contains(h.shownErrs[0], "Export failed") {
-		t.Errorf("shown errors = %v, want the failed second start", h.shownErrs)
+	if len(h.shownErrs) != 0 {
+		t.Errorf("shown errors = %v, the guard refuses via status, not the error modal", h.shownErrs)
+	}
+	if !strings.Contains(h.lastStatus(), "export already running") {
+		t.Errorf("status = %q, want the already-running notice", h.lastStatus())
 	}
 	if h.closed != closedBefore {
 		t.Error("the live job's overlay must stay open")
@@ -78,36 +78,47 @@ func TestExportJobSecondStartSamePathLeavesLiveJobIntact(t *testing.T) {
 	}
 }
 
-// *** FINDING (current behavior, not desired): StartAllPropertiesExportJob
-// has no Active guard. A second start on a DIFFERENT path silently abandons
-// the live job — closeJob() closes its file mid-stream, the partial output
-// stays on disk, no error or status mentions it — and replaces the job. The
-// UI key routing is the only thing preventing this today. If a guard is ever
-// added (e.g. refuse to start while Job.Active), update this test to assert
-// the refusal instead.
-func TestExportJobSecondStartDifferentPathReplacesLiveJob(t *testing.T) {
+// A second start on a DIFFERENT path used to silently abandon the live job —
+// closeJob() closed its file mid-stream and left the partial output on disk
+// with no error or status. The Active guard now refuses it outright: the live
+// job survives untouched, no second file is created, and the refusal is
+// surfaced in status.
+func TestExportJobSecondStartDifferentPathIsRefused(t *testing.T) {
 	c := newExportComponent(1000)
 	h := newExportHost()
 	first := filepath.Join(t.TempDir(), "first.jsonl")
 	second := filepath.Join(t.TempDir(), "second.jsonl")
 	liveExportJob(t, c, h, first)
-	firstID := c.SaveExport.Job.ID
-	errsBefore := len(h.shownErrs)
+	before := c.SaveExport.Job
 
-	_ = c.StartAllPropertiesExportJob(h, second)
+	if cmd := c.StartAllPropertiesExportJob(h, second); cmd != nil {
+		t.Error("second start must be refused while a job runs")
+	}
 
-	job := c.SaveExport.Job
-	if !job.Active || job.Path != second || job.ID != firstID+1 {
-		t.Errorf("job = %+v, want the replacement job on %s", job, second)
+	after := c.SaveExport.Job
+	if !after.Active || after.ID != before.ID || after.Path != first ||
+		after.Written != before.Written || len(after.Pending) != len(before.Pending) {
+		t.Errorf("live job changed: before %+v after %+v", before, after)
 	}
-	// The first export is left behind as a partial file: row 0 was written
-	// before the takeover, row 1 never arrives.
-	if rows := readJSONLines(t, first); len(rows) != 1 {
-		t.Errorf("abandoned export holds %d rows, want the 1 partial row", len(rows))
+	if _, err := os.Stat(second); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("refused start must not create %s", second)
 	}
-	// And nothing surfaced the abandonment.
-	if len(h.shownErrs) != errsBefore {
-		t.Errorf("shown errors = %v, current behavior surfaces nothing for the abandoned job", h.shownErrs)
+	if !strings.Contains(h.lastStatus(), "export already running") {
+		t.Errorf("status = %q, want the already-running notice", h.lastStatus())
+	}
+	if len(h.shownErrs) != 0 {
+		t.Errorf("shown errors = %v, the guard refuses via status, not the error modal", h.shownErrs)
+	}
+
+	// The surviving job still completes normally onto its own path.
+	h.session.Fetch.Store(exportTestScopeKey, h.snap.TypeName, "id-b", `{"Name":"beta"}`)
+	c.HandleExportDetailReady(h, browse.DetailReadyMsg{Identifier: "id-b"},
+		browse.Ref{Scope: h.snap.Scope, Identifier: "id-b"})
+	if c.SaveExport.Job.Active {
+		t.Fatal("the live job should finish once its pending detail lands")
+	}
+	if rows := readJSONLines(t, first); len(rows) != 2 {
+		t.Errorf("surviving job exported %d rows, want 2", len(rows))
 	}
 }
 

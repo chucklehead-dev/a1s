@@ -1258,6 +1258,22 @@ rule ExportCompletes {
     ensures: job.status = completed
 }
 
+rule CancelResourceExport {
+    when: CancelResourceExport(operator, job)
+    requires: job.status = collecting
+    ensures: job.status = cancelled
+
+    @guidance
+        -- esc in the export progress modal cancels the running all-properties
+        -- job: the job's output file is closed, the partial file at
+        -- job.output_path is removed (only the exact file this job created),
+        -- and detail results still in flight for the cancelled job are
+        -- dropped. The progress modal advertises the esc hint while the job
+        -- runs. Beginning an export while one is collecting is refused with a
+        -- status notice and leaves the live job untouched (the singularity
+        -- guard behind ExportJobTargetIsSingular).
+}
+
 -- ---- Resource creation ------------------------------------------------------
 
 rule BeginResourceCreation {
@@ -1960,10 +1976,14 @@ surface BulkJobPrompt {
             job.output_path
             job.next_warning_threshold
             job.warnings_dismissed
+        for job in ExportJobs where status = collecting:
+            job.resource_type
+            job.output_path
 
     provides:
         ResolvePrefetchWarning(operator, job, dismiss_for_batch)
         ResolveExportWarning(operator, job, dismiss_for_batch)
+        CancelResourceExport(operator, job)
 }
 
 surface CredentialPrompt {
