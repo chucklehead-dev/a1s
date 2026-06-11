@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+	"github.com/chucklehead-dev/a1s/internal/app/invoke"
 	"github.com/chucklehead-dev/a1s/internal/app/metrics"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
@@ -86,9 +87,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.streams.HandleWatchTick(msg)
 
 	case streams.WatchEventsMsg:
-		// Badge-only v1; fast-follow: a row matcher consumes this message
-		// (events + scope key + region) to flag stale loaded rows.
+		// Badge: count new management events and raise the status badge.
 		m.streams.HandleWatchEvents(msg)
+		// Row-staleness marker: intersect event Resources[] against loaded rows
+		// for the active type; mark hits with a dim "·" in the identifier cell.
+		m.handleWatchEventsMarker(msg)
 		return m, nil
 
 	case metrics.SeriesMsg:
@@ -110,32 +113,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// modal closes before the terminal handoff (see sessions/messages.go).
 		return m, m.sessions.HandlePluginExited(&m, msg)
 
-	case mutate.CreateSchemaLoadedMsg:
-		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
+	case invoke.EditorClosedMsg:
+		// Only handled when the invoke overlay owns a temp file; stale
+		// closes (path mismatch) are dropped inside the cluster.
+		return m, m.lambdaInvoke.HandleEditorClosed(&m, msg)
 
-	case mutate.EditReadyMsg:
-		return m, m.mutate.HandleEditReady(&m, msg)
+	case invoke.InvokeResultMsg:
+		// Generation-guarded; stale results are dropped inside the cluster.
+		return m, m.lambdaInvoke.HandleInvokeResult(&m, msg)
 
-	case mutate.EditorClosedMsg:
-		return m, m.mutate.HandleEditorClosed(&m, msg)
-
-	case mutate.MutationStartedMsg:
-		return m, m.mutate.HandleMutationStarted(&m, msg)
-
-	case mutate.MutationStartErrMsg:
-		return m, m.mutate.HandleMutationStartErr(&m, msg)
-
-	case mutate.MutationDoneMsg:
-		return m, m.mutate.HandleMutationDone(&m, msg)
-
-	case mutate.DeleteBatchStartedMsg:
-		return m, m.mutate.HandleDeleteBatchStarted(&m, msg)
-
-	case mutate.DeleteBatchDoneMsg:
-		return m, m.mutate.HandleDeleteBatchDone(&m, msg)
+	case invoke.LogsFromInvokeMsg:
+		// 'l' from the result view: jump to CloudWatch logs for the function
+		// WITH follow on. The invoke overlay is closed inside openLogStreamFromInvoke.
+		return m, m.openLogStreamFromInvoke(msg.FunctionName)
 
 	case resumeSessionMsg:
 		return m, m.handleResumeSession()
+	}
+
+	if cmd, handled := m.handleMutateMessages(msg); handled {
+		return m, cmd
 	}
 
 	// Route to the active overlay if one is open, else the active screen.
@@ -146,6 +143,32 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.updateScreen(msg)
 	}
 	return m, cmd
+}
+
+// handleMutateMessages routes the mutate cluster's async result messages
+// (create/edit schema + editor round-trip, mutation lifecycle, delete batch),
+// split out of Update so the root dispatch stays within its length budget.
+// Each handler is the mutate component's; the model only relays.
+func (m *model) handleMutateMessages(msg tea.Msg) (tea.Cmd, bool) {
+	switch msg := msg.(type) {
+	case mutate.CreateSchemaLoadedMsg:
+		return m.mutate.HandleCreateSchemaLoaded(m, msg), true
+	case mutate.EditReadyMsg:
+		return m.mutate.HandleEditReady(m, msg), true
+	case mutate.EditorClosedMsg:
+		return m.mutate.HandleEditorClosed(m, msg), true
+	case mutate.MutationStartedMsg:
+		return m.mutate.HandleMutationStarted(m, msg), true
+	case mutate.MutationStartErrMsg:
+		return m.mutate.HandleMutationStartErr(m, msg), true
+	case mutate.MutationDoneMsg:
+		return m.mutate.HandleMutationDone(m, msg), true
+	case mutate.DeleteBatchStartedMsg:
+		return m.mutate.HandleDeleteBatchStarted(m, msg), true
+	case mutate.DeleteBatchDoneMsg:
+		return m.mutate.HandleDeleteBatchDone(m, msg), true
+	}
+	return nil, false
 }
 
 func (m *model) handleWindowSize(msg tea.WindowSizeMsg) tea.Cmd {
@@ -345,96 +368,15 @@ func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			// contexts table's 'o' (sso-role/new) is a different screen and
 			// unreachable from this browser-only block.
 			return m.openRelated(), true
-		case key.Matches(msg, m.browse.Session.Keys.Logs):
-			// Logs are gated to log-capable types; everywhere else the key
-			// falls through so the list's h/l column panning keeps working.
-			if m.logStreamAvailable() {
-				return m.openLogStream(), true
-			}
-		case key.Matches(msg, m.browse.Session.Keys.History):
-			// CloudTrail history is available on any selected list row.
-			if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
-				return m.openTrailStream(), true
-			}
-		case key.Matches(msg, m.browse.Session.Keys.Metrics):
-			// The metrics pane is gated to catalogued types; on an
-			// uncatalogued type openMetrics is a no-op with a status note, so
-			// `M` is handled either way (no fall-through to a list binding —
-			// `M` is unbound on the table).
-			if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
-				return m.openMetrics(), true
-			}
-		case key.Matches(msg, m.browse.Session.Keys.Session):
-			// SSM sessions are gated to AWS::EC2::Instance rows; elsewhere
-			// the key falls through. Both session kinds (shell AND port
-			// forward) sit behind the read-only gate: each hands the
-			// operator a live channel into the instance.
-			if m.sessionAvailable() {
-				if m.readOnlyGate() {
-					return nil, true
-				}
-				return m.openSessionModal(), true
-			}
+		default:
+			// Row-action panes (logs/history/metrics), the SSM session modal,
+			// the Lambda invoke modal, and copy-identifier. Extracted so this
+			// switch stays inside its complexity budget.
+			return m.handleRowActionKeys(msg)
 		}
 	}
 
 	return nil, false
-}
-
-// handleMutationEntryKeys dispatches the write-surface entry hotkeys
-// (create/edit/delete/save-export), each behind the read-only gate where it
-// mutates AWS.
-func (m *model) handleMutationEntryKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch {
-	case key.Matches(msg, m.browse.Session.Keys.Create):
-		// Create is list-only: it seeds a new resource of the current type.
-		if m.state == screenResourceList {
-			if m.readOnlyGate() {
-				return nil, true
-			}
-			return m.mutate.OpenCreate(m), true
-		}
-	case key.Matches(msg, m.browse.Session.Keys.Edit):
-		// Edit works from the list (selected row) AND the detail view (the open
-		// resource), like Delete. A no-op with no target (openEdit returns nil).
-		if m.readOnlyGate() {
-			return nil, true
-		}
-		return m.mutate.OpenEdit(m), true
-	case key.Matches(msg, m.browse.Session.Keys.Delete):
-		// Delete works from the list (selected row) AND the detail view (the open
-		// resource). A no-op with no target (openDeleteOverlay returns nil).
-		if m.readOnlyGate() {
-			return nil, true
-		}
-		return m.openDeleteOverlay(), true
-	case key.Matches(msg, m.browse.Session.Keys.Tag):
-		// The bulk tag editor is list-only: it applies to marked rows (else
-		// the selected row). A no-op with no target (OpenTagEditor returns nil).
-		if m.state == screenResourceList {
-			if m.readOnlyGate() {
-				return nil, true
-			}
-			return m.mutate.OpenTagEditor(m), true
-		}
-	case key.Matches(msg, m.browse.Session.Keys.Save):
-		if m.state == screenResourceList {
-			return m.mutate.OpenSaveExport(m), true
-		}
-	}
-	return nil, false
-}
-
-// readOnlyGate blocks an AWS-mutating entry point in read-only mode. The
-// gate lives here at the entry-point dispatch level — never deeper in the
-// mutate flows — so cancel paths, browsing, export, and prefetch (which
-// don't mutate AWS) stay untouched.
-func (m *model) readOnlyGate() bool {
-	if !m.readOnly {
-		return false
-	}
-	m.status = "⚠ read-only mode"
-	return true
 }
 
 func (m *model) commandPaletteAvailable() bool {

@@ -127,6 +127,10 @@ func (m *model) ssmSessionsForScope(scope browseScope) (ssmSessionAPI, error) {
 	return resolveForScope(m, scope, m.providers.ssm, (*contexts.RegionRuntime).SSMSessions, m.ssmSessions)
 }
 
+func (m *model) lambdaInvokerForScope(scope browseScope) (lambdaInvokerAPI, error) {
+	return resolveForScope(m, scope, m.providers.lambda, (*contexts.RegionRuntime).LambdaInvoker, m.lambdaInvoker)
+}
+
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
 	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {

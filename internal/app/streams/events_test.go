@@ -2,6 +2,8 @@ package streams
 
 import (
 	"context"
+	"slices"
+	"sort"
 	"testing"
 	"time"
 )
@@ -115,6 +117,125 @@ func TestNextFollowDelayBacksOffEmptyPollsAndResetsOnNews(t *testing.T) {
 	// New events snap back to base.
 	if got := NextFollowDelay(d, true); got != FollowBaseDelay {
 		t.Fatalf("delay after news = %v, want base %v", got, FollowBaseDelay)
+	}
+}
+
+// ---- MatchEventResources ----------------------------------------------------
+
+func idIndex(ids ...string) map[string]int {
+	m := make(map[string]int, len(ids))
+	for i, id := range ids {
+		m[id] = i
+	}
+	return m
+}
+
+func matchSorted(events []StreamEvent, typeName string, ids map[string]int) []string {
+	result := MatchEventResources(events, typeName, ids)
+	sort.Strings(result)
+	return result
+}
+
+func TestMatchEventResourcesExactIdentifier(t *testing.T) {
+	events := []StreamEvent{
+		{Resources: []EventResource{{Type: "AWS::S3::Bucket", Name: "bucket-alpha"}}},
+		{Resources: []EventResource{{Type: "AWS::S3::Bucket", Name: "bucket-beta"}}},
+	}
+	got := matchSorted(events, "AWS::S3::Bucket", idIndex("bucket-alpha", "bucket-gamma"))
+	if want := []string{"bucket-alpha"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestMatchEventResourcesArnTailMatch(t *testing.T) {
+	events := []StreamEvent{
+		{Resources: []EventResource{
+			{Type: "AWS::S3::Bucket", Name: "arn:aws:s3:::bucket-alpha"},
+		}},
+	}
+	got := matchSorted(events, "AWS::S3::Bucket", idIndex("bucket-alpha", "bucket-beta"))
+	if want := []string{"bucket-alpha"}; !slices.Equal(got, want) {
+		t.Fatalf("ARN-tail: got %v, want %v", got, want)
+	}
+}
+
+func TestMatchEventResourcesArnTailMatchWithPath(t *testing.T) {
+	// IAM role ARN: the path segment must be stripped to expose the role name.
+	events := []StreamEvent{
+		{Resources: []EventResource{
+			{Type: "AWS::IAM::Role", Name: "arn:aws:iam::123456789012:role/my-path/app-role"},
+		}},
+	}
+	got := matchSorted(events, "AWS::IAM::Role", idIndex("app-role"))
+	if want := []string{"app-role"}; !slices.Equal(got, want) {
+		t.Fatalf("IAM path-role ARN-tail: got %v, want %v", got, want)
+	}
+}
+
+func TestMatchEventResourcesCrossTypeIgnored(t *testing.T) {
+	events := []StreamEvent{
+		{Resources: []EventResource{{Type: "AWS::EC2::Instance", Name: "i-123"}}},
+	}
+	got := MatchEventResources(events, "AWS::S3::Bucket", idIndex("i-123"))
+	if len(got) != 0 {
+		t.Fatalf("cross-type event matched: got %v", got)
+	}
+}
+
+func TestMatchEventResourcesEmptyTypeMatchesAny(t *testing.T) {
+	// Some CloudTrail events omit the resource type; they should match by name.
+	events := []StreamEvent{
+		{Resources: []EventResource{{Type: "", Name: "bucket-alpha"}}},
+	}
+	got := matchSorted(events, "AWS::S3::Bucket", idIndex("bucket-alpha"))
+	if want := []string{"bucket-alpha"}; !slices.Equal(got, want) {
+		t.Fatalf("empty-type event: got %v, want %v", got, want)
+	}
+}
+
+func TestMatchEventResourcesNoMatchReturnsNil(t *testing.T) {
+	events := []StreamEvent{
+		{Resources: []EventResource{{Type: "AWS::S3::Bucket", Name: "bucket-x"}}},
+	}
+	if got := MatchEventResources(events, "AWS::S3::Bucket", idIndex("bucket-alpha")); got != nil {
+		t.Fatalf("want nil for no match, got %v", got)
+	}
+}
+
+func TestMatchEventResourcesDeduplicates(t *testing.T) {
+	events := []StreamEvent{
+		{Resources: []EventResource{{Type: "AWS::S3::Bucket", Name: "bucket-alpha"}}},
+		{Resources: []EventResource{{Type: "AWS::S3::Bucket", Name: "bucket-alpha"}}},
+	}
+	got := MatchEventResources(events, "AWS::S3::Bucket", idIndex("bucket-alpha"))
+	if len(got) != 1 {
+		t.Fatalf("want 1 deduplicated match, got %d: %v", len(got), got)
+	}
+}
+
+func TestArnFinalSegmentEdgeCases(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+		ok   bool
+	}{
+		{"bucket", "arn:aws:s3:::bucket-alpha", "bucket-alpha", true},
+		{"role with path", "arn:aws:iam::123:role/path/name", "name", true},
+		{"lambda", "arn:aws:lambda:us-east-1:123:function:my-func", "my-func", true},
+		{"not arn", "i-12345", "", false},
+		{"arn too short", "arn:aws:s3:::", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := arnFinalSegment(tc.in)
+			if ok != tc.ok {
+				t.Fatalf("ok = %v, want %v", ok, tc.ok)
+			}
+			if got != tc.want {
+				t.Fatalf("segment = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

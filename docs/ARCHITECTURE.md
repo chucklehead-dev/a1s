@@ -234,7 +234,9 @@ Top-level non-browser surfaces:
 
 - `screenContextTable`: credentials, scopes, and read-only resource-type aliases.
 
-There is no action menu.
+There is no action menu. Explicit row actions are dispatched directly from
+the browse key handler: `Y` (copy-identifier, OSC 52 clipboard) is the first
+example of this pattern.
 
 `goBack()` closes an overlay first. Without an overlay, list/detail screens step
 back to the command/resource-type prompt or the list.

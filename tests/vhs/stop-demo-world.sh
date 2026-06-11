@@ -10,7 +10,7 @@ repo_root="$(cd "$script_dir/../.." && pwd)"
 demo_root="${A1S_DEMO_DIR:-$repo_root/.tmp/vhs-demo}"
 
 stopped=0
-for name in aws-mock account-mock; do
+for name in aws-mock; do
   pid_file="$demo_root/$name.pid"
   [[ -f "$pid_file" ]] || continue
   pid="$(cat "$pid_file")"

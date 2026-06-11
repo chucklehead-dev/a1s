@@ -115,7 +115,7 @@ func Generate(opts GenerateOptions) (World, error) {
 			// (device auth, account/role listing); logs and cloudtrail for the
 			// event-stream pane and the scope change watch; cloudwatch for the
 			// metrics pane; browse-only runs simply never call them.
-			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "logs", "cloudtrail", "cloudwatch"},
+			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},

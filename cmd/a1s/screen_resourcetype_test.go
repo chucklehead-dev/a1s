@@ -595,6 +595,32 @@ func TestCommandPromptHistoryDedupsConsecutiveSubmits(t *testing.T) {
 	}
 }
 
+// TestTypePaletteEnterClearsPriorPaletteText is the regression for item 14:
+// the resource-type picker opened via scope activation must not inherit text
+// that was typed in a prior command-palette session (e.g. the ":scopes" jump).
+// The fix adds SetValue("") to enter()'s non-cached path; both the cached path
+// and showCommands already cleared it.
+func TestTypePaletteEnterClearsPriorPaletteText(t *testing.T) {
+	// browsing() gives a model with m.aws set and an empty type cache, so
+	// enter() takes the non-cached path (spinner + fetch) — the path that
+	// previously kept the prior prompt value.
+	m := browsing(t)
+
+	// Simulate prior command-palette use leaving text in the prompt.
+	m.resourceType.prompt.SetValue("scopes")
+	m.resourceType.refreshPromptCompletions(&m)
+	if got := m.resourceType.prompt.Value(); got != "scopes" {
+		t.Fatalf("test setup: prompt = %q, want scopes", got)
+	}
+
+	// enter() is the code path called by activateTargetForTypeSelection.
+	_ = m.resourceType.enter(&m)
+
+	if got := m.resourceType.prompt.Value(); got != "" {
+		t.Errorf("prompt after enter = %q, want empty (stale text should be cleared)", got)
+	}
+}
+
 func commandPaletteTargetModel(t *testing.T) model {
 	t.Helper()
 	cfg := activeTargetGroupConfig()

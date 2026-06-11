@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+	"github.com/chucklehead-dev/a1s/internal/app/invoke"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/metrics"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
@@ -62,6 +63,7 @@ const (
 	overlayMetrics
 	overlayTagEditor
 	overlaySession
+	overlayInvoke
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -91,6 +93,7 @@ type model struct {
 	streams             streams.Component  // the streams cluster (internal/app/streams): event pane + trail limiter
 	metrics             metrics.Component  // the metrics cluster (internal/app/metrics): CloudWatch metrics pane
 	sessions            sessions.Component // the sessions cluster (internal/app/sessions): SSM session modal + plugin handoff
+	lambdaInvoke        invoke.Component   // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
 	typeStore           *typecache.Cache   // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache  // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
@@ -193,6 +196,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.sessions = sessions.New(sessions.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.lambdaInvoke = invoke.New(invoke.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

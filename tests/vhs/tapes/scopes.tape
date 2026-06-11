@@ -71,13 +71,11 @@ Sleep 1.2s
 Enter
 Sleep 2.5s
 
-# Activate the us-east-1 scope: the resource-type picker opens (clear the
-# palette text left from the :scopes jump), pick the log groups, and land in
-# the browser.
+# Activate the us-east-1 scope: the resource-type picker opens with a clean
+# prompt (the stale palette text is cleared on open — fix(a1s) item 14).
+# Re-record this tape to capture the updated frame.
 Enter
 Sleep 1.5s
-Ctrl+U
-Sleep 500ms
 Type "logs"
 Sleep 1.2s
 Enter

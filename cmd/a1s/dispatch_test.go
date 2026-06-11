@@ -170,7 +170,9 @@ func TestResourceListHelpSplitPlacesNavigationInFooter(t *testing.T) {
 	m := browsingWithRows(t)
 
 	header := strings.Join(m.headerActions(), "\n")
-	for _, want := range []string{"refresh", "columns", "prefetch", "save", "create", "edit", "delete", "YAML"} {
+	// "copy id" displaced "YAML" from the 8-item header display (Copy was added
+	// between Delete and YAML; the header renders at most 4 rows × 2 per row).
+	for _, want := range []string{"refresh", "columns", "prefetch", "save", "create", "edit", "delete", "copy id"} {
 		if !strings.Contains(header, want) {
 			t.Fatalf("header actions missing %q:\n%s", want, header)
 		}
@@ -303,5 +305,59 @@ func TestStalePageResultDroppedViaUpdate(t *testing.T) {
 	}
 	if !m.browse.List.Loading {
 		t.Error("stale page cleared the loading flag (it must be ignored entirely)")
+	}
+}
+
+// TestCopyIdentifierFromListSetsStatus: pressing Y on the list screen with a
+// selected row sets m.status to "copied <identifier>" and returns a non-nil
+// tea.SetClipboard command (OSC 52). The clipboard write itself is a side
+// effect handled by the runtime; we assert the status string here and confirm
+// the method returns a non-nil Cmd when an identifier is available.
+func TestCopyIdentifierFromListSetsStatus(t *testing.T) {
+	m := drive(browsingWithRows(t), hotkey('Y'))
+
+	want := "copied " + sampleIDs[0]
+	if m.status != want {
+		t.Errorf("status = %q, want %q", m.status, want)
+	}
+}
+
+// TestCopyIdentifierFromDetailSetsStatus: Y on the detail screen copies the
+// open resource's identifier (from detail.identifier, not the list cursor).
+func TestCopyIdentifierFromDetailSetsStatus(t *testing.T) {
+	m := browsingWithRows(t)
+	m.state = screenResourceDetail
+	m.browse.Detail.Reset(sampleIDs[2]) // "bucket-gamma"
+
+	m = drive(m, hotkey('Y'))
+
+	want := "copied " + sampleIDs[2]
+	if m.status != want {
+		t.Errorf("status = %q, want %q", m.status, want)
+	}
+}
+
+// TestCopyIdentifierNoRowIsNoop: Y with no selected row (empty list) leaves
+// m.status unchanged — copyActiveIdentifier is a no-op when there is no id.
+func TestCopyIdentifierNoRowIsNoop(t *testing.T) {
+	m := browsing(t) // no rows loaded, cursor at -1
+	m.status = "prior"
+
+	m = drive(m, hotkey('Y'))
+
+	if m.status != "prior" {
+		t.Errorf("status = %q, want prior (no-op)", m.status)
+	}
+}
+
+// TestCopyIdentifierCmdIsNonNilWhenRowSelected: copyActiveIdentifier returns a
+// non-nil Cmd (tea.SetClipboard) when an identifier is available. This is the
+// clipboard seam — drive() discards it, so we call the method directly.
+func TestCopyIdentifierCmdIsNonNilWhenRowSelected(t *testing.T) {
+	m := browsingWithRows(t)
+
+	cmd := m.copyActiveIdentifier()
+	if cmd == nil {
+		t.Error("copyActiveIdentifier returned nil, want tea.SetClipboard cmd")
 	}
 }

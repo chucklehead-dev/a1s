@@ -39,6 +39,35 @@ func NewMockHandler(world World, callsPath string) http.Handler {
 }
 
 func (s *MockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Lambda Invoke is restJson1 with a path-routed POST and raw bytes as the
+	// body. It must be intercepted before body is consumed for operationForRequest
+	// (which re-reads the now-exhausted body). The function name is extracted
+	// from the path; the raw request reader is passed through for the payload.
+	if functionName, ok := routeLambdaInvoke(r); ok {
+		auth := r.Header.Get("Authorization")
+		_, region := parseCredentialScope(auth)
+		world := s.worldSnapshot()
+		if region == "" {
+			region = firstRegion(world)
+		}
+		record := CallRecord{
+			Timestamp:            time.Now().UTC().Format(time.RFC3339Nano),
+			Method:               r.Method,
+			Path:                 r.URL.Path,
+			Service:              "lambda",
+			Operation:            "Invoke",
+			Region:               region,
+			SigningName:          "lambda",
+			AuthorizationPresent: auth != "",
+		}
+		status, errText := s.invokeLambda(w, world, region, r, functionName)
+		record.Status = status
+		record.Matched = errText == ""
+		record.Error = errText
+		s.recordCall(record)
+		return
+	}
+
 	body, _ := io.ReadAll(r.Body)
 	operation, params := operationForRequest(r, body)
 	service, signingName, region := serviceForRequest(r, operation)
@@ -119,7 +148,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda":
 		return signingName, signingName, region
 	case "monitoring":
 		// CloudWatch's signing name is "monitoring"; the app's service id is
@@ -219,6 +248,8 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.ssoListAccounts(w, params)
 	case "sso.ListAccountRoles":
 		return s.ssoListAccountRoles(w, params)
+	case "account.ListRegions":
+		return s.listRegions(w, params)
 	default:
 		writeAWSJSONError(w, http.StatusBadRequest, "UnknownOperationException", "operation is not modeled by this harness")
 		return http.StatusBadRequest, "unexpected operation " + service + "." + operation

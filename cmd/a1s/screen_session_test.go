@@ -210,6 +210,54 @@ func TestSessionUnmanagedInstanceShowsFailure(t *testing.T) {
 	}
 }
 
+// TestSessionStartFailureOpensErrorModal verifies that a StartSession failure
+// closes the session modal and opens the app-level error modal with the full
+// error text — not the truncated PhaseFailed view inside the session overlay.
+func TestSessionStartFailureOpensErrorModal(t *testing.T) {
+	m := drive(browsingInstances(t), hotkey('!'))
+	m = onlineVerified(m)
+	m = drive(m, hotkey('s'), hotkey('y'))
+	if m.sessions.Modal.Phase != sessions.PhaseStarting {
+		t.Fatalf("phase = %v, want starting before the failure lands", m.sessions.Modal.Phase)
+	}
+
+	longErr := errStub("AccessDeniedException: user is not authorized to perform: ssm:StartSession on resource: arn:aws:ec2:us-east-1:111111111111:instance/i-0abc because no identity-based policy allows the ssm:StartSession action")
+	m = step(m, sessions.StartedMsg{Gen: m.sessions.Modal.Gen, Err: longErr})
+
+	// The session modal must close.
+	if m.overlay != overlayError {
+		t.Fatalf("overlay = %v after start failure, want overlayError", m.overlay)
+	}
+	// The full error text must be in the modal reason.
+	if !strings.Contains(m.errorModal.reason, "AccessDeniedException") {
+		t.Errorf("errorModal.reason = %q, want the full AccessDeniedException text", m.errorModal.reason)
+	}
+	// Status line must NOT carry the error (no truncated one-liner).
+	if strings.Contains(m.status, "AccessDeniedException") {
+		t.Errorf("status = %q, want error cleared from status (it's in the modal)", m.status)
+	}
+}
+
+// TestSessionSuccessStatusNotRouted verifies that a successful session start
+// keeps the status-line message (session id), not the error modal.
+func TestSessionSuccessStatusNotRouted(t *testing.T) {
+	m := drive(browsingInstances(t), hotkey('!'))
+	m = onlineVerified(m)
+	m = drive(m, hotkey('s'), hotkey('y'))
+
+	m = step(m, sessions.StartedMsg{
+		Gen:     m.sessions.Modal.Gen,
+		Session: awsclient.SSMSession{SessionID: "sess-ok", StreamURL: "wss://s", TokenValue: "tok"},
+	})
+
+	if m.overlay == overlayError {
+		t.Error("overlay is error modal after a successful start — success must not open the modal")
+	}
+	if !strings.Contains(m.status, "sess-ok") {
+		t.Errorf("status = %q, want the session id in the status line on success", m.status)
+	}
+}
+
 func TestSessionModalGoldens(t *testing.T) {
 	m := drive(browsingInstances(t), hotkey('!'))
 	m = onlineVerified(m)

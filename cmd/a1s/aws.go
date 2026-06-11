@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"github.com/chucklehead-dev/a1s/internal/fetch"
@@ -48,6 +49,8 @@ type awsSession struct {
 	ctKey     clientKey
 	ssm       *ssm.Client
 	ssmKey    clientKey
+	lam       *lambda.Client
+	lamKey    clientKey
 }
 
 // clientKey captures the inputs a memoized client was built from, so an
@@ -212,6 +215,23 @@ func (s *awsSession) ssmClient() *ssm.Client {
 		s.ssmKey = key
 	}
 	return s.ssm
+}
+
+// lambdaClient returns the Lambda client for the current (creds, region),
+// rebuilding + memoizing it only when those inputs change.
+func (s *awsSession) lambdaClient() *lambda.Client {
+	key := newClientKey(s.creds, s.region)
+	if s.lam == nil || s.lamKey != key {
+		opts := lambda.Options{
+			Region:      s.region,
+			Credentials: s.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "LAMBDA")
+		s.lam = lambda.New(opts)
+		s.lamKey = key
+	}
+	return s.lam
 }
 
 func applyBaseEndpoint(dst **string, service string) {
