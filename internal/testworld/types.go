@@ -117,7 +117,7 @@ type World struct {
 	// in-memory and increments on each ReceiveMessage call, mirroring the real
 	// SQS side-effect documented in the surface UI.
 	SQSQueues []SQSQueueFixture `json:"sqsQueues,omitempty"`
-	Errors    []MockError        `json:"errors,omitempty"`
+	Errors    []MockError       `json:"errors,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -286,19 +286,19 @@ type LambdaFunctionFixture struct {
 // the message permanently. Visibility-timeout reappearance is NOT modeled —
 // this is live-tier-only coverage per the design brief.
 type SQSQueueFixture struct {
-	Region            string             `json:"region"`
-	QueueURL          string             `json:"queueUrl"`
-	QueueARN          string             `json:"queueArn"`
-	IsFIFO            bool               `json:"isFifo,omitempty"`
-	VisibilityTimeout int                `json:"visibilityTimeout"` // queue's configured default (seconds)
+	Region            string              `json:"region"`
+	QueueURL          string              `json:"queueUrl"`
+	QueueARN          string              `json:"queueArn"`
+	IsFIFO            bool                `json:"isFifo,omitempty"`
+	VisibilityTimeout int                 `json:"visibilityTimeout"` // queue's configured default (seconds)
 	Messages          []SQSMessageFixture `json:"messages,omitempty"`
 }
 
 // SQSMessageFixture seeds one message in the queue. ReceiveCount starts at 0
 // and increments on each ReceiveMessage call.
 type SQSMessageFixture struct {
-	MessageID     string `json:"messageId"`
-	Body          string `json:"body"`
+	MessageID string `json:"messageId"`
+	Body      string `json:"body"`
 	// FIFO fields (optional).
 	MessageGroupID         string `json:"messageGroupId,omitempty"`
 	MessageDeduplicationID string `json:"messageDeduplicationId,omitempty"`

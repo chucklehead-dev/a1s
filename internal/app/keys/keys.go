@@ -215,7 +215,7 @@ func (k *Map) BindingFor(action string) (*key.Binding, bool) {
 	// --- SQS ---
 	case "poll":
 		return &k.Poll, true
-	// --- end SQS ---
+		// --- end SQS ---
 	}
 	return nil, false
 }

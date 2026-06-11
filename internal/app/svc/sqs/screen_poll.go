@@ -97,8 +97,8 @@ type PollScreen struct {
 // NewPollScreen returns a zero-value PollScreen.
 func NewPollScreen() PollScreen {
 	return PollScreen{
-		maxMessages:  10,
-		waitSeconds:  0,
+		maxMessages:   10,
+		waitSeconds:   0,
 		visibilitySec: -1,
 	}
 }
@@ -382,11 +382,10 @@ func (c *Component) submitForm(h Host) tea.Cmd {
 	vStr := strings.TrimSpace(s.pollForm.Value("visibility"))
 	if vStr == "" {
 		// Use queue default if we have it, otherwise 30.
-		if s.visibilitySec > 0 {
-			s.visibilitySec = s.visibilitySec // already set
-		} else {
+		if s.visibilitySec <= 0 {
 			s.visibilitySec = 30
 		}
+		// else: already set from queue attributes, keep as-is.
 	} else {
 		v, err := strconv.Atoi(vStr)
 		if err != nil || v < 1 || v > 43200 {

@@ -54,8 +54,8 @@ type awsSession struct {
 	lamKey    clientKey
 
 	// --- SQS (service wave) ---
-	sqsSvc    *sqssdk.Client
-	sqsKey    clientKey
+	sqsSvc *sqssdk.Client
+	sqsKey clientKey
 	// --- end SQS ---
 }
 

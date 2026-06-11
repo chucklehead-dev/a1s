@@ -243,6 +243,11 @@ func Generate(opts GenerateOptions) (World, error) {
 		// inline stub schema with only the four properties needed for the invoke
 		// and log-stream flows.
 		addDemoLambdaType(&world, rng)
+		// Seed SQS queue fixtures so sqs:GetQueueAttributes / ReceiveMessage /
+		// DeleteMessage / SendMessage are served for any AWS::SQS::Queue rows that
+		// the demo world picked from the corpus. A matching DLQ is seeded alongside
+		// each standard queue for redrive testing.
+		addDemoSQSQueues(&world)
 	}
 	world.Config = buildConfig(world)
 	if len(world.Regions) > 1 {
@@ -339,6 +344,104 @@ func addDemoLambdaType(world *World, rng *rand.Rand) {
 			ExecutedVersion: "$LATEST",
 		})
 	}
+}
+
+// addDemoSQSQueues seeds SQS queue fixtures for any AWS::SQS::Queue rows in
+// the demo world. Each queue gets a paired DLQ; both are seeded with a few
+// messages so the SQS poll modal has something to display out of the box.
+// The fixture URLs follow the standard SQS URL shape so sqsARNFromURL can
+// infer the ARN and redrive tests can exercise StartMessageMoveTask.
+func addDemoSQSQueues(world *World) {
+	const typeName = "AWS::SQS::Queue"
+	if len(world.Regions) == 0 || len(world.Accounts) == 0 {
+		return
+	}
+	region := world.Regions[0]
+	account := world.Accounts[0].ID
+
+	// Find all list-page resources for AWS::SQS::Queue in this scope.
+	// The identifier for SQS::Queue is the QueueUrl.
+	scope := scopeID(region)
+	var queueURLs []string
+	for _, page := range world.ListResources {
+		if page.TypeName != typeName || page.Scope != scope {
+			continue
+		}
+		for _, r := range page.Resources {
+			queueURLs = append(queueURLs, r.Identifier)
+		}
+	}
+
+	if len(queueURLs) == 0 {
+		// AWS::SQS::Queue was not selected for this demo world's corpus; nothing
+		// to seed.
+		return
+	}
+
+	// For each queue URL, create a fixture (standard) + a DLQ fixture.
+	// Base URL pattern: https://sqs.<region>.amazonaws.com/<account>/<name>
+	// The generated identifiers may already BE valid URLs from generatedResources;
+	// if not we mint a valid URL now.
+	for i, queueURL := range queueURLs {
+		queueName := sqsNameFromURL(queueURL)
+		if queueName == "" {
+			queueName = fmt.Sprintf("demo-queue-%02d", i+1)
+		}
+		dlqName := queueName + "-dlq"
+		canonURL := fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, account, queueName)
+		dlqURL := fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, account, dlqName)
+		dlqARN := fmt.Sprintf("arn:aws:sqs:%s:%s:%s", region, account, dlqName)
+		_ = dlqARN
+
+		world.SQSQueues = append(world.SQSQueues,
+			SQSQueueFixture{
+				Region:            region,
+				QueueURL:          canonURL,
+				QueueARN:          fmt.Sprintf("arn:aws:sqs:%s:%s:%s", region, account, queueName),
+				IsFIFO:            false,
+				VisibilityTimeout: 30,
+				Messages: []SQSMessageFixture{
+					{
+						MessageID:     "msg-demo-" + fmt.Sprintf("%02d", i+1) + "-a",
+						Body:          `{"event":"order-placed","orderId":"` + queueName + `-001"}`,
+						SentTimestamp: 1700000000000 + int64(i)*1000,
+					},
+					{
+						MessageID:     "msg-demo-" + fmt.Sprintf("%02d", i+1) + "-b",
+						Body:          `{"event":"payment-processed","orderId":"` + queueName + `-001"}`,
+						SentTimestamp: 1700000001000 + int64(i)*1000,
+					},
+				},
+			},
+			// Paired DLQ (empty — real dead letters arrive via redrive).
+			SQSQueueFixture{
+				Region:            region,
+				QueueURL:          dlqURL,
+				QueueARN:          dlqARN,
+				IsFIFO:            false,
+				VisibilityTimeout: 30,
+				Messages:          nil,
+			},
+		)
+	}
+}
+
+// sqsNameFromURL extracts the queue name from an SQS URL, returning "" if the
+// URL does not follow the standard shape.
+func sqsNameFromURL(u string) string {
+	// Standard: https://sqs.<region>.amazonaws.com/<account>/<name>
+	// Generated identifiers may be bare names or non-URL strings.
+	rest := strings.TrimPrefix(u, "https://")
+	slash := strings.Index(rest, "/")
+	if slash < 0 {
+		return ""
+	}
+	path := rest[slash+1:]
+	parts := strings.SplitN(path, "/", 2)
+	if len(parts) == 2 {
+		return parts[1]
+	}
+	return ""
 }
 
 // SchemalessTypeName is the synthetic registry type ProvisioningVariants

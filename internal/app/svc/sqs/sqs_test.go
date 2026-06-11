@@ -28,9 +28,9 @@ type fakeHost struct {
 	errorDetail string
 }
 
-func (f *fakeHost) SetStatus(s string)      { f.status = s }
+func (f *fakeHost) SetStatus(s string)     { f.status = s }
 func (f *fakeHost) SetBusy(b bool) tea.Cmd { f.busy = b; return nil }
-func (f *fakeHost) CloseSQSOverlay()        { f.closed = true }
+func (f *fakeHost) CloseSQSOverlay()       { f.closed = true }
 func (f *fakeHost) ShowSQSError(title, detail string) {
 	f.errorTitle = title
 	f.errorDetail = detail

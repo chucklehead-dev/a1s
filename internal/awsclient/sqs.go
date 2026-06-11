@@ -26,9 +26,9 @@ type SQSMessage struct {
 	Body          string
 	ReceiptHandle string
 	// Attributes (via MessageAttributeNames=All in ReceiveMessage)
-	SentTimestamp       string // epoch ms from ApproximateFirstReceiveTimestamp
-	ReceiveCount        string // ApproximateReceiveCount — incremented on EVERY receive
-	MessageGroupID      string // FIFO only: from MessageAttributes or system attribute
+	SentTimestamp          string // epoch ms from ApproximateFirstReceiveTimestamp
+	ReceiveCount           string // ApproximateReceiveCount — incremented on EVERY receive
+	MessageGroupID         string // FIFO only: from MessageAttributes or system attribute
 	MessageDeduplicationID string // FIFO only
 }
 
@@ -115,10 +115,10 @@ func (c SQSClient) ReceiveMessages(ctx context.Context, queueURL string, maxMess
 		maxMessages = 10
 	}
 	out, err := c.SQS.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-		QueueUrl:            aws.String(queueURL),
-		MaxNumberOfMessages: maxMessages,
-		WaitTimeSeconds:     waitSeconds,
-		VisibilityTimeout:   visibilitySeconds,
+		QueueUrl:              aws.String(queueURL),
+		MaxNumberOfMessages:   maxMessages,
+		WaitTimeSeconds:       waitSeconds,
+		VisibilityTimeout:     visibilitySeconds,
 		MessageAttributeNames: []string{"All"},
 		AttributeNames: []sqstypes.QueueAttributeName{
 			sqstypes.QueueAttributeNameAll,

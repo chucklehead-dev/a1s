@@ -24,11 +24,13 @@ type liveTailStarter = awsclient.LiveTailStarter
 type metricsGetter = awsclient.MetricsGetter
 type ssmSessionAPI = awsclient.SSMSessionAPI
 type lambdaInvokerAPI = awsclient.LambdaInvoker
+
 // --- SQS (service wave) ---
 type sqsPollerAPI = awsclient.SQSPoller
 type sqsConsumerAPI = awsclient.SQSConsumer
 type sqsSenderAPI = awsclient.SQSSender
 type sqsRedriverAPI = awsclient.SQSRedriver
+
 // --- end SQS ---
 
 func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
