@@ -3,10 +3,10 @@ Credential: sdk                                     <esc>    cancel
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌──────────────────────────────────────────── columns ─────────────────────────────────────────────┐
-│    COLUMN                      ORDER NOTES                                                       │
-│> * Identifier                  1     required resource identifier                                │
-│  * Arn                         2     selected display column                                     │
-│    State                       -     available                                                   │
+│    COLUMN                      ORDER                                                             │
+│> * Identifier                  1                                                                 │
+│  * Arn                         2                                                                 │
+│    State                       -                                                                 │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
