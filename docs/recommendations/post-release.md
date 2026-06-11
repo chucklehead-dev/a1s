@@ -1,5 +1,12 @@
 # Post-release backlog (v1.1 candidates)
 
+HOLD (2026-06-11): no implementation of remaining code items until the
+service-wave live infra is pushed and CI-validated on chucklehead-dev/a1s.
+Remaining scoped-but-not-started code items: #6 alarms source, #7 stack
+events source, #8 Logs Insights, #13 list-scan. Non-code items (#11 bombadil
+issue, testworld blog) deferred. The v1.2 tag-query-scopes feature still
+needs its spec session.
+
 SHIPPED in v1.1 (2026-06-11): items 1 (bulk tag editor), 2 (SSM sessions —
 key `!`, shells + port-forwarding, terraform/live-ssm-fixture stack), and
 3 (IAM policy pretty-printing). Remaining numbering kept for reference.
