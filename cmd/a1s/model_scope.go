@@ -125,10 +125,9 @@ func (m *model) applyColumns(cols []string) tea.Cmd {
 	}
 	m.browse.List.Cols = liveCols
 	m.browse.List.ColumnOffset = 0
-	if m.cfg.Columns == nil {
-		m.cfg.Columns = make(map[string][]string)
-	}
-	m.cfg.Columns[m.aws.typeName] = savedCols
+	view := m.cfg.View(m.aws.typeName)
+	view.Columns = savedCols
+	m.cfg.SetView(m.aws.typeName, view)
 	m.persistConfig()
 	m.classifyPrefetch()
 	m.browse.List.RebuildAllRows(m)
@@ -256,10 +255,10 @@ func (m *model) refreshDetail() tea.Cmd {
 var defaultColumns = []string{"Arn", "Tags"}
 
 // columnsForType returns the persisted ordered column selection for a resource
-// type, or defaultColumns when none is saved.
+// type's view, or defaultColumns when none is saved.
 func (m *model) columnsForType(typeName string) []string {
 	src := defaultColumns
-	if saved, ok := m.cfg.Columns[typeName]; ok && len(saved) > 0 {
+	if saved := m.cfg.View(typeName).Columns; len(saved) > 0 {
 		src = saved
 	}
 	return slices.Clone(src)

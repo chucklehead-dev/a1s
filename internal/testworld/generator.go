@@ -726,7 +726,7 @@ func buildConfig(world World) ConfigFiles {
 			cfg.ResourceTypeAliases[rt.Alias] = rt.TypeName
 		}
 	}
-	cfg.Columns = map[string][]string{world.ResourceTypes[0].TypeName: append([]string(nil), world.Oracle.ExpectedColumns...)}
+	cfg.Views = map[string]config.View{world.ResourceTypes[0].TypeName: {Columns: append([]string(nil), world.Oracle.ExpectedColumns...)}}
 	cfg.Fetch.PageSize = 2
 	cfg.Fetch.PrefetchPages = 0
 	cfg.Fetch.PrefetchAhead = 2

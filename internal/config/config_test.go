@@ -9,19 +9,20 @@ import (
 	"time"
 )
 
-// TestConfigRoundTrip_ColumnsAndFetch verifies the columns + fetch sections
-// survive a save/load cycle, including column order within each resource type.
-func TestConfigRoundTrip_ColumnsAndFetch(t *testing.T) {
+// TestConfigRoundTrip_ViewsAndFetch verifies the views + fetch sections
+// survive a save/load cycle, including column order within each resource type
+// and the per-view sortColumn.
+func TestConfigRoundTrip_ViewsAndFetch(t *testing.T) {
 	st, err := NewStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
 
 	var cfg Config
-	cfg.Columns = map[string][]string{
+	cfg.Views = map[string]View{
 		// Order matters: this exact sequence must come back unchanged.
-		"AWS::EC2::Instance": {"InstanceId", "State", "Arn", "InstanceType"},
-		"AWS::S3::Bucket":    {"Arn"},
+		"AWS::EC2::Instance": {Columns: []string{"InstanceId", "State", "Arn", "InstanceType"}, SortColumn: "InstanceId:asc"},
+		"AWS::S3::Bucket":    {Columns: []string{"Arn", "tag:Team"}},
 	}
 	cfg.Fetch = FetchSettings{
 		PageSize:       30,
@@ -41,11 +42,38 @@ func TestConfigRoundTrip_ColumnsAndFetch(t *testing.T) {
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	if !reflect.DeepEqual(got.Columns, cfg.Columns) {
-		t.Errorf("columns round-trip mismatch\n got: %#v\nwant: %#v", got.Columns, cfg.Columns)
+	if !reflect.DeepEqual(got.Views, cfg.Views) {
+		t.Errorf("views round-trip mismatch\n got: %#v\nwant: %#v", got.Views, cfg.Views)
 	}
 	if got.Fetch != cfg.Fetch {
 		t.Errorf("fetch round-trip mismatch\n got: %#v\nwant: %#v", got.Fetch, cfg.Fetch)
+	}
+}
+
+// TestSetView verifies the view helpers: first write initializes the map,
+// updates preserve sibling fields at call sites that read-modify-write, and
+// storing an empty view deletes the entry instead of persisting a stub.
+func TestSetView(t *testing.T) {
+	var cfg Config
+
+	cfg.SetView("AWS::S3::Bucket", View{Columns: []string{"Arn"}})
+	if got := cfg.View("AWS::S3::Bucket").Columns; !reflect.DeepEqual(got, []string{"Arn"}) {
+		t.Fatalf("View().Columns = %#v, want [Arn]", got)
+	}
+
+	view := cfg.View("AWS::S3::Bucket")
+	view.SortColumn = "Arn:desc"
+	cfg.SetView("AWS::S3::Bucket", view)
+	if got := cfg.View("AWS::S3::Bucket"); got.SortColumn != "Arn:desc" || len(got.Columns) != 1 {
+		t.Fatalf("read-modify-write lost a field: %#v", got)
+	}
+
+	cfg.SetView("AWS::S3::Bucket", View{})
+	if _, ok := cfg.Views["AWS::S3::Bucket"]; ok {
+		t.Fatal("SetView(empty) should delete the entry")
+	}
+	if got := cfg.View("AWS::S3::Bucket"); !got.Empty() {
+		t.Fatalf("View() after delete = %#v, want zero", got)
 	}
 }
 
@@ -360,8 +388,8 @@ func TestConfig_PreservesKeyCase(t *testing.T) {
 			ResourceType: "AWS::S3::Bucket",
 		},
 	}
-	cfg.Columns = map[string][]string{
-		"AWS::S3::Bucket": {"Arn", "DomainName", "Tags"},
+	cfg.Views = map[string]View{
+		"AWS::S3::Bucket": {Columns: []string{"Arn", "DomainName", "Tags"}},
 	}
 
 	// Two saves: the duplicate-key bug only surfaced on the second write.
@@ -384,12 +412,12 @@ func TestConfig_PreservesKeyCase(t *testing.T) {
 		t.Errorf("credentials[1].ssoRole.accountId lost case or value: %#v", got.Credentials)
 	}
 
-	// Exactly one column key, with original case (no lowercased duplicate).
-	if len(got.Columns) != 1 {
-		t.Errorf("columns has %d keys, want 1 (lowercased duplicate?): %#v", len(got.Columns), got.Columns)
+	// Exactly one view key, with original case (no lowercased duplicate).
+	if len(got.Views) != 1 {
+		t.Errorf("views has %d keys, want 1 (lowercased duplicate?): %#v", len(got.Views), got.Views)
 	}
-	if !reflect.DeepEqual(got.Columns["AWS::S3::Bucket"], []string{"Arn", "DomainName", "Tags"}) {
-		t.Errorf("columns[AWS::S3::Bucket] = %#v, want [Arn DomainName Tags] (case lost?)", got.Columns["AWS::S3::Bucket"])
+	if !reflect.DeepEqual(got.Views["AWS::S3::Bucket"].Columns, []string{"Arn", "DomainName", "Tags"}) {
+		t.Errorf("views[AWS::S3::Bucket].Columns = %#v, want [Arn DomainName Tags] (case lost?)", got.Views["AWS::S3::Bucket"].Columns)
 	}
 
 	// The serialized file must contain the mixed-case key verbatim.

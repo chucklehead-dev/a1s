@@ -285,11 +285,15 @@ entity ResourceTypeAlias {
     resource_type: ResourceType
 }
 
--- The operator's ordered column selection for one resource type. Absence means
--- the browser uses its built-in default columns.
-entity ColumnPreference {
+-- The operator's per-resource-type view definition (k9s views.yaml style):
+-- ordered column selection plus a persisted local sort. Column entries are
+-- property names, origin metadata columns, or tag columns ("tag:Key").
+-- sort_column is "Column:asc"/"Column:desc"; empty means arrival order.
+-- Absence of a view means the browser uses its built-in default columns.
+entity ResourceView {
     resource_type: ResourceType
     columns: List<String>
+    sort_column: String
 }
 
 -- Row marks are table-local selections used by bulk delete.
@@ -1061,13 +1065,13 @@ rule ChooseResourceColumns {
     when: ChooseResourceColumns(operator, resource_type, columns)
     requires: columns_are_available(resource_type, columns)
 
-    let preference = ColumnPreference{resource_type}
+    let view = ResourceView{resource_type}
 
     ensures:
-        if exists preference:
-            preference.columns = columns
+        if exists view:
+            view.columns = columns
         else:
-            ColumnPreference.created(resource_type: resource_type, columns: columns)
+            ResourceView.created(resource_type: resource_type, columns: columns)
         ResourceListingChanged(
             region_scope: app.active_region_scope,
             group_scope: app.active_group_scope,
@@ -2025,7 +2029,7 @@ surface AwsIntegration {
         ExportCompletes(job)
 
     @guarantee SensitiveMaterialIsolation
-        -- Non-sensitive scope definitions, aliases, columns, fetch settings,
+        -- Non-sensitive scope definitions, aliases, views, fetch settings,
         -- theme, keybindings, and batch-warning defaults belong in config.yaml.
         -- SSO client registration and tokens belong in age passphrase-encrypted
         -- credentials.yaml, keyed by SSO registration credential id. If

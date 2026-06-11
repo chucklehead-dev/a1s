@@ -19,7 +19,7 @@ import (
 //
 // Persistence uses yaml.v3 directly (not viper) because viper lowercases every
 // key it manages. That is harmless for struct fields (matched case-insensitively
-// via tags) but corrupts map keys like the resource-type names in Columns
+// via tags) but corrupts map keys like the resource-type names in Views
 // ("AWS::S3::Bucket" became "aws::s3::bucket" on round-trip, so lookups missed
 // and duplicate entries accumulated). yaml.v3 preserves map-key case.
 type Config struct {
@@ -46,10 +46,11 @@ type Config struct {
 	BulkWarnings BulkWarningSettings `yaml:"bulkWarnings,omitempty"`
 	// Delete supplies defaults for marked-row delete batches.
 	Delete DeleteSettings `yaml:"delete,omitempty"`
-	// Columns is the user's ordered column selection per resource type, keyed by
-	// the CloudFormation type name (e.g. "AWS::S3::Bucket"). Order is display
-	// order. Absent types fall back to the caller's defaults.
-	Columns map[string][]string `yaml:"columns,omitempty"`
+	// Views is the user's per-resource-type view definition (k9s views.yaml
+	// style), keyed by the CloudFormation type name (e.g. "AWS::S3::Bucket").
+	// Absent types fall back to the caller's defaults. Replaces the former bare
+	// columns map (pre-release schema break; an old columns: key is ignored).
+	Views map[string]View `yaml:"views,omitempty"`
 	// Keybindings is an optional override layer for the global key bindings,
 	// keyed by action name (e.g. "refresh") -> the list of key strings that
 	// should trigger it (e.g. ["r", "R"]). Nil/unset means use the built-in
@@ -66,6 +67,45 @@ type Config struct {
 	// Fetch tunes the paged-prefetch + detail fan-out behaviour of the resource
 	// browser. Zero fields fall back to defaultFetchConfig via FetchConfig().
 	Fetch FetchSettings `yaml:"fetch"`
+}
+
+// View is one resource type's persisted table definition, mirroring a k9s
+// views.yaml entry. The zero value means "no customization" (built-in default
+// columns, arrival row order).
+type View struct {
+	// Columns is the ordered display column selection. Entries are
+	// CloudFormation property names, the synthetic origin metadata columns
+	// (AccountID, Region), or tag columns ("tag:Key").
+	Columns []string `yaml:"columns,omitempty"`
+	// SortColumn persists the local table sort as "Column:asc" or
+	// "Column:desc" (k9s sortColumn syntax over a1s column names; a tag
+	// column composes as "tag:Key:desc"). Empty means arrival order.
+	SortColumn string `yaml:"sortColumn,omitempty"`
+}
+
+// Empty reports whether the view carries no customization, so SetView can
+// drop the entry instead of persisting a blank stub.
+func (v View) Empty() bool {
+	return len(v.Columns) == 0 && v.SortColumn == ""
+}
+
+// View returns the persisted view definition for typeName, or the zero View
+// when the type has no entry.
+func (c Config) View(typeName string) View {
+	return c.Views[typeName]
+}
+
+// SetView stores v as typeName's view definition, initializing the map on
+// first write and deleting the entry when v is empty.
+func (c *Config) SetView(typeName string, v View) {
+	if v.Empty() {
+		delete(c.Views, typeName)
+		return
+	}
+	if c.Views == nil {
+		c.Views = make(map[string]View)
+	}
+	c.Views[typeName] = v
 }
 
 type CredentialID string

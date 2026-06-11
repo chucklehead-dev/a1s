@@ -116,9 +116,6 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 	sp.Spinner = spinner.Dot
 
 	cfg := rt.Config
-	if cfg.Columns == nil {
-		cfg.Columns = make(map[string][]string)
-	}
 
 	m := model{
 		state:      screenResourceType,

@@ -51,7 +51,8 @@ Configuration is split by sensitivity.
   keys to delete aliases.
 - `bulkWarnings`: defaults for each prefetch/export batch prompt.
 - `delete`: defaults for marked-delete batches.
-- `columns`, `fetch`, `theme`, and `keybindings`.
+- `views`: per-resource-type table definitions (columns and sort).
+- `fetch`, `theme`, and `keybindings`.
 
 `credentials.yaml` stores sensitive SSO material:
 
@@ -77,7 +78,7 @@ persisted. Role credentials are resolved live when a region scope is used.
 The v3 scope model is authoritative. Older v1/v2 config files fail clearly and
 tell the operator to use `a1s --reset-config`. The app does not migrate old
 singleton `sso`/`context` fields or v2 context-object keys into v3 scope
-objects. Unrelated settings such as columns, fetch, theme, and keybindings
+objects. Unrelated settings such as views, fetch, theme, and keybindings
 remain normal `config.yaml` settings only when they are already in a valid v3
 file.
 
@@ -168,6 +169,39 @@ are made directly in YAML or through the
 `alias <alias> [<resource-type-or-alias>]` command; eventually the aliases table
 can own direct editing. When the command is submitted from a resource table, the
 resource type can be omitted and defaults to the table's current type.
+
+## Views
+
+`views` holds per-resource-type table definitions, mirroring the k9s
+`views.yaml` shape with CloudFormation type names as the resource keys:
+
+```yaml
+views:
+  AWS::S3::Bucket:
+    columns:
+      - Arn
+      - tag:Team
+      - Region
+    sortColumn: Arn:asc
+  AWS::EC2::Instance:
+    columns:
+      - InstanceType
+      - tag:Name
+```
+
+- `columns` is the ordered display column selection saved by the column
+  picker (`c`). Entries are CloudFormation property names, the synthetic
+  origin metadata columns `AccountID`/`Region`, or tag columns (`tag:Key`,
+  rendering the value of tag `Key` from the resource's `Tags` property).
+  `Identifier` is implicit and always first; it is never persisted.
+- `sortColumn` persists the table's local sort as `Column:asc` or
+  `Column:desc` (the direction is the last `:`-separated segment, so a tag
+  column composes as `tag:Key:desc`). Absent means arrival order. An
+  unknown or unselected column is ignored rather than an error.
+
+A type with no `views` entry uses the built-in default columns in arrival
+order. The former bare `columns:` map is gone (pre-release schema break);
+an old `columns:` key in `config.yaml` is ignored on load.
 
 ## Fetch Settings
 

@@ -147,8 +147,8 @@ func (cm *columnPickerMachine) RuleSaveAndReopen(tc hegel.TestCase) {
 		tc.Errorf("save cols = %v, want selected %v", cm.m.browse.List.Cols, want)
 		tc.FailNow()
 	}
-	if !slices.Equal(cm.m.cfg.Columns[cm.m.aws.typeName], want) {
-		tc.Errorf("persisted cols = %v, want %v", cm.m.cfg.Columns[cm.m.aws.typeName], want)
+	if !slices.Equal(cm.m.cfg.View(cm.m.aws.typeName).Columns, want) {
+		tc.Errorf("persisted cols = %v, want %v", cm.m.cfg.View(cm.m.aws.typeName).Columns, want)
 		tc.FailNow()
 	}
 	cm.step(keyPress('c', "c"))

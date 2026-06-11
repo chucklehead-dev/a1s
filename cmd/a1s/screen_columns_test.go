@@ -113,7 +113,7 @@ func TestColumnPicker_EnterSaves(t *testing.T) {
 	if m.overlay != overlayNone {
 		t.Errorf("enter should close the overlay, overlay = %v", m.overlay)
 	}
-	if got := m.cfg.Columns[m.aws.typeName]; !reflect.DeepEqual(got, []string{"Arn", "State"}) {
+	if got := m.cfg.View(m.aws.typeName).Columns; !reflect.DeepEqual(got, []string{"Arn", "State"}) {
 		t.Errorf("enter should persist columns, cfg = %v, want [Arn State]", got)
 	}
 }
@@ -131,7 +131,7 @@ func TestApplyColumnsForGroupForcesMetadataButPersistsProperties(t *testing.T) {
 	if got := m.browse.List.Cols; !reflect.DeepEqual(got, []string{browse.ColumnAccountID, browse.ColumnRegion, "Arn"}) {
 		t.Fatalf("live columns = %v, want [AccountID Region Arn]", got)
 	}
-	if got := m.cfg.Columns[m.aws.typeName]; !reflect.DeepEqual(got, []string{"Arn"}) {
+	if got := m.cfg.View(m.aws.typeName).Columns; !reflect.DeepEqual(got, []string{"Arn"}) {
 		t.Fatalf("saved columns = %v, want [Arn]", got)
 	}
 }
