@@ -241,6 +241,10 @@ Current profiles:
 - `mutation-cancel`: permits create/edit/delete entrypoints only for cancel-flow
   coverage; generated properties still prohibit submitted confirmations and
   mutation progress.
+- `demo`: photogenic single-region world for VHS/README recordings — one
+  recognizable resource type picked deterministically and friendly
+  identifiers (`prod-assets`, `staging-logs`, …) instead of synthetic
+  type-region-NN names. Not part of the swarm batches.
 - `swarm`: swarm testing proper (Groce et al., ISSTA 2012). The world is
   composed from independent seeded coin flips over a feature vector
   (pagination with optional empty terminal page, transient throttles,

@@ -15,6 +15,12 @@ const (
 	ProfileResizeOverlay  = "resize-overlay"
 	ProfileExportPrefetch = "export-prefetch"
 	ProfileMutationCancel = "mutation-cancel"
+	// ProfileDemo builds a photogenic single-region world for VHS/README
+	// recordings: one recognizable resource type picked deterministically
+	// (never by seed) and friendly identifiers (prod-assets, staging-logs, …)
+	// instead of the synthetic type-region-NN names — demo GIFs should read
+	// like real infrastructure, not like a fuzzer corpus.
+	ProfileDemo = "demo"
 	// ProfileSwarm composes the world from independent seeded coin flips over
 	// SwarmFeatures instead of a curated bundle — swarm testing proper (Groce
 	// et al., ISSTA 2012): random feature OMISSION matters because an
@@ -33,6 +39,7 @@ var Profiles = []string{
 	ProfileResizeOverlay,
 	ProfileExportPrefetch,
 	ProfileMutationCancel,
+	ProfileDemo,
 	ProfileSwarm,
 }
 

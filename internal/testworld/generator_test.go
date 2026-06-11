@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,6 +42,58 @@ func TestGenerateWorldProperties(t *testing.T) {
 		}
 		assertWorldWellFormed(ht, world)
 	}, hegel.WithTestCases(20))
+}
+
+func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
+	dir := writeMiniCorpus(t)
+	world, err := Generate(GenerateOptions{Seed: 3, Profile: ProfileDemo, CorpusDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertWorldWellFormed(t, world)
+
+	if len(world.Regions) != 1 {
+		t.Errorf("regions = %v, want a single region", world.Regions)
+	}
+	if len(world.ResourceTypes) != 1 {
+		t.Errorf("types = %d, want one photogenic type", len(world.ResourceTypes))
+	}
+	if got := len(world.Oracle.Identifiers); got != 8 {
+		t.Errorf("rows = %d, want 8", got)
+	}
+	friendly := regexp.MustCompile(`^[a-z]+-[a-z]+$`)
+	for _, id := range world.Oracle.Identifiers {
+		if !friendly.MatchString(id) {
+			t.Errorf("identifier %q is not a friendly word pair", id)
+		}
+	}
+
+	again, err := Generate(GenerateOptions{Seed: 3, Profile: ProfileDemo, CorpusDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(again.Oracle.Identifiers, world.Oracle.Identifiers) {
+		t.Errorf("identifiers must be deterministic per seed: %v vs %v",
+			again.Oracle.Identifiers, world.Oracle.Identifiers)
+	}
+}
+
+// TestDemoProfilePrefersPhotogenicTypes plants a corpus-filter-passing
+// AWS::S3::Bucket beside the mini corpus and asserts the demo profile picks
+// it over the rank-based fallback (and that no rng draw is involved: every
+// seed picks the same type).
+func TestDemoProfilePrefersPhotogenicTypes(t *testing.T) {
+	dir := writeMiniCorpus(t)
+	writeSchema(t, dir, "AWS::S3::Bucket", "BucketName", []string{"Arn", "Region", "Tags", "AccessControl"})
+	for _, seed := range []int64{1, 2, 99} {
+		world, err := Generate(GenerateOptions{Seed: seed, Profile: ProfileDemo, CorpusDir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if world.Oracle.ActiveType != "AWS::S3::Bucket" {
+			t.Errorf("seed %d active type = %q, want the preferred AWS::S3::Bucket", seed, world.Oracle.ActiveType)
+		}
+	}
 }
 
 func TestMaterializeWritesScenarioConfigAndOracle(t *testing.T) {
