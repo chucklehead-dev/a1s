@@ -99,6 +99,11 @@ type Credential struct {
 	SSORegistration *SSORegistrationCredentialProvider `yaml:"ssoRegistration,omitempty"`
 	SSORole         *SSORoleCredentialProvider         `yaml:"ssoRole,omitempty"`
 	AssumeRole      *AssumeRoleCredentialProvider      `yaml:"assumeRole,omitempty"`
+	// Accent optionally overrides the theme accent color while a scope backed
+	// by this credential is the active target (a visual guard rail, e.g. red
+	// for production credentials). A scope's own accent wins over its
+	// credential's. Empty or invalid values are ignored (theme.ValidColor).
+	Accent string `yaml:"accent,omitempty"`
 }
 
 type SDKProfileCredentialProvider struct {
@@ -140,12 +145,20 @@ type RegionScope struct {
 	Alias        string        `yaml:"alias,omitempty"`
 	CredentialID CredentialID  `yaml:"credentialId"`
 	Region       string        `yaml:"region"`
+	// Accent optionally overrides the theme accent color while this scope is
+	// the active target; it wins over the credential's accent. Empty or
+	// invalid values are ignored (theme.ValidColor).
+	Accent string `yaml:"accent,omitempty"`
 }
 
 type GroupScope struct {
 	ID             GroupScopeID    `yaml:"id"`
 	Alias          string          `yaml:"alias,omitempty"`
 	RegionScopeIDs []RegionScopeID `yaml:"regionScopeIds"`
+	// Accent optionally overrides the theme accent color while this group is
+	// the active target. Member scope/credential accents do not apply to the
+	// group as a whole.
+	Accent string `yaml:"accent,omitempty"`
 }
 
 type AliasOwnerKind string
