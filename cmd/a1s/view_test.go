@@ -239,6 +239,22 @@ var viewCases = []viewCase{
 		m = step(m, pageMsg(m, ids, props))
 		return drive(m, hotkey('3'), hotkey('3'))
 	}},
+	{"list", "tag_column", func(t *testing.T) model {
+		// A tag:Team column renders tag values from both CloudFormation Tags
+		// shapes; the row without the tag keeps a sparse empty cell.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.browse.List.Cols = []string{"tag:Team", "State"}
+		m.propagateSize()
+		m.browse.List.Reset()
+		ids := []string{"i-list", "i-map", "i-bare"}
+		props := []string{
+			`{"InstanceId":"i-list","State":"running","Tags":[{"Key":"Team","Value":"core"}]}`,
+			`{"InstanceId":"i-map","State":"stopped","Tags":{"Team":"infra"}}`,
+			`{"InstanceId":"i-bare","State":"pending"}`,
+		}
+		return step(m, pageMsg(m, ids, props))
+	}},
 	{"list", "long_value", func(t *testing.T) model {
 		// A very long Arn exercises column truncation by the table at width 100.
 		m := withSession(newTestModel(t))
@@ -351,6 +367,17 @@ var viewCases = []viewCase{
 		m.browse.Columns.Open(available, nil)
 		m.propagateSize()
 		return m
+	}},
+	{"columns", "tag_form", func(t *testing.T) model {
+		// The t tag-key form over the picker: typed key text and the
+		// add/cancel help line.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.overlay = overlayColumns
+		m.browse.Columns.Open([]string{"Arn", "State"}, []string{"Arn"})
+		m.propagateSize()
+		m = step(m, hotkey('t'))
+		return typeChars(m, "Team")
 	}},
 	{"columns", "schema_unavailable", func(t *testing.T) model {
 		// When the schema can't load, the picker falls back to observed columns

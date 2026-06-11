@@ -73,6 +73,16 @@ and the horizontally active selected columns participate. Changing the
 horizontal column window re-applies the committed filter to the new visible
 column set.
 
+A selected `tag:Key` column renders the value of tag `Key` from the
+resource's `Tags` property (`props.TagValues`), accepting both CloudFormation
+shapes — the `[{Key,Value}]` object list and the plain map — with
+case-sensitive tag keys. Like ARN, tag cells are sparse until `GetResource`
+detail lands, so a selected tag column makes the type detail-prefetch
+eligible (`browse.PrefetchNeeded`). Tag columns are written as `tag:Key`
+entries in the `views:` config or added through the column picker's `t`
+form, and sort like any other column (`tag:Key:desc` composes in
+`sortColumn`).
+
 Plain digit keys `1`–`9` and `0` (the 10th) sort the table locally by the
 addressed VISIBLE column: `1` is `Identifier`, `2` the first data column of
 the current horizontal window; the mark column never counts. Repeating the

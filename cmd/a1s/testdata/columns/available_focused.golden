@@ -1,5 +1,5 @@
-Scope:      east [Region]                           <delete> unmark   <enter>  save                 
-Credential: sdk                                     <esc>    cancel                                 
+Scope:      east [Region]                           <delete> unmark       <t>      tag column       
+Credential: sdk                                     <enter>  save         <esc>    cancel           
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌──────────────────────────────────────────── columns ─────────────────────────────────────────────┐

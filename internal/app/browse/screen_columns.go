@@ -2,6 +2,7 @@ package browse
 
 import (
 	"strconv"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
+	"github.com/chucklehead-dev/a1s/internal/tui/form"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
@@ -26,12 +28,21 @@ const ImplicitIdentifierColumn = "Identifier"
 // The picker edits a working copy: enter saves (apply + persist + re-render),
 // esc discards. Keys: space toggles the current row, ctrl+space marks a range,
 // ctrl+\ clears marks, delete/backspace unmarks, shift+↑/↓ or K/J reorders rows,
-// enter saves, esc discards.
+// t opens the tag-key form (a tag column "tag:Key" joins the working copy
+// selected), enter saves, esc discards.
 type ColumnPicker struct {
 	Tbl     table.Model
 	Choices []Choice
-	w, h    int
+	// TagForm collects a tag key while TagEntry is set; enter adds the
+	// "tag:Key" column to the working copy (selected), esc cancels. Saving
+	// the picker persists it like any other selected column.
+	TagForm  form.Model
+	TagEntry bool
+	w, h     int
 }
+
+// tagKeyField names the tag form's single input.
+const tagKeyField = "key"
 
 // Choice is one candidate column in the picker's working copy.
 type Choice struct {
@@ -46,7 +57,8 @@ func NewColumnPicker() ColumnPicker {
 	styles.Header = styles.Header.Padding(0)
 	styles.Cell = styles.Cell.Padding(0)
 	return ColumnPicker{
-		Tbl: table.New(table.WithFocused(true), table.WithStyles(styles)),
+		Tbl:     table.New(table.WithFocused(true), table.WithStyles(styles)),
+		TagForm: form.New([]form.FieldSpec{{Name: tagKeyField, Placeholder: "Team"}}),
 	}
 }
 
@@ -55,6 +67,7 @@ func NewColumnPicker() ColumnPicker {
 func (s *ColumnPicker) Open(available, current []string) tea.Cmd {
 	s.Choices = buildColumnChoices(available, current)
 	s.Tbl.SetCursor(0)
+	s.closeTagEntry()
 	s.RebuildRows()
 	return nil
 }
@@ -114,6 +127,11 @@ func (s *ColumnPicker) SetSize(w, h int) {
 	}
 	s.Tbl.SetWidth(w)
 	s.Tbl.SetHeight(tableH)
+	inputW := w - 4
+	if inputW < 1 {
+		inputW = 1
+	}
+	s.TagForm.SetWidth(inputW)
 	s.RebuildRows()
 }
 
@@ -147,6 +165,20 @@ func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
 	}
 
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
+		if s.TagEntry {
+			// The tag form owns every key while open: enter adds the tag
+			// column to the working copy, esc cancels, anything else (spaces
+			// included — AWS tag keys may contain them) is text entry.
+			switch keyMsg.String() {
+			case "enter":
+				s.addTagColumn(strings.TrimSpace(s.TagForm.Value(tagKeyField)))
+				return nil
+			case "esc":
+				s.closeTagEntry()
+				return nil
+			}
+			return s.TagForm.Update(msg)
+		}
 		if MarkRangeKey(keyMsg) {
 			s.markRangeToCursor()
 			return nil
@@ -166,6 +198,8 @@ func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
 		case "esc":
 			// Discard: working copy is thrown away by closing the overlay.
 			return h.GoBack()
+		case "t":
+			return s.openTagEntry()
 		case "delete", "backspace":
 			s.unmarkCurrent()
 			return nil
@@ -177,11 +211,61 @@ func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 	}
+	if s.TagEntry {
+		// Non-key messages (cursor blink) keep the form animated.
+		return s.TagForm.Update(msg)
+	}
 
 	var cmd tea.Cmd
 	s.Tbl, cmd = s.Tbl.Update(msg)
 	s.RebuildRows()
 	return cmd
+}
+
+// openTagEntry opens the tag-key form with a cleared field.
+func (s *ColumnPicker) openTagEntry() tea.Cmd {
+	s.TagEntry = true
+	s.TagForm.SetValue(tagKeyField, "")
+	return s.TagForm.Focus(tagKeyField)
+}
+
+// closeTagEntry dismisses the tag form without touching the working copy.
+func (s *ColumnPicker) closeTagEntry() {
+	s.TagEntry = false
+	s.TagForm.Blur()
+}
+
+// addTagColumn adds (or re-marks) the "tag:key" column in the working copy,
+// selected, parking the cursor on it. An empty key just cancels. Persistence
+// stays with the picker's normal enter-save.
+func (s *ColumnPicker) addTagColumn(key string) {
+	s.closeTagEntry()
+	if key == "" {
+		return
+	}
+	name := TagColumnName(key)
+	for i := range s.Choices {
+		if s.Choices[i].Name != name {
+			continue
+		}
+		s.Choices[i].Selected = true
+		s.Tbl.SetCursor(i)
+		s.RebuildRows()
+		return
+	}
+	s.Choices = append(s.Choices, Choice{Name: name, Selected: true})
+	// Rebuild before moving the cursor: the table clamps SetCursor to its
+	// CURRENT row count, which doesn't include the appended row yet.
+	s.RebuildRows()
+	s.Tbl.SetCursor(len(s.Choices) - 1)
+	s.RebuildRows()
+}
+
+// TextEntryFocused reports whether the tag-key form captures text entry (the
+// overlay registry's text-entry gate, so global single-char hotkeys don't
+// fire while typing a tag key).
+func (s *ColumnPicker) TextEntryFocused() bool {
+	return s.TagEntry && s.TagForm.Focused(tagKeyField)
 }
 
 func (s *ColumnPicker) columns() []table.Column {
@@ -365,6 +449,18 @@ var (
 		key.WithKeys("esc"),
 		key.WithHelp("esc", "cancel"),
 	)
+	colTagHelpBinding = key.NewBinding(
+		key.WithKeys("t"),
+		key.WithHelp("t", "tag column"),
+	)
+	colTagAddHelpBinding = key.NewBinding(
+		key.WithKeys("enter"),
+		key.WithHelp("enter", "add"),
+	)
+	colTagCancelHelpBinding = key.NewBinding(
+		key.WithKeys("esc"),
+		key.WithHelp("esc", "cancel"),
+	)
 )
 
 // helpBindings advertises the column picker's own verbs while it is the active
@@ -372,17 +468,25 @@ var (
 // a/g/s/c hotkeys are not live under this overlay). help is unioned in by
 // helpKeyMap (rendered in shellFooter).
 func (s *ColumnPicker) HelpBindings(h Host) []key.Binding {
+	if s.TagEntry {
+		return []key.Binding{colTagAddHelpBinding, colTagCancelHelpBinding}
+	}
 	return []key.Binding{
 		h.Session().Keys.Up, h.Session().Keys.Down,
 		colMarkHelpBinding, colMarkRangeHelpBinding, colClearMarksHelpBinding,
-		colRemoveHelpBinding, colMoveUpHelpBinding, colMoveDownHelpBinding,
+		colRemoveHelpBinding, colTagHelpBinding, colMoveUpHelpBinding, colMoveDownHelpBinding,
 		colSaveHelpBinding, colCancelHelpBinding,
 	}
 }
 
 func (s *ColumnPicker) HelpLayout(h Host) keys.HelpLayout {
+	if s.TagEntry {
+		return keys.HelpLayout{
+			Header: []key.Binding{colTagAddHelpBinding, colTagCancelHelpBinding},
+		}
+	}
 	return keys.HelpLayout{
-		Header: []key.Binding{colRemoveHelpBinding, colSaveHelpBinding, colCancelHelpBinding},
+		Header: []key.Binding{colRemoveHelpBinding, colTagHelpBinding, colSaveHelpBinding, colCancelHelpBinding},
 		Footer: []key.Binding{
 			h.Session().Keys.Up, h.Session().Keys.Down,
 			colMarkHelpBinding, colMarkRangeHelpBinding, colClearMarksHelpBinding,
@@ -392,6 +496,17 @@ func (s *ColumnPicker) HelpLayout(h Host) keys.HelpLayout {
 }
 
 func (s *ColumnPicker) View(h Host) string {
+	if s.TagEntry {
+		st := h.Session().Styles
+		return lipgloss.JoinVertical(lipgloss.Left,
+			st.Accent.Render("Tag Column"),
+			"",
+			st.Dim.Render("Tag key (column renders the tag's value, e.g. tag:Team)"),
+			s.TagForm.InputView(tagKeyField),
+			"",
+			st.Dim.Render("enter add | esc cancel"),
+		)
+	}
 	hintText := "Marked rows are visible columns. Reordering marked rows changes the rendered resource table order."
 	if s.w > 0 {
 		hintText = ansi.Truncate(hintText, s.w, "…")

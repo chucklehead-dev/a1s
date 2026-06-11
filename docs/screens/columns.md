@@ -14,10 +14,17 @@ visible columns; row order is display order.
   keeping it out of persisted `resourceList.cols`.
 - Lets users mark, unmark, range-mark, clear marks, and reorder rows before
   saving.
+- Opens a one-field tag-key form (`internal/tui/form`) on `t`: `enter` adds
+  the `tag:Key` column to the working copy selected (cursor parked on it, no
+  duplicate rows), `esc` cancels. While the form is focused the overlay
+  registry reports text entry (`ColumnPicker.TextEntryFocused`), so typed
+  characters never fire global single-char hotkeys. The tag column persists
+  through the picker's normal enter-save.
 - Applies selected columns through `model.applyColumns`.
 - Drops stale schema results by `(scope, type)` before repainting the table.
 - Keeps table movement, marking, range-marking, clear-mark, and reorder help in
-  the footer; remove, save, and cancel actions render in the header.
+  the footer; remove, tag-column, save, and cancel actions render in the
+  header.
 
 ## Boundaries
 
@@ -41,3 +48,6 @@ columns appear by default in later single-`RegionScope` views.
 
 Use `screen_columns_test.go` and `column_picker_property_test.go` when changing
 column application, empty selected columns, schema fallback, or table shape.
+The tag form is covered by `internal/app/browse/tag_columns_test.go` (add,
+cancel, dedupe), `cmd/a1s/tag_columns_test.go` (key dispatch, hotkey
+suppression, persistence), and the `columns/tag_form` golden.

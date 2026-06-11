@@ -161,9 +161,10 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 	overlayColumns: {
 		get:   func(m *model) screenController { return columnPickerAdapter{m} },
 		label: "columns",
-		// filterActive nil: the column picker's Available filter does not suppress
-		// global keys (matches the former textEntryFocused switch, which omitted
-		// overlayColumns and fell through to false).
+		// filterActive: typing in the tag-key form must not trigger global
+		// single-char hotkeys ('?' help, etc.). The picker's table itself has
+		// no text entry, so outside the tag form this stays false.
+		filterActive: func(m *model) bool { return m.browse.Columns.TextEntryFocused() },
 	},
 	overlayGroupedErrors: {
 		get:   func(m *model) screenController { return &m.groupedErrs },

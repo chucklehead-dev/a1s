@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <enter> add      <esc>   cancel                 
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌──────────────────────────────────────────── columns ─────────────────────────────────────────────┐
+│Tag Column                                                                                        │
+│                                                                                                  │
+│Tag key (column renders the tag's value, e.g. tag:Team)                                           │
+│> Team                                                                                            │
+│                                                                                                  │
+│enter add | esc cancel                                                                            │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <columns>    <AWS::EC2::Instance>                                                                  
+↑/k up • ↓/j down • enter select • esc back • : command • ? help                                    

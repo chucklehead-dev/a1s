@@ -6,10 +6,12 @@ k9s-style `views:` section that owns per-resource-type column selection,
 document: it records the researched k9s conventions, the audit of today's
 bespoke config, and the schema the implementation slices follow.
 
-Status: in progress. Landed: the `views:` schema (replacing the columns map)
-and local sorting (digit keys, 3-state cycle, header indicator, `sortColumn`
-persistence/restore). Remaining: tag columns (`tag:Key` rendering + the
-column picker's `t` form). Update this status as each lands.
+Status: implemented. Landed: the `views:` schema (replacing the columns
+map), local sorting (digit keys, 3-state cycle, header indicator,
+`sortColumn` persistence/restore), and tag columns (`tag:Key` rendering from
+both Tags shapes + the column picker's `t` form). Current-state docs:
+`docs/CONFIGURATION.md` (Views), `docs/screens/resource-list.md`,
+`docs/screens/columns.md`.
 
 ## Source And Scope
 

@@ -1086,6 +1086,12 @@ rule ChooseResourceColumns {
         -- marked rows are visible columns, row order is display order, and the
         -- required Identifier row is visible but implicit rather than persisted
         -- as a resource property column.
+        -- Tag columns: pressing t in the picker opens a one-field tag-key
+        -- form; enter adds the "tag:Key" column to the working copy selected
+        -- (cursor parked on it, no duplicates), esc cancels. While the form
+        -- is focused, typed characters are text entry, never hotkeys. The
+        -- tag column persists through the picker's normal enter-save and can
+        -- equally be written by hand in the views: config section.
 }
 
 rule CycleResourceSort {
@@ -1881,6 +1887,12 @@ surface ResourceBrowser {
         -- left/right arrows or h/l pan by complete scrollable columns and can
         -- hide a column to widen the remaining visible columns. Panning does not
         -- alter selected column order, row identity, or export output.
+        -- A selected "tag:Key" column renders the value of tag Key from the
+        -- resource's Tags property, accepting both CloudFormation shapes (the
+        -- Key/Value object list and the plain map); tag keys match
+        -- case-sensitively. Like ARN, tag cells are sparse until GetResource
+        -- detail lands, so a selected tag column makes the type eligible for
+        -- background detail prefetch.
         -- Single-scope list failures, active detail-load failures, resource
         -- mutation failures, and export failures open a read-only error modal
         -- instead of placing the full error in footer status text. The modal
