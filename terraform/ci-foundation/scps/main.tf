@@ -77,6 +77,16 @@ resource "aws_organizations_policy_attachment" "protect_ci_roles_and_cloudtrail"
   target_id = var.ou_id
 }
 
+# The central account lives outside the ci-sandbox OU (see variables.tf);
+# opt it into the role guard here without dragging in the region/service
+# allowlists, which are sized for the target sandboxes.
+resource "aws_organizations_policy_attachment" "protect_ci_roles_additional" {
+  for_each = toset(var.protect_additional_target_ids)
+
+  policy_id = aws_organizations_policy.protect_ci_roles_and_cloudtrail.id
+  target_id = each.value
+}
+
 resource "aws_organizations_policy_attachment" "region_allowlist" {
   policy_id = aws_organizations_policy.region_allowlist.id
   target_id = var.ou_id

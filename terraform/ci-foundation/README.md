@@ -13,18 +13,33 @@ admin runs use `TF_VAR_*` env or a gitignored `*.auto.tfvars` file
 
 ## Topology
 
+Five accounts: one CENTRAL account (`central_account_id`) plus four TARGET
+accounts (`account_ids`). The central account hosts the OIDC provider, the
+two lane roles, and the state bucket — nothing else; it is not a fixture
+host. The targets sit in the `ci-sandbox` OU; the central account lives
+OUTSIDE that OU (see SCP assumption below).
+
 ```
 GitHub Actions (OIDC, sub-pinned to var.github_org/var.github_repo)
-        │ AssumeRoleWithWebIdentity        central account (account_ids[0])
-        ▼
-  a1s-ci-terraform (lane A) ──sts:AssumeRole──▶ a1s-ci-provisioner   (x4 accounts)
-  a1s-ci-live-tests (lane B) ─sts:AssumeRole──▶ a1s-ci-poweruser     (x4 accounts)
-                              └sts:AssumeRole──▶ a1s-ci-readonly      (x4 accounts)
+        │ AssumeRoleWithWebIdentity     CENTRAL account (central_account_id)
+        ▼                               — outside the ci-sandbox OU —
+  a1s-ci-terraform (lane A) ──sts:AssumeRole──▶ a1s-ci-provisioner   (x4 target accounts)
+  a1s-ci-live-tests (lane B) ─sts:AssumeRole──▶ a1s-ci-poweruser     (x4 target accounts)
+                              └sts:AssumeRole──▶ a1s-ci-readonly      (x4 target accounts)
+                                                — ci-sandbox OU, SCP-fenced —
 ```
 
 Central → target is one role-chain hop: STS hard-caps those sessions at 1h,
 and a1s's own config validation enforces the same 3600s ceiling on chained
 `assumeRole` credentials. CI jobs run well under that.
+
+SCP assumption: the `ci-sandbox` OU contains ONLY the four targets, so the
+region/service allowlists never constrain the central account, and the
+role-guard SCP does not reach central's `a1s-ci-terraform`/`a1s-ci-live-tests`
+roles. Those are protected by IAM alone (bootstrap-role-only applies plus
+exact OIDC sub pinning). To put the role guard on central too, pass its
+account ID in the SCP stack's `protect_additional_target_ids` — only the
+role-guard policy is attached there, never the allowlists.
 
 ## Stacks
 
@@ -46,7 +61,7 @@ keys are stored anywhere):
 | `A1S_CI_LIVE_ROLE_ARN`         | terraform-ci.yml (`TF_VAR_ci_principal_arns`), bombadil-live lane B | `test_lane_role_arn` output |
 | `A1S_CI_REGION`                | terraform-ci.yml             | OIDC session + state backend region                     |
 | `A1S_CI_TFSTATE_BUCKET`        | terraform-ci.yml             | `state_bucket` output                                   |
-| `A1S_CI_ACCOUNT_IDS`           | terraform-ci.yml (`TF_VAR_fixture_account_ids`) | comma-separated four account IDs     |
+| `A1S_CI_ACCOUNT_IDS`           | terraform-ci.yml (`TF_VAR_fixture_account_ids`) | comma-separated four TARGET account IDs (never the central account; the workflow has no use for `central_account_id` — it reaches central only through the two role ARNs above) |
 | `A1S_CI_FIXTURE_REGIONS`       | terraform-ci.yml (`TF_VAR_fixture_regions`) | comma-separated four regions; must satisfy the region-allowlist SCP |
 | `A1S_CI_PROVISIONER_ROLE_ARNS` | terraform-ci.yml (`TF_VAR_terraform_role_arns`) | comma-separated `provisioner_role_arns` output |
 
@@ -62,20 +77,24 @@ constructs ARNs or role names itself.
 
 ## Bootstrap order (manual, once)
 
-1. Create the `ci-sandbox` OU and the four accounts; note the four account
-   IDs. Index 0 of `account_ids` is the central account.
+1. Create the central account, plus the `ci-sandbox` OU containing the four
+   target accounts (the central account stays OUTSIDE the OU); note all five
+   account IDs.
 2. From the management account, apply `scps/` (guardrails before
    credentials):
    ```bash
    export TF_VAR_ou_id='<ou-id>'
    export TF_VAR_allowed_regions='["<region-1>","<region-2>"]'
+   # optional: extend the role guard to the central account
+   # export TF_VAR_protect_additional_target_ids='["<central-acct>"]'
    terraform init && terraform apply
    ```
 3. Apply this stack with local state (comment the `backend "s3"` block out
    for the very first apply, or pre-create the bucket by hand). Values via
    env, or an `*.auto.tfvars` file — gitignored, never committed:
    ```bash
-   export TF_VAR_account_ids='["<acct-1>","<acct-2>","<acct-3>","<acct-4>"]'
+   export TF_VAR_central_account_id='<central-acct>'
+   export TF_VAR_account_ids='["<target-1>","<target-2>","<target-3>","<target-4>"]'
    export TF_VAR_allowed_regions='["<region-1>","<region-2>"]'
    export TF_VAR_github_org='<github-org>'
    export TF_VAR_github_repo='<github-repo>'

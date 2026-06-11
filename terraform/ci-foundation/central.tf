@@ -1,10 +1,11 @@
 # Central-account resources: the single GitHub OIDC provider, the two
 # pipeline roles (terraform lane A, test lane B), and the Terraform state
-# bucket. The OIDC surface deliberately exists ONLY here; target accounts
+# bucket. The central account is its own account, separate from the four
+# targets. The OIDC surface deliberately exists ONLY here; target accounts
 # trust these two role ARNs, never GitHub directly.
 
 locals {
-  central_account_id = var.account_ids[0]
+  central_account_id = var.central_account_id
   github_oidc_url    = "token.actions.githubusercontent.com"
 
   # Exact subjects, no wildcards. pull_request covers plan; fork PRs do not
@@ -35,11 +36,12 @@ locals {
 }
 
 # ---------------------------------------------------------------------------
-# GitHub OIDC identity provider — the only one in the whole OU.
+# GitHub OIDC identity provider — the only one in the whole topology; it
+# lives in the central account, never in a target.
 # ---------------------------------------------------------------------------
 
 resource "aws_iam_openid_connect_provider" "github" {
-  provider = aws.account_1
+  provider = aws.central
 
   url            = "https://${local.github_oidc_url}"
   client_id_list = ["sts.amazonaws.com"]
@@ -113,7 +115,7 @@ data "aws_iam_policy_document" "terraform_lane" {
 }
 
 resource "aws_iam_role" "terraform_lane" {
-  provider = aws.account_1
+  provider = aws.central
 
   name                 = "${var.name_prefix}-terraform"
   description          = "GitHub Actions terraform lane (A): plans/applies fixture stacks via per-account provisioner roles."
@@ -123,7 +125,7 @@ resource "aws_iam_role" "terraform_lane" {
 }
 
 resource "aws_iam_role_policy" "terraform_lane" {
-  provider = aws.account_1
+  provider = aws.central
 
   name   = "${var.name_prefix}-terraform"
   role   = aws_iam_role.terraform_lane.id
@@ -169,7 +171,7 @@ data "aws_iam_policy_document" "test_lane" {
 }
 
 resource "aws_iam_role" "test_lane" {
-  provider = aws.account_1
+  provider = aws.central
 
   name                 = "${var.name_prefix}-live-tests"
   description          = "GitHub Actions test lane (B): assumes poweruser/readonly roles in sandbox accounts for live Bombadil runs."
@@ -179,7 +181,7 @@ resource "aws_iam_role" "test_lane" {
 }
 
 resource "aws_iam_role_policy" "test_lane" {
-  provider = aws.account_1
+  provider = aws.central
 
   name   = "${var.name_prefix}-live-tests"
   role   = aws_iam_role.test_lane.id
@@ -193,14 +195,14 @@ resource "aws_iam_role_policy" "test_lane" {
 # ---------------------------------------------------------------------------
 
 resource "aws_s3_bucket" "tfstate" {
-  provider = aws.account_1
+  provider = aws.central
 
   bucket = local.state_bucket_name
   tags   = local.tags
 }
 
 resource "aws_s3_bucket_versioning" "tfstate" {
-  provider = aws.account_1
+  provider = aws.central
 
   bucket = aws_s3_bucket.tfstate.id
   versioning_configuration {
@@ -209,7 +211,7 @@ resource "aws_s3_bucket_versioning" "tfstate" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate" {
-  provider = aws.account_1
+  provider = aws.central
 
   bucket = aws_s3_bucket.tfstate.id
   rule {
@@ -221,7 +223,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate" {
 }
 
 resource "aws_s3_bucket_public_access_block" "tfstate" {
-  provider = aws.account_1
+  provider = aws.central
 
   bucket                  = aws_s3_bucket.tfstate.id
   block_public_acls       = true
@@ -283,7 +285,7 @@ data "aws_iam_policy_document" "tfstate_bucket" {
 }
 
 resource "aws_s3_bucket_policy" "tfstate" {
-  provider = aws.account_1
+  provider = aws.central
 
   bucket = aws_s3_bucket.tfstate.id
   policy = data.aws_iam_policy_document.tfstate_bucket.json
