@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
@@ -139,6 +140,8 @@ type RegionRuntime struct {
 	ctKey     awsclient.ClientKey
 	ssm       *ssm.Client
 	ssmKey    awsclient.ClientKey
+	lam       *lambda.Client
+	lamKey    awsclient.ClientKey
 }
 
 func (r *RegionRuntime) ID() config.RegionScopeID {
@@ -293,6 +296,25 @@ func (r *RegionRuntime) LiveTailStarter() awsclient.LiveTailStarter {
 
 func (r *RegionRuntime) SSMSessions() awsclient.SSMSessionAPI {
 	return awsclient.SSMSessionClient{SSM: r.ssmClient()}
+}
+
+func (r *RegionRuntime) lambdaClient() *lambda.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.lam == nil || r.lamKey != key {
+		opts := lambda.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "LAMBDA")
+		r.lam = lambda.New(opts)
+		r.lamKey = key
+	}
+	return r.lam
+}
+
+func (r *RegionRuntime) LambdaInvoker() awsclient.LambdaInvoker {
+	return awsclient.LambdaClient{Lambda: r.lambdaClient()}
 }
 
 func describeScopeRef(ref config.ScopeRef) string {

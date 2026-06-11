@@ -103,7 +103,12 @@ type World struct {
 	// websocket protocol is NOT modeled — StartSession mints a deterministic
 	// payload and the plugin handoff is live-tier/manual.
 	SSMInstances []SSMInstanceFixture `json:"ssmInstances,omitempty"`
-	Errors       []MockError          `json:"errors,omitempty"`
+	// LambdaFunctions back lambda:Invoke. The mock echoes the request payload
+	// as the response. FunctionError shapes the X-Amz-Function-Error header.
+	// Invoke is synchronous-by-design; there is no polling or WatchEventsMsg
+	// handoff (see docs/ARCHITECTURE.md "Mutations are asynchronous").
+	LambdaFunctions []LambdaFunctionFixture `json:"lambdaFunctions,omitempty"`
+	Errors          []MockError             `json:"errors,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -249,6 +254,18 @@ type SSMInstanceFixture struct {
 	PingStatus   string `json:"pingStatus,omitempty"`
 	PlatformName string `json:"platformName,omitempty"`
 	AgentVersion string `json:"agentVersion,omitempty"`
+}
+
+// LambdaFunctionFixture is one Lambda function served by lambda:Invoke.
+// The mock echoes the request payload as the response payload. FunctionError,
+// when non-empty, is a lambda/types.State enum-shaped error ("Handled" or
+// "Unhandled") set on the X-Amz-Function-Error response header. ExecutedVersion
+// defaults to "$LATEST".
+type LambdaFunctionFixture struct {
+	Region          string `json:"region"`
+	FunctionName    string `json:"functionName"`
+	FunctionError   string `json:"functionError,omitempty"`
+	ExecutedVersion string `json:"executedVersion,omitempty"`
 }
 
 type MockError struct {

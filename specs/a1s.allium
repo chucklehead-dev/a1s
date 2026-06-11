@@ -166,6 +166,23 @@ value SsmSessionHandle {
     session_id: String
 }
 
+-- The operator-supplied payload and invocation options for one Lambda invoke.
+value InvokeRequest {
+    function_name: String
+    payload: String               -- JSON document; validated client-side before submission
+    invocation_type: RequestResponse | Event
+}
+
+-- The result returned by Lambda for one invoke call. For Event invocations
+-- only status_code (202) is meaningful; payload and log_tail are absent.
+value InvokeResult {
+    status_code: Integer
+    function_error: String?       -- present only when Lambda reports a function-level error
+    executed_version: String?     -- the alias-resolved version that ran (e.g. "$LATEST")
+    payload: String?              -- response body (RequestResponse only)
+    log_tail: String?             -- last 4 KB of execution log (RequestResponse only)
+}
+
 ------------------------------------------------------------
 -- Contracts
 ------------------------------------------------------------
@@ -242,6 +259,22 @@ contract SsmSessionApi {
         -- speaks the session's websocket data channel.
 }
 
+-- The Lambda Invoke API the Lambda invocation flow consumes, under the row's
+-- origin-scope credentials.
+contract LambdaApi {
+    invoke_function: (region_scope: RegionScope, req: InvokeRequest) -> InvokeResult
+
+    @invariant InvokeIsSynchronousByDesign
+        -- invoke_function is a blocking call: for RequestResponse invocations
+        -- the Lambda service executes the function and returns the response
+        -- synchronously before invoke_function returns. Event invocations
+        -- enqueue the payload asynchronously and return immediately with a 202
+        -- status; no response payload is available. a1s never polls for an
+        -- Event invocation's outcome — it is fire-and-forget by design, in
+        -- contrast to the CloudControl mutation flow where every operation
+        -- must be monitored to a terminal state.
+}
+
 ------------------------------------------------------------
 -- Enumerations
 ------------------------------------------------------------
@@ -259,6 +292,8 @@ enum ExportFormat { jsonl | csv | sqlite | duckdb }
 enum EventStreamKind { logs | history }
 enum SsmSessionKind { shell | port_forward }
 enum InstanceSessionStatus { choosing | confirming | starting | delegated | ended | failed | cancelled }
+enum LambdaInvocationStatus { editing | confirming | invoking | succeeded | failed | cancelled }
+enum InvocationType { RequestResponse | Event }
 enum MutationOp { create | update | delete }
 enum PrefetchJobStatus { running | paused_for_warning | completed | cancelled }
 enum ExportJobStatus { collecting | paused_for_warning | completed | cancelled | failed }
@@ -561,6 +596,29 @@ entity InstanceSession {
     }
 }
 
+-- One in-flight Lambda invocation, from the editor through confirmation,
+-- the blocking invoke call, and the result (or failure) view. The function
+-- executes immediately when confirmed; there is no monitored request to poll.
+entity LambdaInvocation {
+    operator: Operator
+    resource: Resource
+    request: InvokeRequest?
+    result: InvokeResult?
+    last_error: String?
+    status: LambdaInvocationStatus
+
+    transitions status {
+        editing -> confirming
+        editing -> cancelled
+        confirming -> invoking
+        confirming -> editing  -- operator returns to editor after toggle or re-edit
+        confirming -> cancelled
+        invoking -> succeeded
+        invoking -> failed
+        terminal: succeeded, failed, cancelled
+    }
+}
+
 ------------------------------------------------------------
 -- Config
 ------------------------------------------------------------
@@ -591,11 +649,16 @@ config {
     -- source of truth for alias overrides and removals.
     default_resource_type_aliases_materialized: Boolean = true
 
+    -- Deadline on a synchronous Lambda invocation (the Lambda service itself
+    -- can run for up to 15 minutes, but a1s limits its blocking wait here).
+    lambda_invoke_timeout: Duration = 30.seconds
+
     -- Read-only mode gates the AWS-mutating entry points (resource create,
-    -- edit, delete) behind a status notice. Browsing, export, and prefetch
-    -- stay available — they never mutate AWS. The --readonly CLI flag
-    -- overrides this key for the session without persisting it (flag wins),
-    -- and the shell header shows a read-only indicator while active.
+    -- edit, delete, and Lambda invoke) behind a status notice. Browsing,
+    -- export, and prefetch stay available — they never mutate AWS. The
+    -- --readonly CLI flag overrides this key for the session without
+    -- persisting it (flag wins), and the shell header shows a read-only
+    -- indicator while active.
     read_only: Boolean = false
 }
 
@@ -2231,6 +2294,127 @@ rule CancelInstanceSession {
         -- idle on its own).
 }
 
+-- ---- Lambda invocations -----------------------------------------------------
+
+rule BeginLambdaInvocation {
+    when: BeginLambdaInvocation(operator, resource)
+    requires: not config.read_only
+    requires: resource.resource_type.name = "AWS::Lambda::Function"
+    ensures: LambdaInvocation.created(
+        operator: operator,
+        resource: resource,
+        request: InvokeRequest{
+            function_name: resource.identifier,
+            payload: "{}",
+            invocation_type: RequestResponse
+        },
+        status: editing
+    )
+
+    @guidance
+        -- `i` on an AWS::Lambda::Function row opens $EDITOR with a temp file
+        -- seeded with `{}`. The same ExecProcess/temp-file machinery as create
+        -- and edit is used; the temp-file path is carried in the modal for
+        -- stale-guard matching. Invalid JSON on editor close re-opens the
+        -- editor with an error annotation block (same pattern as an invalid
+        -- create/edit body). An empty temp file (operator deleted all content)
+        -- cancels the flow without creating an invocation. Read-only mode
+        -- blocks `i` at the entry point with a status notice.
+}
+
+rule ConfirmLambdaInvocation {
+    when: ConfirmLambdaInvocation(operator, invocation)
+    requires: invocation.status = confirming
+    requires: invocation.request != null
+    ensures: invocation.status = invoking
+
+    @guidance
+        -- The confirmation modal shows the function name, the payload byte
+        -- size, the current invocation type (toggled with `t`/Tab between
+        -- RequestResponse and Event), and the danger line "invokes the
+        -- function — side effects run". `y`/Enter confirms; `n`/Esc cancels.
+        -- The invocation type toggle (`t`/Tab) cycles the type selection
+        -- without leaving the modal. Confirming submits a synchronous Lambda
+        -- Invoke call; while it is in flight the modal shows a spinner.
+}
+
+rule ToggleLambdaInvocationType {
+    when: ToggleLambdaInvocationType(operator, invocation)
+    requires: invocation.status = confirming
+    ensures:
+        if invocation.request.invocation_type = RequestResponse:
+            invocation.request.invocation_type = Event
+        else:
+            invocation.request.invocation_type = RequestResponse
+}
+
+rule LambdaInvocationSucceeded {
+    when: LambdaInvokeCompleted(invocation, result)
+    requires: invocation.status = invoking
+    ensures:
+        invocation.status = succeeded
+        invocation.result = result
+
+    @guidance
+        -- For RequestResponse invocations the result view shows the HTTP
+        -- status code, the FunctionError header value (styled as an error
+        -- when present), the executed version ($LATEST or a published
+        -- version), the response payload pretty-printed as JSON, and the
+        -- last 4 KB of the execution log decoded from the base64 LogResult
+        -- header. For Event invocations only the 202 status code is shown;
+        -- no payload or log are available. `l` from the result view opens
+        -- the function's CloudWatch log group (/aws/lambda/<function-name>)
+        -- with follow mode on. `esc` unwinds the result back to the
+        -- resource list.
+}
+
+rule LambdaInvocationFailed {
+    when: LambdaInvokeFailed(invocation, reason)
+    requires: invocation.status = invoking
+    ensures:
+        invocation.status = failed
+        invocation.last_error = reason
+
+    @guidance
+        -- A transport or AWS API error (not a FunctionError) parks the modal
+        -- on a failed phase showing the reason. Esc dismisses back to the
+        -- resource list. A FunctionError is NOT an AWS API error — Lambda
+        -- returns it in the response header alongside a 200 status code; it
+        -- is surfaced in the result view as an error-styled line, not as a
+        -- failed invocation.
+}
+
+rule CancelLambdaInvocation {
+    when: CancelLambdaInvocation(operator, invocation)
+    requires: invocation.status in {editing, confirming}
+    ensures: invocation.status = cancelled
+
+    @guidance
+        -- Esc from the editor (empty file or closed without saving) or from
+        -- the confirmation modal cancels the flow. Cancelling while invoking
+        -- is not supported: the call is blocking and the modal shows only a
+        -- spinner; the operator must wait for the response.
+}
+
+rule OpenLogStreamFromInvokeResult {
+    when: OpenLogStreamFromInvokeResult(operator, invocation)
+    requires: invocation.status = succeeded
+    requires: invocation.request.invocation_type = RequestResponse
+    ensures:
+        invocation.status = cancelled  -- close the invoke modal
+        EventStreamOpened(
+            kind: logs,
+            region_scope: invocation.resource.origin_scope,
+            target: lambda_log_group(invocation.resource.identifier)
+        )
+
+    @guidance
+        -- `l` from the result view is only available for RequestResponse
+        -- invocations (Event results have no log). It opens the function's
+        -- CloudWatch log group with follow mode on, using the same
+        -- log-stream infrastructure as `l` from the resource table.
+}
+
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------
@@ -2347,6 +2531,23 @@ invariant PortForwardSessionsCarryPorts {
 invariant DelegatedSessionsWereVerified {
     for s in InstanceSessions:
         s.status = delegated implies s.agent_verified
+}
+
+invariant LambdaInvocationUsesOriginScope {
+    for i in LambdaInvocations:
+        i.request != null implies i.request.function_name = i.resource.identifier
+}
+
+invariant LambdaInvocationReadOnlyGuard {
+    -- BeginLambdaInvocation requires not config.read_only; no LambdaInvocation
+    -- can exist when read_only is true.
+    config.read_only implies LambdaInvocations.count = 0
+}
+
+invariant LambdaEventResultHasNoPayload {
+    for i in LambdaInvocations where status = succeeded:
+        i.request.invocation_type = Event implies
+            i.result.payload = null and i.result.log_tail = null
 }
 
 invariant AssumedRoleChainsAreAcyclic {
@@ -2576,6 +2777,7 @@ surface ResourceBrowser {
         OpenResourceLogStream(operator, resource) when log_capable_type(resource.resource_type)
         OpenResourceHistory(operator, resource)
         BeginInstanceSession(operator, resource) when session_capable_type(resource.resource_type)
+        BeginLambdaInvocation(operator, resource) when resource.resource_type.name = "AWS::Lambda::Function"
         OpenScopeChanges(operator)
         BeginPrefetchAll(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
         BeginResourceExport(operator, app.active_region_scope, app.active_group_scope, resource.resource_type, column_mode)
@@ -2877,6 +3079,52 @@ surface InstanceSessionModal {
         -- hotkeys.
 }
 
+-- The Lambda invoke modal: editor → confirm → invoking spinner → result (or
+-- failure) view. One centered overlay over the resource browser.
+surface InvokeModal {
+    facing operator: Operator
+    context invocation: LambdaInvocation where status in {editing, confirming, invoking, succeeded, failed}
+
+    exposes:
+        invocation.resource.identifier
+        invocation.resource.origin_scope.alias
+        invocation.resource.origin_scope.region
+        invocation.request.payload when invocation.status in {confirming, invoking, succeeded, failed}
+        invocation.request.invocation_type when invocation.status in {confirming, invoking, succeeded, failed}
+        invocation.result when invocation.status = succeeded
+        invocation.last_error when invocation.status = failed
+
+    provides:
+        ConfirmLambdaInvocation(operator, invocation) when invocation.status = confirming
+        ToggleLambdaInvocationType(operator, invocation) when invocation.status = confirming
+        CancelLambdaInvocation(operator, invocation) when invocation.status in {editing, confirming}
+        OpenLogStreamFromInvokeResult(operator, invocation)
+            when invocation.status = succeeded
+            and invocation.request.invocation_type = RequestResponse
+
+    @guidance
+        -- The editor step hands the terminal to $EDITOR via ExecProcess; while
+        -- the editor runs the TUI is suspended. The operator writes the JSON
+        -- payload and saves; a1s validates JSON on editor close and re-opens the
+        -- editor with an error annotation block for invalid JSON. An empty save
+        -- cancels without creating an invocation.
+        --
+        -- The confirm step shows the function name, scope and region, payload
+        -- byte size, invocation type (with t/Tab toggle), and the danger line
+        -- "invokes the function — side effects run". y/Enter invokes; n/Esc
+        -- cancels.
+        --
+        -- The result step (RequestResponse) shows: HTTP status code, FunctionError
+        -- (error-styled when present), executed version, payload pretty-printed as
+        -- JSON, and the last 4 KB of the execution log. l opens the function's
+        -- CloudWatch log group with follow on; Esc unwinds to the resource list.
+        --
+        -- The result step (Event) shows: 202 status code only. Esc unwinds.
+        --
+        -- The failed step shows the transport/API error reason until the operator
+        -- presses Esc.
+}
+
 -- The terminal handoff boundary with the external session-manager-plugin.
 surface SessionPluginIntegration {
     facing _: SessionManagerPlugin
@@ -2912,6 +3160,7 @@ surface AwsIntegration {
         demands CloudWatchLogsApi
         demands CloudTrailApi
         demands SsmSessionApi
+        demands LambdaApi
 
     provides:
         InstanceSessionVerified(session, instance_status)
@@ -2928,6 +3177,8 @@ surface AwsIntegration {
         PrefetchJobCrossesWarningThreshold(job, fetched_count)
         ExportJobCrossesWarningThreshold(job, fetched_count)
         ExportCompletes(job)
+        LambdaInvokeCompleted(invocation, result)
+        LambdaInvokeFailed(invocation, reason)
 
     @guarantee SensitiveMaterialIsolation
         -- Non-sensitive scope definitions, aliases, views, fetch settings,
