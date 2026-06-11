@@ -526,10 +526,17 @@ func TestSaveExportSubmitAllPropertiesClosesOverlay(t *testing.T) {
 }
 
 func TestSaveExportSubmitAllPropertiesShowsProgressWhenFetchingDetails(t *testing.T) {
-	getter := &exportDetailGetter{values: map[string]string{
-		"bucket-a": `{"Arn":"detail-arn-a","State":"ready"}`,
-		"bucket-b": `{"Arn":"detail-arn-b","State":"ready"}`,
-	}}
+	// The gate keeps the page-load's background prefetch from caching the
+	// details before the export starts, so the submit must go async. Without
+	// it, fast/contended runners race the prefetch goroutines to a synchronous
+	// completion and the "should start async" assertion flakes.
+	getter := &exportDetailGetter{
+		values: map[string]string{
+			"bucket-a": `{"Arn":"detail-arn-a","State":"ready"}`,
+			"bucket-b": `{"Arn":"detail-arn-b","State":"ready"}`,
+		},
+		gate: make(chan struct{}),
+	}
 	m := browsing(t)
 	m.providers.detail = func(*awsSession) fetch.DetailGetter { return getter }
 	m = step(m, pageMsg(m,
@@ -568,6 +575,9 @@ func TestSaveExportSubmitAllPropertiesShowsProgressWhenFetchingDetails(t *testin
 		}
 	}
 
+	// Release the gate now that the async path is proven; the export's
+	// priority-lane fetch resolves the missing details and the job completes.
+	close(getter.gate)
 	m = newCommandHarness(t).drive(m, cmd)
 
 	if m.overlay != overlayNone {
