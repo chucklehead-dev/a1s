@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <ctrl+r> refresh   <e>      edit                
+Credential: sdk                                     <ctrl+d> delete    <o>      related             
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌────────────────────────────────────── YAML(east/app-role) ───────────────────────────────────────┐
+│app-role                                                                                          │
+│AssumeRolePolicyDocument:                                                                         │
+│    Statement:                                                                                    │
+│        - Action: sts:AssumeRole                                                                  │
+│          Effect: Allow                                                                           │
+│          Principal:                                                                              │
+│            Service: ec2.amazonaws.com                                                            │
+│    Version: "2012-10-17"                                                                         │
+│Path: /                                                                                           │
+│RoleName: app-role                                                                                │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <AWS::EC2::Instance>    <yaml>                                                                     
+↑/k up • ↓/j down • esc back • : command • / search • ? help                                        
