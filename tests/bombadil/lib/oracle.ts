@@ -1,8 +1,9 @@
 import { surface } from "./extractors.ts";
+import { currentRunConfig } from "./runconfig.ts";
 
 declare const process: { env: Record<string, string | undefined> };
 
-type Oracle = {
+export type Oracle = {
   activeScope: string;
   activeScopeKind: string;
   activeType: string;
@@ -17,6 +18,14 @@ let cachedOracle: Oracle | null | undefined;
 
 export function loadOracle(): Oracle | null {
   if (cachedOracle !== undefined) return cachedOracle;
+  // Preferred path: the generated wrapper spec inlines the oracle content
+  // (the sandbox exposes neither process.env nor fs — see runconfig.ts).
+  const injected = currentRunConfig().oracle;
+  if (injected) {
+    cachedOracle = injected as Oracle;
+    return cachedOracle;
+  }
+  // Legacy path for runners that do expose an environment to specs.
   if (typeof process === "undefined") {
     cachedOracle = null;
     return cachedOracle;
@@ -40,15 +49,38 @@ function readFile(path: string): string {
 export function visibleIdentifiersComeFromOracle(): boolean {
   const oracle = loadOracle();
   if (!oracle) return true;
+  // Only browser surfaces show resource identifiers. Other screens (the
+  // columns picker in particular, whose rows are COLUMN NAMES and include
+  // the literal "Identifier" header the list extractor anchors on) would
+  // assert chrome against the oracle.
+  const screen = surface.current.screen;
+  if (screen !== "resource-list" && screen !== "resource-detail") return true;
   const known = new Set(oracle.identifiers);
   const current = surface.current;
   for (const identifier of current.list.identifiers) {
-    if (!known.has(identifier)) return false;
+    if (!matchesKnownIdentifier(known, identifier)) return false;
   }
-  if (current.detail.identifier && !known.has(current.detail.identifier)) {
+  if (
+    current.detail.identifier &&
+    !matchesKnownIdentifier(known, current.detail.identifier)
+  ) {
     return false;
   }
   return true;
+}
+
+// matchesKnownIdentifier accepts exact oracle identifiers and their
+// ellipsis-truncated renderings: a narrow Identifier column truncates cells
+// to "promptver…", which must match by prefix, not byte equality.
+function matchesKnownIdentifier(known: Set<string>, identifier: string): boolean {
+  if (known.has(identifier)) return true;
+  if (!identifier.endsWith("…")) return false;
+  const prefix = identifier.slice(0, -1);
+  if (prefix.length === 0) return false;
+  for (const candidate of known) {
+    if (candidate.startsWith(prefix)) return true;
+  }
+  return false;
 }
 
 export function visibleBrowserTypeMatchesOracle(): boolean {

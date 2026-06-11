@@ -6,6 +6,8 @@ import {
 } from "@antithesishq/bombadil/terminal";
 
 import { surface } from "./extractors.ts";
+import { currentRunConfig } from "./runconfig.ts";
+import { rollActionVector, type SwarmActionVector } from "./swarm.ts";
 
 const KEY = {
   esc: "\x1b",
@@ -80,16 +82,48 @@ function resizeDisabled(): boolean {
   return process.env.A1S_BOMBADIL_NO_RESIZE === "1";
 }
 
+// ---- swarm action subsets ----------------------------------------------
+//
+// With the injected "swarm" profile each run enables a random SUBSET of the
+// action groups — swarm testing (Groce et al., ISSTA 2012): an
+// always-available action can SUPPRESS bugs everywhere else (e.g. "r"
+// refresh bumps the browse generation and masks stale-result bugs; esc
+// collapses modal stacks and masks deep-stack bugs). The sandbox cannot
+// read env vars (see runconfig.ts), so run-sdk-mock.sh injects the profile
+// and action seed via a generated wrapper spec, and each group's callback
+// gates LAZILY — after the wrapper body has run — by returning [], the same
+// no-op contract the groups already use for off-screen states. The vector
+// is a pure function of the action seed (swarm.ts), so a violation's
+// configuration is re-derivable for trigger/suppressor mining.
+
+let cachedSwarmVector: SwarmActionVector | null = null;
+
+function swarmGroupEnabled(group: keyof SwarmActionVector): boolean {
+  const cfg = currentRunConfig();
+  if (cfg.profile !== "swarm") return true;
+  if (!cachedSwarmVector) {
+    cachedSwarmVector = rollActionVector(
+      cfg.actionSeed,
+      cfg.noResize || resizeDisabled(),
+    );
+  }
+  return cachedSwarmVector[group];
+}
+
 export const idle = actions((): Action[] => [typeText("")]);
 
-export const resizeTerminal = actions((): Action[] => [
-  resize(
-    integers().min(40).max(161).generate(),
-    integers().min(10).max(51).generate(),
-  ),
-]);
+export const resizeTerminal = actions((): Action[] => {
+  if (!swarmGroupEnabled("resizeTerminal")) return [];
+  return [
+    resize(
+      integers().min(40).max(161).generate(),
+      integers().min(10).max(51).generate(),
+    ),
+  ];
+});
 
 export const genericNavigation = actions((): Action[] => {
+  if (!swarmGroupEnabled("genericNavigation")) return [];
   const current = surface.current;
   const out: Action[] = [
     typeText(KEY.up),
@@ -109,6 +143,7 @@ export const genericNavigation = actions((): Action[] => {
 });
 
 export const pickerInput = actions((): Action[] => {
+  if (!swarmGroupEnabled("pickerInput")) return [];
   const current = surface.current;
   if (current.screen !== "resource-type") {
     return [];
@@ -143,6 +178,7 @@ export const livePickerInput = actions((): Action[] => {
 });
 
 export const browserReadOnlyActions = actions((): Action[] => {
+  if (!swarmGroupEnabled("browserReadOnlyActions")) return [];
   const current = surface.current;
   if (current.overlay !== "none") return [];
 
@@ -211,6 +247,7 @@ export const liveBrowserReadOnlyActions = actions((): Action[] => {
 });
 
 export const overlayActions = actions((): Action[] => {
+  if (!swarmGroupEnabled("overlayActions")) return [];
   const current = surface.current;
   switch (current.screen) {
     case "columns":
@@ -284,6 +321,7 @@ export const overlayActions = actions((): Action[] => {
 });
 
 export const writeCancelEntrypoints = actions((): Action[] => {
+  if (!swarmGroupEnabled("writeCancelEntrypoints")) return [];
   const current = surface.current;
   if (current.overlay !== "none") return [];
   if (!isBrowser()) return [];
@@ -326,6 +364,16 @@ export const liveReadOnlyTerminalActions = weighted([
   [8, livePickerInput],
   [2, liveWriteCancelEntrypoints],
 ]);
+
+// ---- swarm action subsets ---------------------------------------------
+//
+// With the injected "swarm" profile (see runconfig.ts — the sandbox cannot
+// read env vars, so run-sdk-mock.sh generates a wrapper spec that calls
+// setRunConfig), each run enables a random SUBSET of the action groups.
+// Gating happens INSIDE each group's callback — lazily, after the wrapper
+// body has run — by returning [], the same no-op contract the groups
+// already use for off-screen states. Weights stay static; a disabled group
+// simply never contributes actions.
 
 const sdkMockProfile = swarmProfile();
 

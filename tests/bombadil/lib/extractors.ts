@@ -258,10 +258,14 @@ function hasResourceListHelp(frame: string): boolean {
 }
 
 function hasColumnPickerBody(rows: string[], frame: string): boolean {
+  // A tall picker cropped or scrolled past its COLUMN/ORDER/NOTES header
+  // (small heights, mid-resize captures) still shows the marked-rows hint
+  // line, which is as body-specific as the header triple.
+  const hint = rowIncludes(frame, "Marked rows are visible columns");
+  const headerTriple = frameHasAll(frame, ["COLUMN", "ORDER", "NOTES"]);
   return (
-    frameHasAll(frame, ["COLUMN", "ORDER", "NOTES"]) &&
-    (rowIncludes(frame, "Marked rows are visible columns") ||
-      shellTokens(frame).includes("columns"))
+    (headerTriple || hint) &&
+    (hint || shellTokens(frame).includes("columns"))
   );
 }
 
@@ -410,7 +414,17 @@ function parseList(frame: string, rows: string[]) {
     for (const row of rows.slice(headerIndex + 1)) {
       const trimmed = row.trim();
       if (trimmed.length === 0) continue;
+      // The body box's bottom border ends the table; anything after it is
+      // footer chrome (breadcrumbs, help) that must never parse as a row.
+      // Without this stop, a list tall enough to fill the body leaked the
+      // border line and the type breadcrumb into the identifier set.
+      if (trimmed.startsWith("└")) break;
+      if (!trimmed.startsWith("│")) continue;
       if (isListNonRow(trimmed)) continue;
+      // Substring, not exact, match: the Identifier-column slice can clip
+      // the placeholder's first character ("oading…"), which the exact
+      // isListNonRow check misses.
+      if (trimmed.indexOf("loading") >= 0) continue;
       if (trimmed.indexOf("loaded") >= 0) continue;
       if (trimmed.indexOf("more below") >= 0) continue;
       if (trimmed.indexOf("fetching more") >= 0) continue;
