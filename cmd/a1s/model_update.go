@@ -4,6 +4,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
+	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	"log"
 
@@ -90,6 +91,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// (events + scope key + region) to flag stale loaded rows.
 		m.streams.HandleWatchEvents(msg)
 		return m, nil
+
+	case sessions.VerifiedMsg:
+		// Handled at the top level like other async results; the modal's own
+		// generation (bumped on open/close) is the stale-guard.
+		return m, m.sessions.HandleVerified(&m, msg)
+
+	case sessions.StartedMsg:
+		return m, m.sessions.HandleStarted(&m, msg)
+
+	case sessions.PluginExitedMsg:
+		// Matched by the live handoff's session id, not generation: the
+		// modal closes before the terminal handoff (see sessions/messages.go).
+		return m, m.sessions.HandlePluginExited(&m, msg)
 
 	case mutate.CreateSchemaLoadedMsg:
 		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
@@ -335,6 +349,17 @@ func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			// CloudTrail history is available on any selected list row.
 			if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
 				return m.openTrailStream(), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.Session):
+			// SSM sessions are gated to AWS::EC2::Instance rows; elsewhere
+			// the key falls through. Both session kinds (shell AND port
+			// forward) sit behind the read-only gate: each hands the
+			// operator a live channel into the instance.
+			if m.sessionAvailable() {
+				if m.readOnlyGate() {
+					return nil, true
+				}
+				return m.openSessionModal(), true
 			}
 		}
 	}

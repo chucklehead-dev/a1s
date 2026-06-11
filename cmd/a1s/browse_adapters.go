@@ -35,14 +35,17 @@ func (a listScreenAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 func (a listScreenAdapter) view(m *model) string { return m.browse.List.View(m) }
 func (a listScreenAdapter) setSize(w, h int)     { a.m.browse.List.SetSize(w, h) }
 func (a listScreenAdapter) helpBindings(m *model) []key.Binding {
-	return append(m.browse.List.HelpBindings(m), m.streamHelpBindings()...)
+	bindings := append(m.browse.List.HelpBindings(m), m.streamHelpBindings()...)
+	return append(bindings, m.sessionHelpBindings()...)
 }
 
-// helpLayout appends the event-stream hotkeys app-side: the streams cluster
-// owns the type gate, so the browse package stays unaware of it.
+// helpLayout appends the event-stream and SSM-session hotkeys app-side: the
+// streams/sessions clusters own the type gates, so the browse package stays
+// unaware of them.
 func (a listScreenAdapter) helpLayout(m *model) helpLayout {
 	layout := m.browse.List.HelpLayout(m)
 	layout.Header = append(layout.Header, m.streamHelpBindings()...)
+	layout.Header = append(layout.Header, m.sessionHelpBindings()...)
 	return layout
 }
 

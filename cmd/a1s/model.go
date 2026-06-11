@@ -5,6 +5,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
+	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
@@ -57,6 +58,7 @@ const (
 	overlayRelated
 	overlayPeek
 	overlayEventStream
+	overlaySession
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -84,6 +86,7 @@ type model struct {
 	mutate              mutate.Component   // the mutate cluster (internal/app/mutate): write-flow state + deps
 	contexts            contexts.Component // the contexts cluster (internal/app/contexts): scope index/creds/runtime
 	streams             streams.Component  // the streams cluster (internal/app/streams): event pane + trail limiter
+	sessions            sessions.Component // the sessions cluster (internal/app/sessions): SSM session modal + plugin handoff
 	typeStore           *typecache.Cache   // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache  // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
@@ -178,6 +181,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		ReservedAliases: builtinCommandAliases(),
 	})
 	m.streams = streams.New(streams.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.sessions = sessions.New(sessions.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

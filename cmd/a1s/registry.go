@@ -239,6 +239,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		label:        "events",
 		filterActive: func(m *model) bool { return m.streams.Pane.FilterFocused() },
 	},
+	overlaySession: {
+		get:   func(m *model) screenController { return sessionModalAdapter{m} },
+		label: "session",
+		// filterActive: typing in the port-forward form must not trigger
+		// global single-char hotkeys.
+		filterActive: func(m *model) bool { return m.sessions.Modal.TextEntryFocused() },
+		render:       overlayRenderCenteredModal,
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

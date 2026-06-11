@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <tab>   switch     <enter> continue             
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌──────────────────────────────────────────── session ─────────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌────────────────────────────────── Port forward ──────────────────────────────────┐       │
+│       │instance: bucket-alpha                                                            │       │
+│       │role: AdministratorAccess @ Production (111111111111)                             │       │
+│       │scope: east us-east-1                                                             │       │
+│       │                                                                                  │       │
+│       │local port:  > 8080                                                               │       │
+│       │remote port: > 80                                                                 │       │
+│       │                                                                                  │       │
+│       │tab switch · enter continue · esc back                                            │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│3 loaded                                                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <session>    <AWS::EC2::Instance>                                                                  
+tab switch • enter continue • esc back • ? help                                                     
