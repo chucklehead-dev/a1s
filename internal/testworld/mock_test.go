@@ -19,7 +19,9 @@ import (
 	cctypes "github.com/aws/aws-sdk-go-v2/service/cloudcontrol/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/sso"
+	ssotypes "github.com/aws/aws-sdk-go-v2/service/sso/types"
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
+	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
@@ -296,6 +298,129 @@ func TestMockServerModelsSSODeviceAuthAndPortal(t *testing.T) {
 			t.Errorf("call report did not observe %s: %#v", key, report.Observed)
 		}
 	}
+}
+
+// TestMockServerShapesSSOAuthErrors proves World.Errors fixtures shape
+// sso-oidc and sso portal auth failures as the GENERATED typed errors on the
+// wire — the real clients' errors.As round-trips are the fidelity gate — and
+// that Times-bounded (one-shot) fixtures stop firing once consumed.
+func TestMockServerShapesSSOAuthErrors(t *testing.T) {
+	ctx := context.Background()
+	newClients := func(t *testing.T, errs ...MockError) (*ssooidc.Client, *sso.Client, string) {
+		t.Helper()
+		world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		world.Errors = append(world.Errors, errs...)
+		callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+		server := httptest.NewServer(NewMockHandler(world, callsPath))
+		t.Cleanup(server.Close)
+		oidc := ssooidc.New(ssooidc.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: aws.String(server.URL)})
+		portal := sso.New(sso.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: aws.String(server.URL)})
+		return oidc, portal, callsPath
+	}
+	createToken := func(oidc *ssooidc.Client) (*ssooidc.CreateTokenOutput, error) {
+		return oidc.CreateToken(ctx, &ssooidc.CreateTokenInput{
+			ClientId:     aws.String("mock-client"),
+			ClientSecret: aws.String("mock-client-secret"),
+			GrantType:    aws.String("urn:ietf:params:oauth:grant-type:device_code"),
+			DeviceCode:   aws.String("mock-device-code"),
+		})
+	}
+	assertMatchedCalls := func(t *testing.T, callsPath string) {
+		t.Helper()
+		calls, err := LoadCalls(callsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, call := range calls {
+			if !call.Matched {
+				t.Errorf("fixture-shaped call must be matched: %#v", call)
+			}
+		}
+	}
+
+	t.Run("expired token is permanent", func(t *testing.T) {
+		oidc, _, callsPath := newClients(t, MockError{
+			Service:   "ssooidc",
+			Operation: "CreateToken",
+			Code:      "ExpiredTokenException",
+			Message:   "mock token expired",
+			Status:    400,
+		})
+		for attempt := 1; attempt <= 2; attempt++ {
+			_, err := createToken(oidc)
+			var expired *ssooidctypes.ExpiredTokenException
+			if !errors.As(err, &expired) {
+				t.Fatalf("attempt %d error = %v, want ExpiredTokenException", attempt, err)
+			}
+			if aws.ToString(expired.Error_) != "expired_token" {
+				t.Errorf("error member = %q, want expired_token", aws.ToString(expired.Error_))
+			}
+			if aws.ToString(expired.Error_description) != "mock token expired" {
+				t.Errorf("error_description = %q, want the fixture message", aws.ToString(expired.Error_description))
+			}
+		}
+		assertMatchedCalls(t, callsPath)
+	})
+
+	t.Run("invalid grant honors one-shot Times", func(t *testing.T) {
+		oidc, _, callsPath := newClients(t, MockError{
+			Service:   "ssooidc",
+			Operation: "CreateToken",
+			Code:      "InvalidGrantException",
+			Message:   "mock grant rejected once",
+			Status:    400,
+			Times:     1,
+		})
+		_, err := createToken(oidc)
+		var invalidGrant *ssooidctypes.InvalidGrantException
+		if !errors.As(err, &invalidGrant) {
+			t.Fatalf("first CreateToken error = %v, want InvalidGrantException", err)
+		}
+		if aws.ToString(invalidGrant.Error_) != "invalid_grant" {
+			t.Errorf("error member = %q, want invalid_grant", aws.ToString(invalidGrant.Error_))
+		}
+		token, err := createToken(oidc)
+		if err != nil {
+			t.Fatalf("second CreateToken must succeed after the one-shot fixture: %v", err)
+		}
+		if aws.ToString(token.AccessToken) == "" {
+			t.Fatalf("second CreateToken returned no access token: %#v", token)
+		}
+		assertMatchedCalls(t, callsPath)
+	})
+
+	t.Run("unauthorized role listing", func(t *testing.T) {
+		oidc, portal, callsPath := newClients(t, MockError{
+			Service:   "sso",
+			Operation: "ListAccountRoles",
+			Code:      "UnauthorizedException",
+			Message:   "mock bearer token rejected",
+			Status:    401,
+		})
+		token, err := createToken(oidc)
+		if err != nil {
+			t.Fatalf("CreateToken: %v", err)
+		}
+		accounts, err := portal.ListAccounts(ctx, &sso.ListAccountsInput{AccessToken: token.AccessToken})
+		if err != nil {
+			t.Fatalf("ListAccounts must stay healthy: %v", err)
+		}
+		_, err = portal.ListAccountRoles(ctx, &sso.ListAccountRolesInput{
+			AccessToken: token.AccessToken,
+			AccountId:   accounts.AccountList[0].AccountId,
+		})
+		var unauthorized *ssotypes.UnauthorizedException
+		if !errors.As(err, &unauthorized) {
+			t.Fatalf("ListAccountRoles error = %v, want UnauthorizedException", err)
+		}
+		if unauthorized.ErrorMessage() != "mock bearer token rejected" {
+			t.Errorf("message = %q, want the fixture message", unauthorized.ErrorMessage())
+		}
+		assertMatchedCalls(t, callsPath)
+	})
 }
 
 // TestMockServerModelsCloudControlMutations drives create → poll → refresh,

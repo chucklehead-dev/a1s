@@ -18,10 +18,12 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ssotypes "github.com/aws/aws-sdk-go-v2/service/sso/types"
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
+	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 )
 
 // ssoBearerTokenHeader is the sso portal's bearer-token binding (the
@@ -124,7 +126,15 @@ func (s *MockServer) oidcStartDeviceAuthorization(w http.ResponseWriter, params 
 // oidcCreateToken models both grants the app uses: the device-code grant
 // (the mock "user" approves instantly — no authorization_pending phase, so
 // demo polls succeed on the first try) and the refresh_token grant.
+// World.Errors fixtures on (ssooidc, CreateToken) shape auth failures —
+// ExpiredTokenException, InvalidGrantException — honoring Times for one-shot
+// variants, exactly like the cloudcontrol fixture errors.
 func (s *MockServer) oidcCreateToken(w http.ResponseWriter, params map[string]any) (int, string) {
+	if errFixture, ok := s.mockError("ssooidc", "CreateToken", "", "", ""); ok {
+		writeOIDCRestJSONError(w, errFixture.Status, errFixture.Code, errFixture.Message)
+		// Modeled fixture error — matched; see listResources.
+		return errFixture.Status, ""
+	}
 	clientID := valueString(params, "clientId")
 	if clientID == "" || valueString(params, "clientSecret") == "" {
 		writeRestJSONError(w, http.StatusUnauthorized, "InvalidClientException", "clientId and clientSecret are required")
@@ -187,6 +197,13 @@ func (s *MockServer) ssoListAccounts(w http.ResponseWriter, params map[string]an
 }
 
 func (s *MockServer) ssoListAccountRoles(w http.ResponseWriter, params map[string]any) (int, string) {
+	if errFixture, ok := s.mockError("sso", "ListAccountRoles", "", "", ""); ok {
+		// World.Errors fixtures shape portal auth failures (typically
+		// UnauthorizedException, status 401) with the same Times semantics
+		// as every other fixture error. Modeled — matched; see listResources.
+		writeRestJSONError(w, errFixture.Status, errFixture.Code, errFixture.Message)
+		return errFixture.Status, ""
+	}
 	if status, errText := requireSSOBearer(w, params); errText != "" {
 		return status, errText
 	}
@@ -231,6 +248,51 @@ func writeRestJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// writeOIDCRestJSONError renders an sso-oidc exception. The exception TYPE
+// rides the X-Amzn-ErrorType header (how the generated restJson1
+// deserializer picks the typed error); the body carries the OAuth-style
+// members every generated ssooidc exception shares (see
+// ssooidctypes.ExpiredTokenException: Error_, Error_description, Message),
+// hand-mapped to their wire keys beside each field read, mirroring the
+// success responses above.
+func writeOIDCRestJSONError(w http.ResponseWriter, status int, code, message string) {
+	if status == 0 {
+		status = http.StatusBadRequest
+	}
+	shape := ssooidctypes.ExpiredTokenException{ // canonical member set for ALL ssooidc exceptions
+		Error_:            aws.String(oauthErrorCode(code)),
+		Error_description: aws.String(message),
+		Message:           aws.String(message),
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Amzn-ErrorType", code)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"error":             aws.ToString(shape.Error_),
+		"error_description": aws.ToString(shape.Error_description),
+		"message":           aws.ToString(shape.Message),
+	})
+}
+
+// oauthErrorCode derives the RFC 6749 error token from a smithy exception
+// name: ExpiredTokenException → expired_token, InvalidGrantException →
+// invalid_grant — the same correspondence the real sso-oidc service uses.
+func oauthErrorCode(code string) string {
+	base := strings.TrimSuffix(code, "Exception")
+	var b strings.Builder
+	for i, r := range base {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				b.WriteByte('_')
+			}
+			b.WriteRune(unicode.ToLower(r))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func writeRestJSONError(w http.ResponseWriter, status int, code, message string) {
