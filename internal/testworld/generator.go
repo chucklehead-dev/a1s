@@ -116,7 +116,7 @@ func Generate(opts GenerateOptions) (World, error) {
 			// event-stream pane and the scope change watch; cloudwatch for the
 			// metrics pane; lambda for Lambda invoke; browse-only runs simply
 			// never call them.
-			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch", "lambda", "s3"},
+			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch", "lambda", "kinesis", "s3"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},
@@ -243,6 +243,9 @@ func Generate(opts GenerateOptions) (World, error) {
 		// inline stub schema with only the four properties needed for the invoke
 		// and log-stream flows.
 		addDemoLambdaType(&world, rng)
+		// Append a minimal Kinesis stream type to demo worlds so the shard
+		// tailer tape can browse streams and tail seeded records.
+		addDemoKinesisType(&world)
 		// Append a minimal AWS::S3::Bucket type with bucket rows + a seeded
 		// object tree so the demo world can drill the svc/s3 object browser.
 		addDemoS3Type(&world)
@@ -342,6 +345,92 @@ func addDemoLambdaType(world *World, rng *rand.Rand) {
 			ExecutedVersion: "$LATEST",
 		})
 	}
+}
+
+// demoKinesisSchema is a minimal inline schema for AWS::Kinesis::Stream.
+const demoKinesisSchema = `{
+  "typeName": "AWS::Kinesis::Stream",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/Name"],
+  "readOnlyProperties": ["/properties/Arn"],
+  "properties": {
+    "Name":          {"type": "string"},
+    "ShardCount":    {"type": "integer"},
+    "StreamModeDetails": {"type": "object"}
+  },
+  "handlers": {"read": {}, "list": {}, "create": {}, "update": {}, "delete": {}}
+}`
+
+// demoKinesisAlias is the command-palette alias for the demo Kinesis type.
+const demoKinesisAlias = "kinesis-stream"
+
+// addDemoKinesisType appends a minimal AWS::Kinesis::Stream type to a demo
+// world. It generates two named streams with two shards each, seeds
+// KinesisShardFixtures and KinesisRecordFixtures so the shard tailer tape
+// can browse, select shards, and tail seeded records.
+func addDemoKinesisType(world *World) {
+	const typeName = "AWS::Kinesis::Stream"
+	region := world.Regions[0]
+	scope := scopeID(region)
+	accountID := world.Accounts[0].ID
+
+	streamNames := []string{"demo-events", "demo-logs"}
+	var pageResources []Resource
+	for _, name := range streamNames {
+		props, _ := json.Marshal(map[string]any{
+			"Name":       name,
+			"ShardCount": 2,
+		})
+		pageResources = append(pageResources, Resource{Identifier: name, Properties: string(props)})
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  accountID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: name,
+			Properties: string(props),
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, name)
+
+		// Two shards per stream.
+		shardIDs := []string{
+			"shardId-000000000000",
+			"shardId-000000000001",
+		}
+		for _, shardID := range shardIDs {
+			world.KinesisShards = append(world.KinesisShards, KinesisShardFixture{
+				StreamName: name,
+				Region:     region,
+				ShardID:    shardID,
+			})
+			// Five seeded records per shard.
+			for i := 0; i < 5; i++ {
+				world.KinesisRecords = append(world.KinesisRecords, KinesisRecordFixture{
+					StreamName:    name,
+					Region:        region,
+					ShardID:       shardID,
+					SequenceIndex: i,
+					PartitionKey:  fmt.Sprintf("pk-%d", i),
+					Data:          fmt.Sprintf(`{"stream":%q,"shard":%q,"seq":%d}`, name, shardID, i),
+				})
+			}
+		}
+	}
+
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoKinesisAlias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoKinesisSchema,
+	})
+	world.Oracle.Aliases[demoKinesisAlias] = typeName
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: accountID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
 }
 
 // demoS3Schema is a minimal inline schema for AWS::S3::Bucket carrying only the

@@ -43,6 +43,7 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - [`overlayTagEditor`](tag-editor.md)
 - [`overlaySession`](session.md)
 - `overlayInvoke` (ownership doc pending with the invoke flow's docs)
+- [`overlayKinesisShards`](kinesis.md)
 - [`overlayS3Object`](s3.md) (object viewer / props detail)
 - [`overlayS3FilePicker`](s3.md) (upload file picker)
 - [`overlayHelp`](help.md)

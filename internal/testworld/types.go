@@ -108,6 +108,10 @@ type World struct {
 	// Invoke is synchronous-by-design; there is no polling or WatchEventsMsg
 	// handoff (see docs/ARCHITECTURE.md "Mutations are asynchronous").
 	LambdaFunctions []LambdaFunctionFixture `json:"lambdaFunctions,omitempty"`
+	// KinesisShards back kinesis:ListShards and gate kinesis:GetShardIterator.
+	// KinesisRecords back kinesis:GetRecords with deterministic ordering.
+	KinesisShards  []KinesisShardFixture  `json:"kinesisShards,omitempty"`
+	KinesisRecords []KinesisRecordFixture `json:"kinesisRecords,omitempty"`
 	// S3Buckets back the svc/s3 object browser: ListObjectsV2 (prefix/delimiter),
 	// HeadObject, GetObject, PutObject, DeleteObjects, and the multipart family.
 	// Each bucket carries seeded objects (key/body/content-type) so a prefix

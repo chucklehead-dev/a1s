@@ -58,14 +58,18 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if len(world.Regions) != 1 {
 		t.Errorf("regions = %v, want a single region", world.Regions)
 	}
-	// Demo worlds carry three types: one primary photogenic type (the active
-	// type), the synthetic AWS::Lambda::Function secondary type for the invoke
-	// demo recording, and the AWS::S3::Bucket type for the object-browser drill.
-	if len(world.ResourceTypes) != 3 {
-		t.Errorf("types = %d, want 3 (primary + Lambda + S3 secondaries)", len(world.ResourceTypes))
+	// Demo worlds carry four types: one primary photogenic type (the active
+	// type) plus the synthetic AWS::Lambda::Function (invoke demo),
+	// AWS::Kinesis::Stream (shard tailer demo), and AWS::S3::Bucket
+	// (object-browser drill) secondaries.
+	if len(world.ResourceTypes) != 4 {
+		t.Errorf("types = %d, want 4 (primary + Lambda + Kinesis + S3)", len(world.ResourceTypes))
 	}
 	if !hasType(world, "AWS::Lambda::Function") {
 		t.Errorf("demo world missing AWS::Lambda::Function secondary type")
+	}
+	if !hasType(world, "AWS::Kinesis::Stream") {
+		t.Errorf("demo world missing AWS::Kinesis::Stream secondary type")
 	}
 	if !hasType(world, "AWS::S3::Bucket") {
 		t.Errorf("demo world missing AWS::S3::Bucket secondary type")

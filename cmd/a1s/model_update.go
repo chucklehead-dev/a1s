@@ -127,6 +127,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// WITH follow on. The invoke overlay is closed inside openLogStreamFromInvoke.
 		return m, m.openLogStreamFromInvoke(msg.FunctionName)
 
+	case kinesisProduceEditorClosedMsg:
+		// Kinesis produce flow: $EDITOR closed after the user wrote a record body.
+		// Matched by path (same stale-close exception as the invoke flow).
+		return m, m.handleKinesisProduceEditorClosed(msg)
+
+	case kinesisProduceResultMsg:
+		// Kinesis produce flow: PutRecord outcome (generation-guarded).
+		return m, m.handleKinesisProduceResult(msg)
+
 	case resumeSessionMsg:
 		return m, m.handleResumeSession()
 	}
@@ -372,6 +381,11 @@ func resourceFilterKey(msg tea.KeyPressMsg) bool {
 // an actively-editing list filter, in which case global single-char keys must
 // pass through.
 func (m *model) textEntryFocused() bool {
+	// The Kinesis produce flow's partition-key prompt captures text entry even
+	// while the stream pane overlay is active (no dedicated overlay for produce).
+	if m.kinesisProduceFocused() {
+		return true
+	}
 	if m.overlay != overlayNone {
 		if e, ok := overlayRegistry[m.overlay]; ok && e.filterActive != nil {
 			return e.filterActive(m)

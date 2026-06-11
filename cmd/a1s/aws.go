@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	kinesissdk "github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -52,6 +53,11 @@ type awsSession struct {
 	ssmKey    clientKey
 	lam       *lambda.Client
 	lamKey    clientKey
+
+	// --- Kinesis (slice 4) ---
+	kin    *kinesissdk.Client
+	kinKey clientKey
+	// --- end Kinesis ---
 
 	// --- S3 (slice 2) ---
 	s3    *s3sdk.Client

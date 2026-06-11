@@ -243,6 +243,33 @@ back to the command/resource-type prompt or the list.
 
 See `docs/screens/` for per-surface ownership and maintenance notes.
 
+## Service Actions
+
+Type-scoped row actions — open the CloudWatch logs of a log group, start an
+SSM session on an EC2 instance, invoke a Lambda — plug in through the
+service-action registry (`cmd/a1s/service_actions.go`), the row-action sibling
+of `screenRegistry`/`overlayRegistry`. Adding a service hotkey is appending one
+`ServiceAction{Key/KeyFor, Applies, Factory, Section, ReadOnly}` entry; the
+browser key dispatch and the fullscreen help's per-service sections are both
+sourced from that one table and are closed for modification.
+
+- `Applies(m, typeName)` is the type-level gate (log-capable type, SSM-managed
+  type, catalogued metric type). It drives both header help and which keys
+  dispatch considers.
+- `Factory(m)` is the only place the surface opens and the only place an
+  AWS-mutating action's `readOnlyGate` fires (after the selection gate, before
+  opening), so a gated-but-unavailable key still falls through silently. A
+  `handled == false` lets the key reach the screens (e.g. `l` opens logs on a
+  log group but pans columns elsewhere).
+
+Each service feature (S3, DynamoDB, Kinesis, SQS, …) lives in its own
+`internal/app/svc/<name>` cluster behind a small compile-asserted Host, with its
+AWS client in `internal/awsclient/<svc>.go`, a lazy origin-scope accessor in
+`cmd/a1s/aws_<svc>.go`, and a Smithy-gated mock in
+`internal/testworld/mock_<svc>.go` — the append-only contract in
+`docs/recommendations/service-client-convention.md` keeps parallel service work
+from colliding.
+
 ## View And Layout
 
 `shell_view.go` owns `View()`, active body dispatch, prompt/body routing, and

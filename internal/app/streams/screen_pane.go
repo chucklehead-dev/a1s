@@ -98,6 +98,11 @@ func (c *Component) OpenPane(kind Kind, src Source, target string) tea.Cmd {
 	s.Window = WindowEnding(s.now(), WindowPresets[s.Preset])
 	s.rebuildRows()
 	s.Tbl.SetCursor(0)
+	// Kinesis is a continuous follow-by-poll source: seed with Follow=true so
+	// the re-arm fires immediately after the first Fetch returns the cursor.
+	if kind == KindKinesis {
+		s.Follow = true
+	}
 	return LoadEvents(src, s.Gen, s.Window, nil, false)
 }
 

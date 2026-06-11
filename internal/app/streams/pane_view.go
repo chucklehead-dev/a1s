@@ -54,21 +54,25 @@ const (
 	paneActorWidth = 18
 )
 
-// columns lays the table out per source kind: trail rows carry an Actor,
-// log rows do not.
+// columns lays the table out per source kind: trail and kinesis rows carry an
+// Actor column (CloudTrail username / Kinesis partition key), log rows do not.
 func (s *PaneScreen) columns() []table.Column {
 	w := s.width
 	if w <= 0 {
 		w = 100
 	}
-	if s.Kind == KindTrail {
+	if s.Kind == KindTrail || s.Kind == KindKinesis {
+		actorTitle := "Actor"
+		if s.Kind == KindKinesis {
+			actorTitle = "Partition Key"
+		}
 		summary := w - paneTimeWidth - paneActorWidth - 6
 		if summary < 20 {
 			summary = 20
 		}
 		return []table.Column{
 			{Title: "Timestamp", Width: paneTimeWidth},
-			{Title: "Actor", Width: paneActorWidth},
+			{Title: actorTitle, Width: paneActorWidth},
 			{Title: "Summary", Width: summary},
 		}
 	}
@@ -86,7 +90,7 @@ func (s *PaneScreen) rebuildRows() {
 	rows := make([]table.Row, 0, len(s.Events))
 	for _, e := range s.Events {
 		ts := e.Timestamp.UTC().Format("2006-01-02 15:04:05")
-		if s.Kind == KindTrail {
+		if s.Kind == KindTrail || s.Kind == KindKinesis {
 			rows = append(rows, table.Row{ts, e.Actor, e.Summary})
 		} else {
 			rows = append(rows, table.Row{ts, e.Summary})

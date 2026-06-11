@@ -280,6 +280,11 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		render: overlayRenderCenteredModal,
 		// filterActive nil: the invoke modal has no text-entry inputs.
 	},
+	overlayKinesisShards: {
+		get:   func(m *model) screenController { return kinesisShardAdapter{m} },
+		label: "shards",
+		// filterActive nil: no text-entry inputs in the shard table.
+	},
 	overlayS3Object: {
 		get:    func(m *model) screenController { return s3ObjectAdapter{m} },
 		label:  "object",

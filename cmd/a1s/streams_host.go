@@ -28,6 +28,31 @@ var (
 )
 
 func (a streamsPaneAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	pane := &m.streams.Pane
+	// Kinesis-specific key interception: `d` (decode/peek) and `p` (produce).
+	// These are checked before UpdatePane so they can short-circuit or delegate.
+	if pane.Kind == streams.KindKinesis {
+		if km, ok := msg.(tea.KeyPressMsg); ok && !pane.FilterFocused() {
+			// Route partition-key prompt keystrokes when the produce prompt is open.
+			if m.kinesisProduce.promptFocused {
+				return m.handleKinesisProducePromptKey(km)
+			}
+			switch km.String() {
+			case "d":
+				// `d` = decode: opens the peek viewport (same as enter) which
+				// renders the record body through props.PropertiesToYAML when valid
+				// JSON. peekContent already handles the JSON/plaintext decode path.
+				// This is a read-only alias; no separate action needed.
+				if !pane.Peeking() {
+					return m.streams.UpdatePane(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+				}
+			case "p":
+				// `p` = produce: open $EDITOR to compose a new record body, then
+				// prompt for a PartitionKey and call PutRecord. Gated by readOnly.
+				return m.openKinesisProduce()
+			}
+		}
+	}
 	return m.streams.UpdatePane(m, msg)
 }
 func (a streamsPaneAdapter) view(m *model) string { return m.streams.PaneView() }
