@@ -168,6 +168,153 @@ data "aws_iam_policy_document" "provisioner" {
     }
   }
 
+  # --- IAM instance profile: live-ssm-fixture attaches one to the EC2 ------
+  # CreateInstanceProfile is split from the lifecycle actions for the same
+  # reason CreateRole is split above: the permissions-boundary condition must
+  # be enforced at creation time (the ssm-fixture instance role is created with
+  # the a1s-ci-resource-boundary, matching live-bombadil-fixtures conventions).
+  statement {
+    sid    = "IamInstanceProfileLifecycle"
+    effect = "Allow"
+    actions = [
+      "iam:AddRoleToInstanceProfile",
+      "iam:CreateInstanceProfile",
+      "iam:DeleteInstanceProfile",
+      "iam:GetInstanceProfile",
+      "iam:ListInstanceProfiles",
+      "iam:RemoveRoleFromInstanceProfile",
+      "iam:TagInstanceProfile",
+      "iam:UntagInstanceProfile",
+    ]
+    # Scoped to the a1s-* name-prefix (live-ssm-fixture uses a1s-ssm-*).
+    resources = ["arn:aws:iam::${local.account_id}:instance-profile/${var.managed_resource_prefix}*"]
+  }
+
+  # PassRole: the provisioner must pass the fixture's instance role to EC2 at
+  # launch time. Scoped to the a1s-* managed prefix with the iam:PassedToService
+  # condition so the role cannot be passed to any service other than EC2.
+  statement {
+    sid     = "IamPassRoleToEc2"
+    effect  = "Allow"
+    actions = ["iam:PassRole"]
+    # Only a1s-* named roles may be passed (boundary condition at CreateRole
+    # already ensures those roles carry the a1s-ci-resource-boundary ceiling).
+    resources = [local.managed_role_arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ec2.amazonaws.com"]
+    }
+  }
+
+  # AmazonSSMManagedInstanceCore is an AWS-managed policy; the provisioner must
+  # be able to attach it to the instance role. The ArnLike condition on
+  # IamAttachManagedPrefixPoliciesOnly above covers only the managed prefix;
+  # this statement adds the single well-known AWS policy the fixture needs.
+  statement {
+    sid    = "IamAttachSsmCorePolicyOnly"
+    effect = "Allow"
+    actions = [
+      "iam:AttachRolePolicy",
+      "iam:DetachRolePolicy",
+    ]
+    resources = [local.managed_role_arn]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "iam:PolicyARN"
+      values   = ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+    }
+  }
+
+  # --- EC2: instance lifecycle for the live-ssm-fixture --------------------
+  # The live-ssm-fixture launches a single t4g.nano. The instance-type and
+  # region conditions bound the blast radius; name-prefix scoping is not
+  # feasible for RunInstances (the instance id is not known at request time),
+  # so the SCP allowed_instance_types guard is the outer fence.
+  statement {
+    sid    = "Ec2InstanceLifecycle"
+    effect = "Allow"
+    actions = [
+      # Core launch/terminate for the fixture instance.
+      "ec2:RunInstances",
+      "ec2:TerminateInstances",
+      # Tag-on-create (required to apply Name/Project/Purpose tags at launch).
+      "ec2:CreateTags",
+      # ModifyInstanceAttribute used by Terraform to set metadata_options (IMDSv2).
+      "ec2:ModifyInstanceAttribute",
+    ]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  # RunInstances must be permitted on the specific instance type the fixture
+  # uses. The SCP instance-type guard is the hard ceiling; this condition adds
+  # defense-in-depth at the IAM layer scoped to the nano class.
+  statement {
+    sid    = "Ec2InstanceTypeGuard"
+    effect = "Deny"
+    actions = [
+      "ec2:RunInstances",
+    ]
+    resources = ["arn:aws:ec2:*:${local.account_id}:instance/*"]
+
+    condition {
+      test     = "StringNotEquals"
+      variable = "ec2:InstanceType"
+      values   = var.allowed_instance_types
+    }
+  }
+
+  # --- EC2: internet gateway and route table (live-ssm-fixture public subnet) -
+  # The fixture uses a public subnet (cheaper than three VPC interface
+  # endpoints at ~$7/mo each); the provisioner needs to manage the IGW and
+  # route table resources the Bombadil fixtures do not require.
+  statement {
+    sid    = "Ec2IgwAndRouteTable"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateInternetGateway",
+      "ec2:AttachInternetGateway",
+      "ec2:DetachInternetGateway",
+      "ec2:DeleteInternetGateway",
+      "ec2:CreateRouteTable",
+      "ec2:AssociateRouteTable",
+      "ec2:DisassociateRouteTable",
+      "ec2:DeleteRouteTable",
+      "ec2:CreateRoute",
+      "ec2:DeleteRoute",
+    ]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  # --- SSM parameter: AMI lookup (data source, read-only) ------------------
+  # The fixture resolves the latest AL2023 arm64 AMI from the public SSM
+  # parameter path /aws/service/ami-amazon-linux-latest/…; this is a read
+  # against AWS-owned parameters (no account-scoped resource to restrict to).
+  statement {
+    sid    = "SsmParameterAmiLookup"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+    ]
+    # The public AMI parameter hierarchy; no account-owned SSM parameters are
+    # read or written by the provisioner.
+    resources = ["arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/*"]
+  }
+
   # --- CloudWatch Logs: the recommended streams-feature fixture ----------
   statement {
     sid    = "LogsFixture"
