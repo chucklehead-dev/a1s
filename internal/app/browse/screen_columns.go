@@ -193,8 +193,7 @@ func (s *ColumnPicker) columns() []table.Column {
 		{Title: "", Width: 2},
 		{Title: "", Width: 2},
 		{Title: "COLUMN", Width: 28},
-		{Title: "ORDER", Width: 6},
-		{Title: "NOTES", FlexMin: 12},
+		{Title: "ORDER", FlexMin: 6},
 	})
 }
 
@@ -217,24 +216,9 @@ func (s *ColumnPicker) RebuildRows() {
 			order++
 			orderLabel = strconv.Itoa(order)
 		}
-		rows = append(rows, table.Row{cursorMark, mark, choice.Name, orderLabel, columnChoiceNote(choice)})
+		rows = append(rows, table.Row{cursorMark, mark, choice.Name, orderLabel})
 	}
 	tableview.ReplaceData(&s.Tbl, s.columns(), rows)
-}
-
-func columnChoiceNote(choice Choice) string {
-	switch {
-	case choice.Required:
-		return "required resource identifier"
-	case IsMetadataColumn(choice.Name) && choice.Selected:
-		return "group default; optional when browsing a single RegionScope"
-	case IsMetadataColumn(choice.Name):
-		return "origin metadata column"
-	case choice.Selected:
-		return "selected display column"
-	default:
-		return "available"
-	}
 }
 
 func (s *ColumnPicker) toggleCurrentMark() {

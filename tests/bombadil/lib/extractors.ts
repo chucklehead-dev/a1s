@@ -258,13 +258,13 @@ function hasResourceListHelp(frame: string): boolean {
 }
 
 function hasColumnPickerBody(rows: string[], frame: string): boolean {
-  // A tall picker cropped or scrolled past its COLUMN/ORDER/NOTES header
+  // A tall picker cropped or scrolled past its COLUMN/ORDER header
   // (small heights, mid-resize captures) still shows the marked-rows hint
-  // line, which is as body-specific as the header triple.
+  // line, which is as body-specific as the header pair.
   const hint = rowIncludes(frame, "Marked rows are visible columns");
-  const headerTriple = frameHasAll(frame, ["COLUMN", "ORDER", "NOTES"]);
+  const headerPair = frameHasAll(frame, ["COLUMN", "ORDER"]);
   return (
-    (headerTriple || hint) &&
+    (headerPair || hint) &&
     (hint || shellTokens(frame).includes("columns"))
   );
 }
@@ -622,8 +622,7 @@ function parseSingleTableColumns(rows: string[]) {
   const headerIndex = rows.findIndex(
     (row) =>
       row.indexOf("COLUMN") >= 0 &&
-      row.indexOf("ORDER") >= 0 &&
-      row.indexOf("NOTES") >= 0,
+      row.indexOf("ORDER") >= 0,
   );
   if (headerIndex < 0) return null;
 
