@@ -569,7 +569,14 @@ rule ReregisterSsoRegistration {
 
     @guidance
         -- Operator-initiated reregistration retains the named SSO registration
-        -- credential while clearing current token validity.
+        -- credential while clearing current token validity. An OIDC client
+        -- registration cannot be refreshed: reregistration overwrites the
+        -- client material, and a new device authorization is required to mint
+        -- tokens for the new client id. Persisted token material from the old
+        -- client is not eagerly wiped; it is superseded when the next
+        -- authorization completes and persists. Manual authorization attempts
+        -- the refresh-token path first (persisting rotated material) and falls
+        -- back to a fresh device authorization on failure.
 }
 
 -- ---- Credential scopes ----------------------------------------------------
@@ -2005,7 +2012,11 @@ surface AwsIntegration {
         -- encrypted credentials exist at startup, a1s prompts for the passphrase
         -- before launching the TUI. The first TUI write of sensitive credential
         -- material prompts through a modal that names client secrets and refresh
-        -- tokens. STS credentials, MFA token codes, and
+        -- tokens. Every refresh that rotates token material (access token,
+        -- refresh token, expiry) persists the rotated material through the
+        -- encrypted store, so a restart resumes from the current refresh token;
+        -- persistence rolls back on save failure and never resurrects a deleted
+        -- registration. STS credentials, MFA token codes, and
         -- refresh prompt responses are never persisted.
 
     @guarantee RuntimeCredentialIdentity
@@ -2039,8 +2050,10 @@ open question "Should the SSO/OIDC device-code flow be a separate library spec r
 -- always-present-on-success?
 open question "Is a created resource's identifier always available from the CreateResource progress event, or only sometimes (hence optional)?"
 
--- Reregistering an SSO registration clears current validity and returns that
--- registration to authorisation. It is still unresolved whether this should
--- immediately remove persisted credentials.yaml material or merely force
--- re-authorisation for the current process.
-open question "Should reregistering an SSO registration clear persisted credentials immediately, or only force re-authorisation in the current process?"
+-- RESOLVED (2026-06): reregistration forces re-authorisation rather than
+-- eagerly wiping persisted material. Client registrations cannot be
+-- refreshed, so reregistration overwrites client material and the next
+-- device authorization mints (and persists) tokens for the new client id,
+-- superseding the old material. Manual authorization tries the
+-- refresh-token path first with device-authorization fallback. See the
+-- ReregisterSsoRegistration guidance.
