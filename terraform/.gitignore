@@ -16,3 +16,8 @@ terraform.tfvars.json
 # (at which point locks SHOULD be committed, per upstream guidance), lock
 # files stay local artifacts.
 .terraform.lock.hcl
+
+# Provider plugin dirs and the Lambda build artifact (the archive_file zip in
+# live-service-fixtures is regenerated from lambda-src/ on every apply).
+.terraform/
+**/.build/

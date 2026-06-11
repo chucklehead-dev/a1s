@@ -117,6 +117,117 @@ data "aws_iam_policy_document" "poweruser" {
     resources = ["*"]
   }
 
+  # --- Service-wave mutation lane, a1s-* resource-scoped --------------------
+  # The TestServiceMutations statement above already grants service:* for every
+  # test_mutation_service (region-fenced); this statement is defense-in-depth,
+  # naming the EXACT mutation actions the live-mutation lane fires and scoping
+  # them to a1s-* fixture resources where the API expresses resource-level ARNs.
+  # It does not widen poweruser (service:* is a superset); it documents the
+  # mutation contract and survives a future tightening of test_mutation_services
+  # to a smaller per-action set. Every action here is covered by an always()
+  # cleanup or the tagged-resource sweeper (see the live-testing doc).
+  statement {
+    sid    = "ServiceWaveMutationsScoped"
+    effect = "Allow"
+    actions = [
+      # S3 upload/delete on a1s-* fixture buckets (the object browser write
+      # path: PutObject, DeleteObject; DeleteObjects batches DeleteObject).
+      "s3:DeleteObject",
+      "s3:PutObject",
+    ]
+    resources = [
+      "arn:aws:s3:::${var.managed_resource_prefix}*/*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  statement {
+    sid    = "ServiceWaveMutationsRegional"
+    effect = "Allow"
+    actions = [
+      # DynamoDB put/delete on a1s-* fixture tables (edit/create item flows).
+      "dynamodb:DeleteItem",
+      "dynamodb:PutItem",
+    ]
+    resources = [
+      "arn:aws:dynamodb:*:${local.account_id}:table/${var.managed_resource_prefix}*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  statement {
+    sid    = "ServiceWaveSqsMutations"
+    effect = "Allow"
+    actions = [
+      # SQS send/consume/purge on a1s-* fixture queues. PurgeQueue is the
+      # teardown reset (reads consume — the sweeper purges + the seed step
+      # re-enqueues between runs). DeleteMessage is the consume confirm path.
+      "sqs:DeleteMessage",
+      "sqs:PurgeQueue",
+      "sqs:SendMessage",
+    ]
+    # SQS resource ARNs use the queue NAME (no URL); a1s-* prefix scopes them.
+    resources = [
+      "arn:aws:sqs:*:${local.account_id}:${var.managed_resource_prefix}*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  statement {
+    sid    = "ServiceWaveKinesisProduce"
+    effect = "Allow"
+    actions = [
+      # Kinesis PutRecord on a1s-* fixture streams (the produce path). No
+      # consumer registration — the tail is poll-only.
+      "kinesis:PutRecord",
+      "kinesis:PutRecords",
+    ]
+    resources = [
+      "arn:aws:kinesis:*:${local.account_id}:stream/${var.managed_resource_prefix}*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  statement {
+    sid    = "ServiceWaveLambdaInvoke"
+    effect = "Allow"
+    actions = [
+      # Lambda InvokeFunction on a1s-* fixture functions (the already-shipped
+      # invoke feature). Synchronous invoke of the inline echo handler; the
+      # invocation is the test and leaves no resource to clean up.
+      "lambda:InvokeFunction",
+    ]
+    resources = [
+      "arn:aws:lambda:*:${local.account_id}:function:${var.managed_resource_prefix}*",
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
   # SSM session operations for the live-ssm-fixture test lane.
   #
   # StartSession: scoped to instances tagged with the fixture convention (the

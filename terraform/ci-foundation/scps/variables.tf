@@ -50,6 +50,9 @@ variable "allowed_services" {
     "cloudcontrolapi",
     "cloudformation",
     "cloudtrail",
+    # cloudwatch: the metrics pane (M) calls GetMetricData/ListMetrics against
+    # the live fixtures; CloudControl never proxies these, so the service must
+    # be allowlisted directly for the read-only lane.
     "cloudwatch",
     "dynamodb",
     "ec2",
@@ -58,7 +61,16 @@ variable "allowed_services" {
     # all session traffic over ssmmessages, not ssm itself).
     "ec2messages",
     "iam",
+    # kinesis: the shard tailer (ListShards/GetShardIterator/GetRecords read,
+    # PutRecord on the mutation lane). The Kinesis fixture stream lives in the
+    # live-service-fixtures stack; without this entry both the read tail and the
+    # produce path are denied before they reach IAM.
+    "kinesis",
     "kms",
+    # lambda: the already-shipped invoke feature (InvokeFunction on the mutation
+    # lane) plus GetFunction/ListFunctions reads. The echo-handler fixture lives
+    # in live-service-fixtures; the SCP must allowlist lambda for both.
+    "lambda",
     "logs",
     "organizations",
     "resource-groups",

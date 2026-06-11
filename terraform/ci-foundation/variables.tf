@@ -101,9 +101,16 @@ variable "test_mutation_services" {
     mutation tests. Keep this to cheap, instantly-deletable services; EC2 is
     deliberately excluded (poweruser gets read + network-primitive writes
     only). The SCP service allowlist must be a superset of this list.
+
+    kinesis and lambda are included for the service-wave mutation lane
+    (Kinesis PutRecord, Lambda InvokeFunction); both are cheap/no-charge in the
+    fixture shape (one 1-shard stream, one arm64 echo function). The
+    service:*-per-service grant is region-fenced; the PowerUserServiceWave
+    statement in poweruser.tf adds the a1s-* resource scoping where the API
+    expresses it.
   EOT
   type        = list(string)
-  default     = ["dynamodb", "logs", "s3", "sns", "sqs"]
+  default     = ["dynamodb", "kinesis", "lambda", "logs", "s3", "sns", "sqs"]
 }
 
 variable "allowed_instance_types" {
