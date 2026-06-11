@@ -249,20 +249,31 @@ func Generate(opts GenerateOptions) (World, error) {
 		// Append a minimal AWS::S3::Bucket type with bucket rows + a seeded
 		// object tree so the demo world can drill the svc/s3 object browser.
 		addDemoS3Type(&world)
+		// Append a minimal AWS::DynamoDB::Table type so the demo tape can open
+		// the query-first viewer. The table fixture carries items + a GSI so
+		// query/scan/item-detail flows work against the mock.
+		addDemoDynamoType(&world)
+		// Append a minimal AWS::SQS::Queue type with seeded messages so the
+		// demo tape can open the poll modal and show message bodies.
+		addDemoSQSType(&world)
 	}
-	// Seed DynamoDB table fixtures whenever the world includes
-	// AWS::DynamoDB::Table — the DynamoDB viewer's integration test needs
-	// query/scan/mutate fixtures in the mock.
-	for _, rt := range world.ResourceTypes {
-		if rt.TypeName == "AWS::DynamoDB::Table" {
-			addDynamoTableFixtures(&world, world.Regions[0])
-			break
+	// For non-demo profiles: seed DynamoDB table fixtures whenever the world
+	// includes AWS::DynamoDB::Table (the DynamoDB viewer's integration tests
+	// need query/scan/mutate fixtures in the mock), and seed SQS queue fixtures
+	// for any AWS::SQS::Queue rows the corpus picked. Demo profiles seed both
+	// via the dedicated addDemoDynamoType / addDemoSQSType calls above.
+	if profile != ProfileDemo {
+		for _, rt := range world.ResourceTypes {
+			if rt.TypeName == "AWS::DynamoDB::Table" {
+				addDynamoTableFixtures(&world, world.Regions[0])
+				break
+			}
+			// Seed SQS queue fixtures so sqs:GetQueueAttributes / ReceiveMessage /
+			// DeleteMessage / SendMessage are served for any AWS::SQS::Queue rows
+			// that the demo world picked from the corpus. A matching DLQ is seeded
+			// alongside each standard queue for redrive testing.
+			addDemoSQSQueues(&world)
 		}
-		// Seed SQS queue fixtures so sqs:GetQueueAttributes / ReceiveMessage /
-		// DeleteMessage / SendMessage are served for any AWS::SQS::Queue rows that
-		// the demo world picked from the corpus. A matching DLQ is seeded alongside
-		// each standard queue for redrive testing.
-		addDemoSQSQueues(&world)
 	}
 	world.Config = buildConfig(world)
 	if len(world.Regions) > 1 {
@@ -673,6 +684,255 @@ func addDemoS3Type(world *World) {
 		Schema:           demoS3Schema,
 	})
 	world.Oracle.Aliases[demoS3Alias] = typeName
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: accountID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
+}
+
+// demoDynamoSchema is a minimal inline schema for AWS::DynamoDB::Table.
+const demoDynamoSchema = `{
+  "typeName": "AWS::DynamoDB::Table",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/TableName"],
+  "readOnlyProperties": ["/properties/Arn", "/properties/StreamArn"],
+  "properties": {
+    "TableName": {"type": "string"},
+    "BillingMode": {"type": "string"},
+    "TableStatus": {"type": "string"}
+  },
+  "handlers": {"read": {}, "list": {}, "create": {}, "update": {}, "delete": {}}
+}`
+
+// demoDynamoAlias is the command-palette alias for the demo DynamoDB type.
+const demoDynamoAlias = "dynamo-table"
+
+// addDemoDynamoType appends a minimal AWS::DynamoDB::Table type to a demo
+// world: a couple of table rows (CloudControl list + detail) plus a seeded
+// DynamoTableFixture with items + a GSI so the query-first viewer demo tape
+// can open the query form, query by PK, view item detail, and exercise the
+// GSI selector.
+func addDemoDynamoType(world *World) {
+	const typeName = "AWS::DynamoDB::Table"
+	region := world.Regions[0]
+	scope := scopeID(region)
+	accountID := world.Accounts[0].ID
+
+	tableNames := []string{"demo-orders", "demo-users"}
+	var pageResources []Resource
+	for _, name := range tableNames {
+		props := `{"TableName":"` + name + `","BillingMode":"PAY_PER_REQUEST","TableStatus":"ACTIVE"}`
+		pageResources = append(pageResources, Resource{Identifier: name, Properties: props})
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  accountID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: name,
+			Properties: props,
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, name)
+	}
+
+	// Seed the first table ("demo-orders") with items + a GSI so all viewer
+	// flows (query, scan, GSI select, item detail) have data to show.
+	world.DynamoTables = append(world.DynamoTables, DynamoTableFixture{
+		Region:    region,
+		TableName: "demo-orders",
+		PK:        "orderId",
+		PKType:    "S",
+		SK:        "createdAt",
+		SKType:    "S",
+		GSIs: []DynamoGSIFixture{
+			{Name: "gsi-by-status", PK: "status", PKType: "S"},
+		},
+		Items: []DynamoItemFixture{
+			{Attrs: map[string]any{
+				"orderId":   map[string]any{"S": "order-001"},
+				"createdAt": map[string]any{"S": "2024-01-15T10:00:00Z"},
+				"status":    map[string]any{"S": "shipped"},
+				"total":     map[string]any{"N": "42.50"},
+				"customer":  map[string]any{"S": "alice"},
+			}},
+			{Attrs: map[string]any{
+				"orderId":   map[string]any{"S": "order-002"},
+				"createdAt": map[string]any{"S": "2024-01-16T14:30:00Z"},
+				"status":    map[string]any{"S": "pending"},
+				"total":     map[string]any{"N": "99.00"},
+				"customer":  map[string]any{"S": "bob"},
+			}},
+			{Attrs: map[string]any{
+				"orderId":   map[string]any{"S": "order-003"},
+				"createdAt": map[string]any{"S": "2024-01-17T09:15:00Z"},
+				"status":    map[string]any{"S": "delivered"},
+				"total":     map[string]any{"N": "15.75"},
+				"customer":  map[string]any{"S": "alice"},
+			}},
+		},
+	})
+	// Also seed the oracle so integration assertions work.
+	world.Oracle.DynamoTables = append(world.Oracle.DynamoTables, DynamoTableOracle{
+		TableName: "demo-orders",
+		PK:        "orderId",
+		SK:        "createdAt",
+		ItemKeys:  []string{"order-001", "order-002", "order-003"},
+	})
+
+	// Make dynamodb reachable through the mock's allowed-service gate.
+	found := false
+	for _, svc := range world.AWSMock.AllowedServices {
+		if svc == "dynamodb" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		world.AWSMock.AllowedServices = append(world.AWSMock.AllowedServices, "dynamodb")
+	}
+
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoDynamoAlias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoDynamoSchema,
+	})
+	world.Oracle.Aliases[demoDynamoAlias] = typeName
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: accountID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
+}
+
+// demoSQSSchema is a minimal inline schema for AWS::SQS::Queue.
+const demoSQSSchema = `{
+  "typeName": "AWS::SQS::Queue",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/QueueUrl"],
+  "readOnlyProperties": ["/properties/QueueUrl", "/properties/Arn"],
+  "properties": {
+    "QueueUrl":         {"type": "string"},
+    "QueueName":        {"type": "string"},
+    "VisibilityTimeout": {"type": "integer"}
+  },
+  "handlers": {"read": {}, "list": {}, "create": {}, "update": {}, "delete": {}}
+}`
+
+// demoSQSAlias is the command-palette alias for the demo SQS type.
+const demoSQSAlias = "sqs-queue"
+
+// addDemoSQSType appends a minimal AWS::SQS::Queue type to a demo world: two
+// queue rows (CloudControl list + detail) plus seeded SQSQueueFixtures with
+// messages and a paired DLQ, so the poll-modal demo tape can open the form,
+// receive messages, peek message bodies, and demonstrate the receiveCount note.
+func addDemoSQSType(world *World) {
+	const typeName = "AWS::SQS::Queue"
+	region := world.Regions[0]
+	scope := scopeID(region)
+	accountID := world.Accounts[0].ID
+
+	type queueDef struct {
+		name string
+		msgs []SQSMessageFixture
+	}
+	queues := []queueDef{
+		{
+			name: "demo-jobs",
+			msgs: []SQSMessageFixture{
+				{
+					MessageID:     "msg-jobs-001",
+					Body:          `{"job":"resize-image","imageId":"img-4821","size":"800x600"}`,
+					SentTimestamp: 1700000000000,
+				},
+				{
+					MessageID:     "msg-jobs-002",
+					Body:          `{"job":"send-email","to":"alice@example.com","template":"welcome"}`,
+					SentTimestamp: 1700001000000,
+				},
+				{
+					MessageID:     "msg-jobs-003",
+					Body:          `{"job":"export-report","reportId":"rpt-991","format":"pdf"}`,
+					SentTimestamp: 1700002000000,
+				},
+			},
+		},
+		{
+			name: "demo-notifications",
+			msgs: []SQSMessageFixture{
+				{
+					MessageID:     "msg-notif-001",
+					Body:          `{"type":"order-shipped","orderId":"order-001","carrier":"ups"}`,
+					SentTimestamp: 1700003000000,
+				},
+			},
+		},
+	}
+
+	var pageResources []Resource
+	for _, q := range queues {
+		queueURL := fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, accountID, q.name)
+		queueARN := fmt.Sprintf("arn:aws:sqs:%s:%s:%s", region, accountID, q.name)
+		dlqName := q.name + "-dlq"
+		dlqURL := fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, accountID, dlqName)
+		dlqARN := fmt.Sprintf("arn:aws:sqs:%s:%s:%s", region, accountID, dlqName)
+
+		props := fmt.Sprintf(`{"QueueUrl":%q,"QueueName":%q,"VisibilityTimeout":30}`, queueURL, q.name)
+		pageResources = append(pageResources, Resource{Identifier: queueURL, Properties: props})
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  accountID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: queueURL,
+			Properties: props,
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, queueURL)
+
+		world.SQSQueues = append(world.SQSQueues,
+			SQSQueueFixture{
+				Region:            region,
+				QueueURL:          queueURL,
+				QueueARN:          queueARN,
+				IsFIFO:            false,
+				VisibilityTimeout: 30,
+				Messages:          q.msgs,
+			},
+			// Paired DLQ (empty).
+			SQSQueueFixture{
+				Region:            region,
+				QueueURL:          dlqURL,
+				QueueARN:          dlqARN,
+				IsFIFO:            false,
+				VisibilityTimeout: 30,
+				Messages:          nil,
+			},
+		)
+	}
+
+	// Make sqs reachable through the mock's allowed-service gate.
+	found := false
+	for _, svc := range world.AWSMock.AllowedServices {
+		if svc == "sqs" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		world.AWSMock.AllowedServices = append(world.AWSMock.AllowedServices, "sqs")
+	}
+
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoSQSAlias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoSQSSchema,
+	})
+	world.Oracle.Aliases[demoSQSAlias] = typeName
 	world.ListResources = append(world.ListResources, ListPage{
 		Scope:     scope,
 		AccountID: accountID,

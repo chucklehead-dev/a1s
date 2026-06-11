@@ -4,19 +4,55 @@
 > should be used at your own peril.
 
 `a1s` is a terminal UI for browsing AWS resources through the CloudControl API.
-It is organized around credentials, scopes, and resource types:
 
-- Credentials define how AWS access is obtained: A1s supports SDK profiles, assumed roles (with role chaining), and self-managed IAM Identity Center SSO registrations and roles.
-- Scopes define where to browse: one credential in one region, or a named group
-  of region scopes.
-- Resource type aliases let short commands such as `s3`, `ec2`, or `roles`
-  resolve to CloudFormation resource type names.
+## Capabilities
 
-The interface is intentionally close to k9s: browse tables, mark rows, sort
-and filter resource rows, view and edit resource details as YAML, jump
-between related resources, tail CloudWatch logs and CloudTrail history,
-prefetch details for selected columns, and export filtered or full resource
-data.
+- **Browse any CloudControl resource** across credentials, regions, and scopes —
+  filter, sort, mark rows, pick columns (including `tag:Key` tag columns), and
+  view or edit resource details as YAML.
+- **Multiple credential types**: SDK profiles, assumed roles (with chaining), and
+  self-managed IAM Identity Center SSO registrations.
+- **Scopes**: one credential in one region, or a named group of region scopes.
+- **Related-resource jump**: press `o` on any row to see jumpable references;
+  `enter` on a reference peeks that resource read-only, and peeks chain.
+- **Write resources**: `+` creates from a schema-derived YAML skeleton, `e` edits
+  the live YAML with a diff/confirm step, bulk-delete via marked rows.
+- **Read-only mode**: `--readonly` (or `readOnly: true`) disables all mutations;
+  header shows `[RO]`.
+- **Theming**: built-in skins plus user `themes/` directory; per-credential accent
+  colors as a visual guard rail for production accounts.
+- **CloudWatch metrics**: `M` opens a 2×2 sparkline grid for catalogued types
+  (Lambda, EC2, DynamoDB, RDS, SQS, SNS, …).
+- **Logs and history**: `l` tails CloudWatch logs (live-follow with `f`); `H`
+  opens CloudTrail event history with configurable time windows.
+- **Scope change watch**: background CloudTrail polling raises a `● N changes`
+  badge; `:changes` opens the scope-wide feed; stale rows are marked `·`.
+- **Service-specific surfaces**: S3 object browser, DynamoDB query-first viewer,
+  Kinesis shard tailer, SQS poll modal, Lambda invoke, SSM sessions.
+
+## Contents
+
+- [Install](#install)
+- [Requirements](#requirements)
+- [First Run](#first-run)
+- [Service-Specific Features](#service-specific-features)
+  - [S3](#s3)
+  - [DynamoDB](#dynamodb)
+  - [Kinesis](#kinesis)
+  - [SQS](#sqs)
+  - [Lambda Invoke](#lambda-invoke)
+  - [EC2 / SSM Sessions](#ec2--ssm-sessions)
+  - [CloudWatch Metrics](#cloudwatch-metrics)
+  - [Logs and CloudTrail](#logs-and-cloudtrail)
+- [Views](#views)
+- [Read-Only Mode](#read-only-mode)
+- [Theming](#theming)
+- [Writing Resources](#writing-resources)
+- [Resource Type Aliases](#resource-type-aliases)
+- [SSO Credentials](#sso-credentials)
+- [Configuration](#configuration)
+- [Development](#development)
+- [License](#license)
 
 ## Install
 
@@ -105,19 +141,110 @@ jumpable row peeks the referenced resource read-only, and peeks chain.
 
 ![Related references modal and read-only peek](docs/demo/related.gif)
 
-Press `l` on a log-capable resource (log groups, Lambda functions) to tail
-its CloudWatch logs — `f` follows live; press `H` on any resource for its
-CloudTrail event history. `[`/`]` widen and narrow the time window.
+## Service-Specific Features
 
-![CloudWatch Logs and CloudTrail history panes](docs/demo/streams.gif)
+### S3
 
-While a scope is active, a1s watches its CloudTrail event history in the
-background and raises a `● N changes` badge when something in the scope
-changes; run `:changes` to open the scope-wide change feed. Rows that were
-touched by a recent change event are marked with a `·` staleness dot in the
-table until they are refreshed.
+Press `enter` on an `AWS::S3::Bucket` row to open the **S3 object browser** for
+that bucket. The browser is prefix-aware: `CommonPrefixes` render as folder rows
+(pinned above object rows), and `enter` on a folder drills into that prefix. Press
+`esc` to pop back one level; at the root it closes the browser.
 
-## Lambda Invoke
+| Key | Action |
+|-----|--------|
+| `enter` | Drill into a prefix folder |
+| `y` | Object metadata detail (`HeadObject`) |
+| `o` | Open object for viewing — text verbatim, JSON pretty-printed, binary as hex |
+| `Y` | Copy a presigned GET URL to the clipboard |
+| `ctrl+s` | Export the selected object to a local path |
+| `+` | New object via `$EDITOR` then a key prompt |
+| `U` | Upload a local file (multipart for large files) |
+| `ctrl+d` | Delete marked objects (batch, y/n confirm) |
+| `esc` | Pop prefix / close browser |
+
+The breadcrumb `s3://bucket › folder › subfolder ›` reflects the current prefix
+stack. `+`, `U`, and `ctrl+d` are blocked in read-only mode.
+
+![S3 object browser: prefix drill, open JSON, presign URL](docs/demo/s3.gif)
+
+### DynamoDB
+
+Press `enter` on an `AWS::DynamoDB::Table` row to open the **query-first viewer**.
+`DescribeTable` resolves the key schema (PK, SK, GSIs) before the form opens; the
+schema is cached so switching back skips the round-trip.
+
+The **query form** shows: PK value (required), optional SK condition (`=`,
+`begins_with`, `between`, `<`, `>`), and an index selector (base table or any GSI
+by name). Submitting runs a `Query`; results render in a table with PK and SK
+pinned as the first columns.
+
+**Scan** is the explicit fallback: `ctrl+s` on the form shows a cost warning.
+Confirming runs a `Scan` with a 1-page cap; `m` loads the next page.
+
+| Key | Phase | Action |
+|-----|-------|--------|
+| `enter` | Resource list | Open viewer |
+| `tab` | Query form | Cycle field focus |
+| `enter` | Query form | Run query |
+| `ctrl+s` | Query form | Show scan cost warning → scan |
+| `y` | Results | Item JSON detail |
+| `e` | Results | Edit item in `$EDITOR` → diff → PutItem |
+| `+` | Results | Create item via `$EDITOR` |
+| `esc` | Results / detail | Back to query form / results |
+
+![DynamoDB query form, results, and item JSON detail](docs/demo/dynamodb.gif)
+
+### Kinesis
+
+Press `enter` on an `AWS::Kinesis::Stream` row to open the **shard table**. The
+table lists open shards; mark shards with `space` (or leave all unmarked to tail
+the cursor shard), choose an iterator type, then press `enter` to start tailing.
+
+Iterator types: `L` sets LATEST (default — only new records); `t` sets
+TRIM_HORIZON (all seeded records from the beginning).
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `enter` | Resource list | Open shard table |
+| `space` | Shard table | Toggle shard mark |
+| `L` | Shard table | Set iterator to LATEST |
+| `t` | Shard table | Set iterator to TRIM_HORIZON |
+| `enter` | Shard table | Start tail on marked (or cursor) shard(s) |
+| `d` | Stream pane | Decode record body (JSON pretty-print or plaintext) |
+| `f` | Stream pane | Toggle live follow (poll-based, 2s–30s backoff) |
+| `p` | Stream pane | Produce a record via `$EDITOR` + partition key prompt |
+| `esc` | Any | Back / close |
+
+`p` (produce) is blocked in read-only mode.
+
+![Kinesis shard table, TRIM_HORIZON tail, and record decode](docs/demo/kinesis.gif)
+
+### SQS
+
+Press `p` on an `AWS::SQS::Queue` row to open the **poll modal**. Fill in the
+bounded poll form (number of messages, wait seconds, visibility timeout) and
+submit to receive messages.
+
+**Important:** SQS has no side-effect-free peek. Every `ReceiveMessage` call
+increments `ApproximateReceiveCount` on each returned message, even in peek mode.
+When `receiveCount` exceeds the queue's `maxReceiveCount`, the message is
+automatically moved to the DLQ — without any explicit consume action. The modal
+warns of this prominently in the results header.
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `p` | Resource list | Open poll modal |
+| `enter` | Poll form | Submit poll |
+| `x` | Results | Consume (delete) selected message — confirm-gated |
+| `p` | Results | Produce a message via `$EDITOR` |
+| `r` | Results | Redrive DLQ messages to source (`StartMessageMoveTask`) |
+| `esc` | Any | Close modal |
+
+`x`, `p`, and `r` are blocked in read-only mode.
+
+![SQS poll form, results, and receiveCount warning](docs/demo/sqs.gif)
+
+### Lambda Invoke
 
 Press `i` on an `AWS::Lambda::Function` row to invoke the function. a1s opens
 the payload in `$EDITOR` as a JSON file (defaulting to `{}`); save and quit to
@@ -129,17 +256,7 @@ view to jump directly to the function's CloudWatch logs.
 
 ![Lambda payload editor, confirmation, and result view](docs/demo/invoke.gif)
 
-## CloudWatch Metrics
-
-Press `M` on any row whose resource type has catalogued metrics to open a 2×2
-sparkline grid for that resource. The grid shows up to four preset metrics
-(Invocations/Errors/Duration/Throttles for Lambda, CPU/network for EC2, and so
-on) loaded in one batched call. Use `[` to widen the time window (1h → 3h →
-24h → 7d), `]` to narrow it, and `r` to refresh. Press `esc` to close.
-
-![2×2 metrics sparklines for a Lambda function](docs/demo/metrics.gif)
-
-## SSM Sessions
+### EC2 / SSM Sessions
 
 Press `!` on an `AWS::EC2::Instance` row to start an SSM Session Manager
 session for that instance. a1s verifies that the instance is SSM-managed, then
@@ -152,6 +269,30 @@ of the session.
 SSM sessions require the `session-manager-plugin` binary on `PATH`. Install it
 from the [AWS documentation](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 SSM sessions are blocked in read-only mode.
+
+### CloudWatch Metrics
+
+Press `M` on any row whose resource type has catalogued metrics to open a 2×2
+sparkline grid for that resource. The grid shows up to four preset metrics
+(Invocations/Errors/Duration/Throttles for Lambda, CPU/network for EC2, and so
+on) loaded in one batched call. Use `[` to widen the time window (1h → 3h →
+24h → 7d), `]` to narrow it, and `r` to refresh. Press `esc` to close.
+
+![2×2 metrics sparklines for a Lambda function](docs/demo/metrics.gif)
+
+### Logs and CloudTrail
+
+Press `l` on a log-capable resource (log groups, Lambda functions) to tail its
+CloudWatch logs — `f` follows live; press `H` on any resource for its CloudTrail
+event history. `[`/`]` widen and narrow the time window.
+
+![CloudWatch Logs and CloudTrail history panes](docs/demo/streams.gif)
+
+While a scope is active, a1s watches its CloudTrail event history in the
+background and raises a `● N changes` badge when something in the scope
+changes; run `:changes` to open the scope-wide change feed. Rows that were
+touched by a recent change event are marked with a `·` staleness dot in the
+table until they are refreshed.
 
 ## Views
 
@@ -180,6 +321,20 @@ and scopes accept an `accent:` color used while that scope is active — a
 visual guard rail for production accounts.
 
 ![Live skin switch via the command palette](docs/demo/theme.gif)
+
+## Writing Resources
+
+`+` opens a schema-derived YAML skeleton in `$EDITOR`; fill in the required
+fields, save, and confirm to send the create through CloudControl. Status polls
+until the operation reaches SUCCESS and the new row appears in the list.
+
+![Creating a resource from a schema skeleton](docs/demo/mutate.gif)
+
+`e` opens the selected resource's live YAML in `$EDITOR`. After saving, a1s
+shows a diff and asks for confirmation before patching via CloudControl. Press
+`esc` to cancel without writing.
+
+![Editing a resource and cancelling the diff](docs/demo/edit-cancel.gif)
 
 ## Resource Type Aliases
 
@@ -211,20 +366,6 @@ passphrase encrypts SSO client secrets and refresh tokens with
 the passphrase before launching the TUI.
 
 ![SSO device authorization and role credential creation](docs/demo/sso.gif)
-
-## Writing Resources
-
-`+` opens a schema-derived YAML skeleton in `$EDITOR`; fill in the required
-fields, save, and confirm to send the create through CloudControl. Status polls
-until the operation reaches SUCCESS and the new row appears in the list.
-
-![Creating a resource from a schema skeleton](docs/demo/mutate.gif)
-
-`e` opens the selected resource's live YAML in `$EDITOR`. After saving, a1s
-shows a diff and asks for confirmation before patching via CloudControl. Press
-`esc` to cancel without writing.
-
-![Editing a resource and cancelling the diff](docs/demo/edit-cancel.gif)
 
 ## Configuration
 

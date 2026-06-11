@@ -29,11 +29,13 @@ done
 
 # Tape order matters:
 #   - theme, streams, tags, help, metrics, invoke use the shared demo world.
+#   - service-specific tapes (s3, kinesis, dynamodb, sqs) also use the shared
+#     demo world; they switch to the relevant type via the command palette.
 #   - mutate.tape writes a new row into the (in-memory) mock world, so it
 #     records last among demo-world tapes.
 #   - fresh-config tapes (scopes, sso) never touch the shared scenario config.
 #   - related.tape uses the separate relation-pair world.
-demo_tapes=(browse theme streams help metrics invoke scopes sso edit-cancel tags mutate)
+demo_tapes=(browse theme streams help metrics invoke s3 kinesis dynamodb sqs scopes sso edit-cancel tags mutate)
 related_tapes=(related)
 
 "$script_dir/start-demo-world.sh" "$@"
