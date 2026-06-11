@@ -18,6 +18,7 @@ import (
 
 // LogEvent is one CloudWatch Logs event row.
 type LogEvent struct {
+	EventID   string
 	Timestamp time.Time
 	Stream    string
 	Message   string
@@ -101,6 +102,7 @@ func (l CWLLogEventsLister) FilterLogEvents(ctx context.Context, logGroup string
 	}
 	for _, e := range out.Events {
 		page.Events = append(page.Events, LogEvent{
+			EventID:   aws.ToString(e.EventId),
 			Timestamp: time.UnixMilli(aws.ToInt64(e.Timestamp)).UTC(),
 			Stream:    aws.ToString(e.LogStreamName),
 			Message:   aws.ToString(e.Message),
