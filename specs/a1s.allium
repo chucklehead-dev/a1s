@@ -2029,18 +2029,44 @@ rule ScopeChangesDetected {
     ensures: ChangeBadgeRaised(count: events.count)
 
     @guidance
-        -- The scope change watch (badge-only v1): while a scope is active,
-        -- every member region's CloudTrail event history is polled scope-wide
-        -- on a slow jittered cadence (60-120s; event history is free, worst
-        -- case ~1-2 calls/min/region), paced through the shared 2 TPS bucket.
+        -- The scope change watch: while a scope is active, every member
+        -- region's CloudTrail event history is polled scope-wide on a slow
+        -- jittered cadence (60-120s; event history is free, worst case
+        -- ~1-2 calls/min/region), paced through the shared 2 TPS bucket.
         -- Each region keeps a high-water-mark cursor seeded at activation —
         -- the watch badges NEW activity, never back-fills — with the boundary
         -- second's event ids retained so the inclusive re-read cannot
         -- recount. Results are stale-guarded by the watch generation; a scope
         -- switch resets generation, cursors, and badge, while re-activating
-        -- the SAME scope (a resource-type switch) keeps them. No row marking
-        -- and no targeted refresh in v1: detected events only raise the
-        -- status badge ("N changes").
+        -- the SAME scope (a resource-type switch) keeps them.
+        -- Row staleness markers are a fast-follow (see MarkStaleRowsOnWatchEvents).
+}
+
+rule MarkStaleRowsOnWatchEvents {
+    when: ScopeChangesDetected(region_scope, events)
+    requires: app.has_active_target
+    ensures:
+        for resource in visible_resources_matching_events(app.active_resource_type, events):
+            ResourceStalenessMarked(resource: resource)
+        StalenessCountNoticed(count: visible_resources_matching_events(app.active_resource_type, events).count)
+
+    @guidance
+        -- When a WatchEventsMsg arrives for the active scope, each event's
+        -- Resources[] (ResourceType/ResourceName) is intersected against the
+        -- loaded browse rows for the ACTIVE resource type. A row matches when:
+        --   (a) EventResource.Type = app.active_resource_type (or is empty),
+        --   AND EventResource.Name equals the row identifier exactly,
+        --   OR EventResource.Name is an ARN whose final segment (after the last
+        --       '/' or ':' in the ARN resource field) equals the row identifier.
+        -- Matched rows receive a visible "·" marker appended to their
+        -- identifier cell; the status line notes "N rows changed upstream".
+        -- No auto-refresh occurs: ctrl+r is how the operator reloads.
+        -- Refresh (ctrl+r) clears all staleness markers (full reload makes
+        -- them moot). Scope or resource-type switch also clears markers
+        -- (list Reset or Restore clears StaleIDs).
+        -- Events whose ScopeKey does not match the current browse scope key
+        -- are dropped by the stale-guard, so a previous scope's events never
+        -- mark the current scope's rows.
 }
 
 rule OpenScopeChanges {

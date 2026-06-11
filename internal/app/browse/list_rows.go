@@ -53,6 +53,13 @@ func (s *ListScreen) buildRows(h Host) []table.Row {
 	return rows
 }
 
+// StalenessMarker is the dim indicator appended to the identifier cell of a
+// stale row (a row whose resource was referenced in a WatchEventsMsg).  It is
+// a single visible character chosen to survive narrow widths without consuming
+// an extra column; it renders in the identifier cell so the mark gutter stays
+// clean.
+const StalenessMarker = " ·"
+
 func (s *ListScreen) buildRow(h Host, idx int, id, raw string) table.Row {
 	row := s.buildDataRow(h, idx, id, raw)
 	return s.withMarkCell(h, idx, row)
@@ -64,7 +71,12 @@ func (s *ListScreen) buildDataRow(h Host, idx int, id, raw string) table.Row {
 	if h != nil {
 		origin = h.Origin(scope)
 	}
-	return buildRowWithOrigin(id, raw, s.Cols, s.detailLookupForScope(h, scope), origin)
+	row := buildRowWithOrigin(id, raw, s.Cols, s.detailLookupForScope(h, scope), origin)
+	if s.StaleIDs[id] && len(row) > 0 {
+		// Append the staleness marker to the identifier (first) cell.
+		row[0] = row[0] + StalenessMarker
+	}
+	return row
 }
 
 // detailLookup resolves a row's cached detail JSON; detail values win

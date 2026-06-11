@@ -46,9 +46,15 @@ type ListScreen struct {
 	// than only the global footer status, so a failed ListResources page is visible
 	// where the data would be. Set by the root PageErrMsg handler (under
 	// its gen guard) and cleared on a successful page / reset / restore.
-	Err    string
-	width  int // table column-width math (columns())
-	height int // body height, to gate the reserved status line at tiny sizes
+	Err string
+	// StaleIDs holds the row identifiers known to be stale because at least one
+	// WatchEventsMsg event referenced them. Cleared by Reset (refresh) and by
+	// ClearStale. The mark gutter already exists for row selection; staleness
+	// renders as a dim "·" appended to the identifier cell so it survives
+	// narrow widths and does not consume a second gutter column.
+	StaleIDs map[string]bool
+	width    int // table column-width math (columns())
+	height   int // body height, to gate the reserved status line at tiny sizes
 }
 
 func NewListScreen() ListScreen {
@@ -72,9 +78,39 @@ func (s *ListScreen) Reset() {
 	s.ColumnOffset = 0
 	s.FilterQuery = ""
 	s.Err = "" // a fresh load (refresh / new type) clears any prior page error
+	s.StaleIDs = nil
 	s.Tbl.SetRows(nil)
 	s.Tbl.SetCursor(0)
 }
+
+// MarkStale records a set of row identifiers as having changed upstream (a
+// WatchEventsMsg matched them). Triggers a full row rebuild so the staleness
+// marker renders immediately. No-op when ids is empty or nil.
+func (s *ListScreen) MarkStale(h Host, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	if s.StaleIDs == nil {
+		s.StaleIDs = make(map[string]bool, len(ids))
+	}
+	for _, id := range ids {
+		s.StaleIDs[id] = true
+	}
+	s.RebuildAllRows(h)
+}
+
+// ClearStale removes all staleness markers and triggers a row rebuild.
+// Called on refresh (full reload makes markers moot) and on scope/type switch.
+func (s *ListScreen) ClearStale(h Host) {
+	if len(s.StaleIDs) == 0 {
+		return
+	}
+	s.StaleIDs = nil
+	s.RebuildAllRows(h)
+}
+
+// StaleCount is the number of loaded rows that carry a staleness marker.
+func (s *ListScreen) StaleCount() int { return len(s.StaleIDs) }
 
 func (s *ListScreen) SetSize(w, h int) {
 	s.width = w
@@ -190,6 +226,14 @@ func (s *ListScreen) StatusLine(h Host) string {
 			txt = fmt.Sprintf("%d marked", marks)
 		} else {
 			txt = fmt.Sprintf("%s · %d marked", txt, marks)
+		}
+	}
+	if stale := s.StaleCount(); stale > 0 {
+		notice := fmt.Sprintf("%d rows changed upstream", stale)
+		if txt == "" {
+			txt = notice
+		} else {
+			txt = txt + " · " + notice
 		}
 	}
 	if errs := h.GroupListingErrors(); errs > 0 {
