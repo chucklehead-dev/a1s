@@ -32,9 +32,8 @@ Writes go through CloudControl: `+` opens a schema-derived skeleton in
 
 ![Creating a resource](docs/demo/mutate.gif)
 
-The recordings run against a deterministic local mock world
-(`tests/vhs/record-all.sh`); more flows — SSO device authorization and the
-edit/diff loop — are in [`docs/demo/`](docs/demo/).
+More flows — SSO device authorization and the edit/diff loop — are in
+[`docs/demo/`](docs/demo/).
 
 ## Install
 
