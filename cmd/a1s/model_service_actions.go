@@ -22,6 +22,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/invoke"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	svckinesis "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 )
 
 // serviceActions is the flat registry table. Order is help-display and
@@ -83,6 +84,17 @@ var serviceActions = []ServiceAction{
 		Factory: func(m *model) (tea.Cmd, bool) { return m.copyActiveIdentifier(), true },
 		// No Section: copy-identifier's help row lives in the Resource Table
 		// section (km.Copy), not a service section, so it stays there.
+	},
+	// --- Kinesis (slice 4 append) ---
+	{
+		// enter on a Kinesis stream row opens the shard table. The key is a
+		// literal "enter" (not a rebindable global) so it is registered as a
+		// fixed binding owned by the service entry.
+		Key:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "shards")),
+		KeyFor:  nil, // fixed literal, not rebindable
+		Applies: func(m *model, typeName string) bool { return typeName == svckinesis.TargetTypeName },
+		Factory: func(m *model) (tea.Cmd, bool) { return m.openKinesisShards() },
+		Section: "Kinesis",
 	},
 }
 
