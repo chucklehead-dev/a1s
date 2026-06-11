@@ -5254,3 +5254,357 @@ surface SnsIntegration {
         SnsPublishSucceeded(request, message_id)
         SnsPublishFailed(request, reason)
 }
+-- ==== ECS ====
+-- ECS ExecuteCommand exec (service wave extra): `x` on an AWS::ECS::Service row
+-- resolves a running task + container picker, verifies enableExecuteCommand,
+-- shows a confirm modal, issues ecs:ExecuteCommand, and hands the terminal to
+-- session-manager-plugin via tea.ExecProcess (the sessions handoff pattern).
+--
+-- The session channel (the SSM data-channel websocket) is delegated to
+-- session-manager-plugin. The ECS ExecuteCommand response is an Session object
+-- identical in shape to SSM StartSession; the same plugin binary consumes it.
+-- READ-ONLY GATE: opening an interactive shell into a live container is
+-- write-in-spirit, exactly like ssm:StartSession.
+------------------------------------------------------------
+-- ECS Externals
+------------------------------------------------------------
+
+-- The AWS ECS service integration boundary.
+external entity ECS {}
+
+-- One ECS service observed through a RegionScope. The service name and cluster
+-- are resolved from the CloudFormation service ARN (origin-scope discipline,
+-- like Resource.origin_scope).
+external entity ECSService {
+    cluster: String
+    service_name: String
+    origin_scope: RegionScope
+}
+
+-- One ECS task running inside a service. Tasks with enableExecuteCommand=false
+-- are excluded from the exec flow; the modal degrades to PhaseExecDisabled when
+-- all tasks lack the flag.
+external entity ECSTask {
+    task_arn: String
+    cluster: String
+    enable_execute_command: Boolean
+    containers: List<ECSContainer>
+}
+
+external entity ECSContainer {
+    name: String
+    status: String
+}
+
+------------------------------------------------------------
+-- ECS value types
+------------------------------------------------------------
+
+-- The SSM session payload returned by ecs:ExecuteCommand (identical shape to
+-- SSM StartSession; the same plugin consumes both).
+value ECSExecSession {
+    session_id: String
+    token_value: String
+    stream_url: String
+}
+
+-- The request parameters handed to ecs:ExecuteCommand.
+value ECSExecRequest {
+    cluster: String
+    task_arn: String
+    container: String
+    command: String
+}
+
+------------------------------------------------------------
+-- ECS Enums
+------------------------------------------------------------
+
+enum ECSExecStatus {
+    resolving       -- waiting for ListTasks + DescribeTasks
+    picking         -- multi-container picker (skipped when single container)
+    confirming      -- confirm modal before issuing ExecuteCommand
+    starting        -- waiting for ExecuteCommand response
+    delegated       -- terminal handed to session-manager-plugin
+    ended           -- plugin exited cleanly
+    failed          -- resolve/exec error shown until dismissed
+    no_tasks        -- no running tasks found (degrade)
+    exec_disabled   -- tasks found but enableExecuteCommand=false (degrade)
+    cancelled
+}
+
+------------------------------------------------------------
+-- ECS contract
+------------------------------------------------------------
+
+contract ECSExecApi {
+    list_tasks: (cluster: String, service: String) -> List<String>
+    describe_tasks: (cluster: String, task_arns: List<String>) -> List<ECSTask>
+    execute_command: (req: ECSExecRequest) -> ECSExecSession
+
+    @invariant ExecuteCommandIsGated
+        -- execute_command is only called when config.read_only = false;
+        -- the action is read-only-gated at the entry point (same as
+        -- start_session).
+
+    @invariant SessionChannelIsDelegated
+        -- execute_command returns the SSM session payload (session_id,
+        -- token_value, stream_url). a1s never speaks the ssmmessages
+        -- websocket data-channel protocol directly; the session channel
+        -- belongs entirely to session-manager-plugin (write-in-spirit,
+        -- same as SSM StartSession delegation).
+}
+
+------------------------------------------------------------
+-- ECS entity
+------------------------------------------------------------
+
+-- One in-flight ECS exec session, from the row action through task/container
+-- resolution, optional container picker, confirmation, and the terminal handoff
+-- to session-manager-plugin. While delegated, the session channel belongs
+-- entirely to the plugin; a1s observes only the start and the exit.
+entity ECSExecFlow {
+    operator: Operator
+    service: ECSService
+    tasks: List<ECSTask>
+    selected_task: ECSTask?
+    selected_container: ECSContainer?
+    request: ECSExecRequest?
+    session: ECSExecSession?
+    generation: Integer
+    status: ECSExecStatus
+
+    transitions status {
+        resolving -> picking
+        resolving -> confirming
+        resolving -> no_tasks
+        resolving -> exec_disabled
+        resolving -> failed
+        resolving -> cancelled
+        picking -> confirming
+        picking -> cancelled
+        confirming -> starting
+        confirming -> cancelled
+        starting -> delegated
+        starting -> failed
+        delegated -> ended
+        delegated -> failed
+        terminal: ended, failed, no_tasks, exec_disabled, cancelled
+    }
+}
+
+------------------------------------------------------------
+-- ECS rules
+------------------------------------------------------------
+
+rule BeginECSExec {
+    when: BeginECSExec(operator, resource)
+    requires: not config.read_only
+    requires: resource.resource_type.name = "AWS::ECS::Service"
+    ensures:
+        if session_plugin_installed():
+            ECSExecFlow.created(
+                operator: operator,
+                service: ECSService{
+                    cluster: ecs_cluster_from_identifier(resource.identifier),
+                    service_name: ecs_service_name_from_identifier(resource.identifier),
+                    origin_scope: resource.origin_scope
+                },
+                status: resolving
+            )
+        else:
+            SessionPluginInstallHintShown()
+
+    @guidance
+        -- `x` on an AWS::ECS::Service row (the only ECS exec type). Like
+        -- BeginInstanceSession, both the plugin check and the read-only gate
+        -- fire at the entry point before any AWS call is issued.
+        -- ecs_cluster_from_identifier and ecs_service_name_from_identifier
+        -- extract the cluster and service name from the CloudFormation service
+        -- ARN (arn:aws:ecs:REGION:ACCOUNT:service/CLUSTER/SERVICE); old-format
+        -- identifiers without a cluster component fall back to "default".
+}
+
+rule ECSTasksResolved {
+    when: ECSTasksResolved(flow, tasks)
+    requires: flow.status = resolving
+    ensures:
+        if tasks.count = 0:
+            flow.status = no_tasks
+        else if not exists t in tasks where t.enable_execute_command:
+            flow.status = exec_disabled
+        else if tasks.count = 1 and (tasks.first).containers.count <= 1:
+            flow.tasks = tasks where t.enable_execute_command
+            flow.selected_task = tasks.first
+            flow.selected_container = tasks.first.containers.first
+            flow.status = confirming
+        else:
+            flow.tasks = tasks where t.enable_execute_command
+            flow.status = picking
+
+    @guidance
+        -- The result is stale-guarded by the flow generation: a result for a
+        -- dismissed or superseded modal is dropped. The fast path (one task,
+        -- one container) skips the picker and moves directly to confirm.
+        -- no_tasks and exec_disabled phases show a status note until dismissed.
+}
+
+rule ECSTaskResolveFails {
+    when: ECSTasksResolveFailed(flow, reason)
+    requires: flow.status = resolving
+    ensures: flow.status = failed
+
+    @guidance
+        -- A ListTasks or DescribeTasks API failure parks the modal on the
+        -- failure screen with the error reason until the operator dismisses it.
+}
+
+rule PickECSContainer {
+    when: PickECSContainer(operator, flow, task, container)
+    requires: flow.status = picking
+    ensures:
+        flow.selected_task = task
+        flow.selected_container = container
+        flow.status = confirming
+
+    @guidance
+        -- The picker shows "shortID / containerName (status)" for each
+        -- container across all eligible tasks. Selecting moves to confirm.
+}
+
+rule ConfirmECSExec {
+    when: ConfirmECSExec(operator, flow)
+    requires: flow.status = confirming
+    ensures:
+        flow.request = ECSExecRequest{
+            cluster: flow.service.cluster,
+            task_arn: flow.selected_task.task_arn,
+            container: flow.selected_container.name,
+            command: "/bin/sh"
+        }
+        flow.status = starting
+
+    @guidance
+        -- The confirmation modal shows: cluster, service name, task short ID,
+        -- container name, and the literal "interactive shell (/bin/sh)".
+        -- y/Enter issues ecs:ExecuteCommand; n/Esc cancels.
+}
+
+rule ECSExecStarted {
+    when: ECSExecStarted(flow, session)
+    requires: flow.status = starting
+    ensures:
+        flow.session = session
+        flow.status = delegated
+
+    @guidance
+        -- The modal closes and the terminal is handed to session-manager-plugin
+        -- with the AWS-CLI-shaped argv: the execute_command session payload JSON
+        -- (identical shape to SSM StartSession: SessionId, TokenValue, StreamUrl),
+        -- the region, "StartSession", the source SDK profile name when
+        -- credential is profile-backed (else empty), the request parameters JSON
+        -- with Target set to the task ARN, and the SSM endpoint URL.
+        -- The plugin binary is the same session-manager-plugin used for SSM
+        -- sessions; it handles ECS exec sessions identically.
+}
+
+rule ECSExecStartFails {
+    when: ECSExecStartFailed(flow, reason)
+    requires: flow.status = starting
+    ensures: flow.status = failed
+
+    @guidance
+        -- An ExecuteCommand failure (denied, throttled, task stopped) closes
+        -- the ECS exec modal and routes the full formatted error to the shared
+        -- read-only error modal, showing operation, service, cluster, region,
+        -- and identity. The operator dismisses back to the resource table.
+}
+
+rule ECSExecSessionEnds {
+    when: ECSPluginExited(flow, reason)
+    requires: flow.status = delegated
+    requires: not exists reason
+    ensures: flow.status = ended
+
+    @guidance
+        -- Plugin exit returns the operator to a1s with a status line naming
+        -- the task and session. The exit is matched to the live handoff by
+        -- session_id (same exception as InstanceSessionEnds: generation-based
+        -- staleness does not apply to the post-handoff exit path).
+}
+
+rule ECSExecPluginFails {
+    when: ECSPluginExited(flow, reason)
+    requires: flow.status = delegated
+    requires: exists reason
+    ensures: flow.status = failed
+
+    @guidance
+        -- A non-zero plugin exit surfaces as a warning status line.
+}
+
+rule CancelECSExec {
+    when: CancelECSExec(operator, flow)
+    requires: flow.status in {resolving, picking, confirming, starting}
+    ensures: flow.status = cancelled
+
+    @guidance
+        -- Esc cancels from any pre-handoff step. A late ECSTasksResolved or
+        -- ECSExecStarted after cancellation is dropped by the generation guard.
+}
+
+------------------------------------------------------------
+-- ECS surfaces
+------------------------------------------------------------
+
+surface ECSExecModal {
+    facing operator: Operator
+    context flow: ECSExecFlow where status in {resolving, picking, confirming, starting, failed, no_tasks, exec_disabled}
+
+    exposes:
+        flow.service.cluster
+        flow.service.service_name
+        flow.service.origin_scope.alias
+        flow.service.origin_scope.credential_identity
+        flow.service.origin_scope.region
+        flow.tasks when flow.status in {picking, confirming}
+        flow.selected_task when flow.status = confirming
+        flow.selected_container when flow.status = confirming
+
+    provides:
+        PickECSContainer(operator, flow, task, container) when flow.status = picking
+        ConfirmECSExec(operator, flow) when flow.status = confirming
+        CancelECSExec(operator, flow) when flow.status in {resolving, picking, confirming, starting, failed, no_tasks, exec_disabled}
+
+    @guidance
+        -- resolving: spinner only, esc cancels.
+        -- picking: arrow/j/k cursor over "shortID / container (status)" rows;
+        --   enter selects and advances to confirm; esc cancels.
+        -- confirming: shows cluster, service, task short ID, container name,
+        --   and "interactive shell (/bin/sh)"; y/enter confirms; n/esc cancels.
+        -- starting: spinner, esc cancels.
+        -- failed/no_tasks/exec_disabled: note shown until esc/enter/n dismisses.
+        --   exec_disabled note: "enableExecuteCommand is not enabled — restart
+        --   the service task with ECS Exec enabled".
+}
+
+surface ECSIntegration {
+    facing _: ECS
+
+    contracts:
+        demands ECSExecApi
+
+    provides:
+        ECSTasksResolved(flow, tasks)
+        ECSTasksResolveFailed(flow, reason)
+        ECSExecStarted(flow, session)
+        ECSExecStartFailed(flow, reason)
+        ECSPluginExited(flow, reason)
+
+    @guidance
+        -- ECSPluginExited is the session-manager-plugin exit event; it shares
+        -- the same external SessionManagerPlugin boundary as InstanceSession
+        -- (SessionPluginExited). The two handoff types use the same plugin
+        -- binary and the same six-element argv shape. The session channel
+        -- is delegated; a1s never speaks the ssmmessages websocket protocol.
+}

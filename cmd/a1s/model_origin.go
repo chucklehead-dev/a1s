@@ -241,3 +241,11 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+// --- ECS (ECS exec extra) ---
+
+func (m *model) ecsExecClientForScope(scope browseScope) (ecsExecAPI, error) {
+	return resolveForScope(m, scope, m.providers.ecs, (*contexts.RegionRuntime).ECSExecClient, m.ecsExecClient)
+}
+
+// --- end ECS ---

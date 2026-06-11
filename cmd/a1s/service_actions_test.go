@@ -178,6 +178,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"Step Functions", 1},          // executions stream source (enter on state machine row)
 		{"Secrets Manager", 1},         // reveal secret value (confirm-gated)
 		{"SNS", 1},                     // publish
+		{"ECS", 1},                     // exec (ECS exec extra)
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)
@@ -206,6 +207,9 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 	}
 	if note := sections[9].rows[0].note; note != "SNS topic rows only" {
 		t.Fatalf("SNS note = %q, want the SNS constraint", note)
+	}
+	if note := sections[10].rows[0].note; note != "ECS service rows only" {
+		t.Fatalf("ECS note = %q, want the ECS constraint", note)
 	}
 }
 

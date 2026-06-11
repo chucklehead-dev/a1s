@@ -10,6 +10,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
+	svcecs "github.com/chucklehead-dev/a1s/internal/app/svc/ecs"
 	svckinesiscomp "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
 	svcsecrets "github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
@@ -88,6 +89,7 @@ const (
 	// while this overlay is open; it is cleared on CloseReveal.
 	overlaySecretsReveal
 	overlaySNSPublish // SNS publish form + confirm modal
+	overlayECSExec    // ECS exec modal: task/container resolver, confirm, plugin handoff
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -126,6 +128,7 @@ type model struct {
 	sfnStart            sfnStartFlow             // start-execution flow state (p from SFN executions pane)
 	secretsReveal       svcsecrets.Component     // the Secrets Manager cluster (internal/app/svc/secrets): value reveal
 	snsPublish          svcsns.Component         // the SNS cluster (internal/app/svc/sns): publish form + confirm + result
+	ecsExec             svcecs.Component         // the ECS exec cluster (internal/app/svc/ecs): task/container picker + exec handoff
 	s3                  svcs3.Component          // the svc/s3 cluster (internal/app/svc/s3): prefix-aware object browser + viewer
 	s3Write             s3WriteFlow              // app-side state for the S3 editor/upload write flows (key prompt, picked path)
 	typeStore           *typecache.Cache         // persistent (user cache dir) type-description cache; nil = disabled (tests)
@@ -259,6 +262,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.snsPublish = svcsns.New(svcsns.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.ecsExec = svcecs.New(svcecs.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

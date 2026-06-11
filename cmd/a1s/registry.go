@@ -337,6 +337,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// global single-char hotkeys while the operator is filling in parameters.
 		filterActive: func(m *model) bool { return m.snsPublish.Publish.Focused() },
 	},
+	// --- ECS exec ---
+	overlayECSExec: {
+		get:    func(m *model) screenController { return ecsExecModalAdapter{m} },
+		label:  "ecs exec",
+		render: overlayRenderCenteredModal,
+		// filterActive nil: no text-entry inputs in the ECS exec modal.
+	},
+	// --- end ECS exec ---
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

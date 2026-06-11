@@ -187,7 +187,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs", "secretsmanager", "sns":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs", "secretsmanager", "sns", "ecs":
 		return signingName, signingName, region
 	case "states":
 		// SFN's signing name is "states".
@@ -219,6 +219,8 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "dynamodb", signingName, region
 	case "ListExecutions", "DescribeExecution", "StartExecution":
 		return "states", signingName, region
+	case "ListTasks", "DescribeTasks", "ExecuteCommand":
+		return "ecs", signingName, region
 	default:
 		return signingName, signingName, region
 	}
@@ -330,6 +332,14 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.snsPublish(w, world, region, params)
 	case "sns.GetTopicAttributes":
 		return s.snsGetTopicAttributes(w, world, region, params)
+	// --- ECS (ECS exec extra) ---
+	case "ecs.ListTasks":
+		return s.ecsListTasks(w, world, region, params)
+	case "ecs.DescribeTasks":
+		return s.ecsDescribeTasks(w, world, region, params)
+	case "ecs.ExecuteCommand":
+		return s.ecsExecuteCommand(w, world, region, params)
+	// --- end ECS ---
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":

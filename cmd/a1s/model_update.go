@@ -9,6 +9,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
+	svcecs "github.com/chucklehead-dev/a1s/internal/app/svc/ecs"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
 	svcsns "github.com/chucklehead-dev/a1s/internal/app/svc/sns"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
@@ -226,6 +227,16 @@ func (m *model) handleServiceMessages(msg tea.Msg) (tea.Cmd, bool) {
 	case svcsns.EditorClosedMsg:
 		return m.snsPublish.HandleEditorClosed(m, msg), true
 		// --- end SNS ---
+	// --- ECS exec ---
+	case svcecs.TasksResolvedMsg:
+		return m.ecsExec.HandleTasksResolved(m, msg), true
+	case svcecs.ExecStartedMsg:
+		return m.ecsExec.HandleExecStarted(m, msg), true
+	case svcecs.PluginExitedMsg:
+		// Matched by the live handoff's session id (the modal closes before
+		// the terminal handoff, exactly as sessions.PluginExitedMsg documents).
+		return m.ecsExec.HandlePluginExited(m, msg), true
+		// --- end ECS exec ---
 	}
 	return nil, false
 }

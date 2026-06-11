@@ -149,6 +149,12 @@ type World struct {
 	// DescribeSecret. Each fixture carries a FAKE value (never a real secret).
 	// The mock round-trip in mock_secrets_test.go validates Smithy wire fidelity.
 	SecretsManager []SecretsManagerFixture `json:"secretsManager,omitempty"`
+	// ECSTaskFixtures back the ECS exec surface: ListTasks, DescribeTasks,
+	// ExecuteCommand. Each task carries its ARN, cluster, service name,
+	// containers, and enableExecuteCommand state. ExecuteCommand mints a
+	// deterministic session payload per (cluster, task, container); the
+	// websocket data channel is NOT modeled (live-tier-only per the design).
+	ECSTaskFixtures []ECSTaskFixture `json:"ecsTaskFixtures,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -518,3 +524,28 @@ type CallReport struct {
 	Unmatched          []CallRecord   `json:"unmatched,omitempty"`
 	Calls              []CallRecord   `json:"calls"`
 }
+
+// --- ECS (ECS exec extra) ---
+
+// ECSTaskFixture seeds one ECS task for the exec surface. Containers hold
+// the container list served by DescribeTasks. EnableExecuteCommand gates
+// ExecuteCommand: only tasks with it true accept exec.
+//
+// The session websocket protocol is NOT modeled — ExecuteCommand mints a
+// deterministic payload and the plugin handoff is live-tier/manual.
+type ECSTaskFixture struct {
+	Region               string                `json:"region"`
+	Cluster              string                `json:"cluster"`
+	ServiceName          string                `json:"serviceName"`
+	TaskARN              string                `json:"taskArn"`
+	EnableExecuteCommand bool                  `json:"enableExecuteCommand"`
+	Containers           []ECSContainerFixture `json:"containers,omitempty"`
+}
+
+// ECSContainerFixture is one container within an ECS task fixture.
+type ECSContainerFixture struct {
+	Name   string `json:"name"`
+	Status string `json:"status"` // "RUNNING", "STOPPED", etc.
+}
+
+// --- end ECS ---
