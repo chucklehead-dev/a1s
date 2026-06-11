@@ -32,6 +32,7 @@ type Map struct {
 	Save     key.Binding // 'ctrl+s' save/export current resource list
 	Logs     key.Binding // 'l' event-stream logs pane (log-capable types only)
 	History  key.Binding // 'H' CloudTrail history pane
+	Session  key.Binding // '!' SSM instance session (AWS::EC2::Instance rows only)
 	Help     key.Binding // '?' toggle full help
 	Quit     key.Binding // retained for stale config validation; no default binding
 }
@@ -102,6 +103,13 @@ func Default() Map {
 			key.WithKeys("H"),
 			key.WithHelp("shift+h", "history"),
 		),
+		// '!' (shell-bang): chosen over 's' (the contexts table's sdk verb,
+		// and too close to the save/sort vocabulary) and 'ctrl+t' (terminal
+		// tab conventions). Free on every browse surface.
+		Session: key.NewBinding(
+			key.WithKeys("!"),
+			key.WithHelp("!", "ssm session"),
+		),
 		Help: key.NewBinding(
 			key.WithKeys("?"),
 			key.WithHelp("?", "help"),
@@ -121,7 +129,7 @@ func Default() Map {
 // entangled with the list's filter handling). Listing those would rebind only the
 // help hint, not the behaviour — a misleading no-op — so they are not overridable.
 var RebindableActions = []string{
-	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "help",
+	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "session", "help",
 }
 
 // BindingFor returns a pointer to the Map field an action name rebinds, or
@@ -154,6 +162,8 @@ func (k *Map) BindingFor(action string) (*key.Binding, bool) {
 		return &k.Logs, true
 	case "history":
 		return &k.History, true
+	case "session":
+		return &k.Session, true
 	case "help":
 		return &k.Help, true
 	}
@@ -253,7 +263,7 @@ func (k Map) FullHelp() [][]key.Binding {
 		{k.Up, k.Down, k.Select, k.Back},
 		{k.Filter, k.Refresh, k.Columns},
 		{k.Errors, k.Prefetch, k.Save},
-		{k.Logs, k.History, k.Tag},
+		{k.Logs, k.History, k.Tag, k.Session},
 		{k.Create, k.Edit, k.Delete, k.Help},
 	}
 }

@@ -20,6 +20,7 @@ internal/app/contexts -> {app/mutate (ExportSlug, NewIdempotencyToken),
                           fetch, config, scopecache, tui/*, ...}
 internal/app/streams -> {awsclient, fetch, app/{keys, theme, awserror},
                          props, tui/prompt}
+internal/app/sessions -> {awsclient, app/{keys, theme}, tui/form}
 runtime -> {config, fetch, prefetchstate, scopecache, typecache}
 config -> fetch
 fetch -> props
@@ -149,6 +150,18 @@ the package on the pane's own generation. `streams.Session` is the single
 source for the shared CloudTrail 2 TPS `fetch.KeyedLimiter`; every
 `LookupEvents` caller (pane source, watch) paces through it per
 credential+region bucket.
+
+The sessions cluster (`internal/app/sessions`) follows the same NEW-feature
+shape: the SSM instance-session modal behind `!` on `AWS::EC2::Instance`
+rows (kind picker, port form, confirmation, managed-instance verification)
+and both ends of the `session-manager-plugin` `tea.ExecProcess` handoff with
+AWS-CLI-shaped argv. `sessions.Host` is the same three methods as streams
+(`SetStatus`/`SetBusy`/`CloseSessionOverlay`, compile-asserted); the SSM
+client resolves app-side at open time through the row's origin scope, and
+verify/start results stale-guard on the modal's own generation. The plugin
+exit matches the live handoff's session id instead — the modal closes
+before the terminal handoff, so its generation has already moved (see
+Stale-Result Guards). See `docs/screens/session.md`.
 
 Every cluster boundary carries TWO channels. Host interfaces carry app-effect
 WRITES: capped, compile-asserted facades whose growth is the leak alarm.
@@ -481,6 +494,11 @@ Known exceptions:
 - Credential region load messages are keyed by `CredentialID` plus a credential
   fingerprint because they derive from the selected credential provider payload.
 - Editor close messages match the current create/edit session path.
+- The SSM session plugin's exit message matches the live handoff's session
+  id (`sessions.PluginExitedMsg`): the modal closes before the terminal is
+  handed to `session-manager-plugin`, so the modal generation has already
+  moved, and `tea.ExecProcess` is exclusive — nothing can supersede the
+  handoff while it runs.
 - Related-resource peek results are keyed by peek token (`peekDetailReadyMsg`
   in `cmd/a1s/screen_peek.go`). A peek is deliberately outside the browse
   target — its result stays valid across list refreshes, and a popped peek

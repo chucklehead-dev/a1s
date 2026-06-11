@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <s>   shell          <p>   port forward         
+Credential: sdk                                     <esc> cancel                                    
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌──────────────────────────────────────────── session ─────────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│       ┌────────────────────────────────── SSM session ───────────────────────────────────┐       │
+│       │instance: bucket-alpha                                                            │       │
+│       │role: AdministratorAccess @ Production (111111111111)                             │       │
+│       │scope: east us-east-1                                                             │       │
+│       │                                                                                  │       │
+│       │> shell         interactive shell (s)                                             │       │
+│       │  port forward  forward a local port (p)                                          │       │
+│       │                                                                                  │       │
+│       │agent: Online (Amazon Linux)                                                      │       │
+│       │                                                                                  │       │
+│       │s/p choose · ↑/↓ move · enter select · esc cancel                                 │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│3 loaded                                                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <session>    <AWS::EC2::Instance>                                                                  
+s shell • p port forward • enter select • esc cancel • ? help                                       

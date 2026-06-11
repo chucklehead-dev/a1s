@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
@@ -136,6 +137,8 @@ type RegionRuntime struct {
 	cwlKey    awsclient.ClientKey
 	ct        *cloudtrail.Client
 	ctKey     awsclient.ClientKey
+	ssm       *ssm.Client
+	ssmKey    awsclient.ClientKey
 }
 
 func (r *RegionRuntime) ID() config.RegionScopeID {
@@ -233,6 +236,21 @@ func (r *RegionRuntime) ctClient() *cloudtrail.Client {
 	return r.ct
 }
 
+func (r *RegionRuntime) ssmClient() *ssm.Client {
+	key := awsclient.NewClientKey(r.creds, r.Context.Region)
+	if r.ssm == nil || r.ssmKey != key {
+		opts := ssm.Options{
+			Region:      r.Context.Region,
+			Credentials: r.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		awsclient.ApplyBaseEndpoint(&opts.BaseEndpoint, "SSM")
+		r.ssm = ssm.New(opts)
+		r.ssmKey = key
+	}
+	return r.ssm
+}
+
 func (r *RegionRuntime) DetailGetter() fetch.DetailGetter {
 	return awsclient.CCDetailGetter{CC: r.ccClient()}
 }
@@ -271,6 +289,10 @@ func (r *RegionRuntime) TrailEventsLister() awsclient.TrailEventsLister {
 
 func (r *RegionRuntime) LiveTailStarter() awsclient.LiveTailStarter {
 	return awsclient.CWLLiveTailStarter{Logs: r.cwlClient(), Region: r.Context.Region, AccountID: r.Identity.AccountID}
+}
+
+func (r *RegionRuntime) SSMSessions() awsclient.SSMSessionAPI {
+	return awsclient.SSMSessionClient{SSM: r.ssmClient()}
 }
 
 func describeScopeRef(ref config.ScopeRef) string {

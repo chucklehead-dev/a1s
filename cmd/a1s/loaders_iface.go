@@ -21,6 +21,7 @@ type mutationWaiter = awsclient.MutationWaiter
 type logEventsLister = awsclient.LogEventsLister
 type trailEventsLister = awsclient.TrailEventsLister
 type liveTailStarter = awsclient.LiveTailStarter
+type ssmSessionAPI = awsclient.SSMSessionAPI
 
 func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
 	items := make([]list.Item, 0, len(types))
@@ -62,6 +63,10 @@ func (s *awsSession) liveTailStarter() liveTailStarter {
 	return awsclient.CWLLiveTailStarter{Logs: s.cwlClient(), Region: s.region, AccountID: s.accountID}
 }
 
+func (s *awsSession) ssmSessions() ssmSessionAPI {
+	return awsclient.SSMSessionClient{SSM: s.ssmClient()}
+}
+
 // providers optionally overrides how the model constructs its AWS loaders. Each
 // nil func falls back to the production awsSession accessor above, so the zero
 // value reproduces production wiring exactly.
@@ -77,6 +82,7 @@ type providers struct {
 	logEvents func(*awsSession) logEventsLister
 	trail     func(*awsSession) trailEventsLister
 	liveTail  func(*awsSession) liveTailStarter
+	ssm       func(*awsSession) ssmSessionAPI
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -159,6 +165,10 @@ func (m *model) trailEventsLister() trailEventsLister {
 
 func (m *model) liveTailStarter() liveTailStarter {
 	return resolveActive(m, m.providers.liveTail, (*contexts.RegionRuntime).LiveTailStarter, (*awsSession).liveTailStarter, false)
+}
+
+func (m *model) ssmSessions() ssmSessionAPI {
+	return resolveActive(m, m.providers.ssm, (*contexts.RegionRuntime).SSMSessions, (*awsSession).ssmSessions, false)
 }
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {

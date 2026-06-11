@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <y> start    <n> cancel                         
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌──────────────────────────────────────────── session ─────────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌────────────────────────────── Start shell session ───────────────────────────────┐       │
+│       │instance: bucket-alpha                                                            │       │
+│       │role: AdministratorAccess @ Production (111111111111)                             │       │
+│       │scope: east us-east-1                                                             │       │
+│       │agent: Online (Amazon Linux)                                                      │       │
+│       │                                                                                  │       │
+│       │Hand the terminal to session-manager-plugin?                                      │       │
+│       │                                                                                  │       │
+│       │y/enter start · n/esc cancel                                                      │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│3 loaded                                                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <session>    <AWS::EC2::Instance>                                                                  
+y start • n cancel • ? help                                                                         

@@ -98,7 +98,12 @@ type World struct {
 	// queries issued shortly after generation observe them.
 	LogEvents   []LogEventFixture   `json:"logEvents,omitempty"`
 	TrailEvents []TrailEventFixture `json:"trailEvents,omitempty"`
-	Errors      []MockError         `json:"errors,omitempty"`
+	// SSMInstances back ssm:DescribeInstanceInformation and gate
+	// ssm:StartSession: only listed instances are SSM-managed. The session
+	// websocket protocol is NOT modeled — StartSession mints a deterministic
+	// payload and the plugin handoff is live-tier/manual.
+	SSMInstances []SSMInstanceFixture `json:"ssmInstances,omitempty"`
+	Errors       []MockError          `json:"errors,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -232,6 +237,18 @@ type TrailEventFixture struct {
 type TrailResourceFixture struct {
 	Type string `json:"type"`
 	Name string `json:"name"`
+}
+
+// SSMInstanceFixture is one SSM-managed instance record served by
+// DescribeInstanceInformation. PingStatus values are the generated
+// ssm/types.PingStatus enum strings (Online, ConnectionLost, Inactive);
+// empty defaults to Online.
+type SSMInstanceFixture struct {
+	Region       string `json:"region"`
+	InstanceID   string `json:"instanceId"`
+	PingStatus   string `json:"pingStatus,omitempty"`
+	PlatformName string `json:"platformName,omitempty"`
+	AgentVersion string `json:"agentVersion,omitempty"`
 }
 
 type MockError struct {

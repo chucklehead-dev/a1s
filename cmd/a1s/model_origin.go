@@ -119,6 +119,10 @@ func (m *model) liveTailStarterForScope(scope browseScope) (liveTailStarter, err
 	return resolveForScope(m, scope, m.providers.liveTail, (*contexts.RegionRuntime).LiveTailStarter, m.liveTailStarter)
 }
 
+func (m *model) ssmSessionsForScope(scope browseScope) (ssmSessionAPI, error) {
+	return resolveForScope(m, scope, m.providers.ssm, (*contexts.RegionRuntime).SSMSessions, m.ssmSessions)
+}
+
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
 	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {

@@ -3,28 +3,28 @@ Credential: sdk
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌────────────────────────────────────────────── tags ──────────────────────────────────────────────┐
-│ M  Identifier      Arn                                                                           │
-│ *  bucket-alpha    arn:aws:s3:::bucket-alpha                                                     │
-│    bucket-beta     arn:aws:s3:::bucket-beta                                                      │
-│ *  bucket-gamma                                                                                  │
-│       ┌─────────────────────────────────── Edit Tags ────────────────────────────────────┐       │
-│       │applies to 2 resources                                                            │       │
-│       │                                                                                  │       │
-│       │Operation                                                                         │       │
-│       │  ● set value   ○ remove                                                          │       │
-│       │                                                                                  │       │
-│       │Tag key                                                                           │       │
-│       │> Team                                                                            │       │
-│       │                                                                                  │       │
-│       │Value                                                                             │       │
-│       │> blue                                                                            │       │
-│       │                                                                                  │       │
-│       │enter confirm | tab field | esc cancel                                            │       │
-│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│Edit Tags                                                                                         │
+│applies to 2 resources                                                                            │
+│                                                                                                  │
+│Operation                                                                                         │
+│  ● set value   ○ remove                                                                          │
+│                                                                                                  │
+│Tag key                                                                                           │
+│> Team                                                                                            │
+│                                                                                                  │
+│Value                                                                                             │
+│> blue                                                                                            │
+│                                                                                                  │
+│enter confirm | tab field | esc cancel                                                            │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│3 loaded · 2 marked                                                                               │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  <tags>    <AWS::EC2::Instance>                                                                     
 enter select • tab switch • esc back • ? help                                                       

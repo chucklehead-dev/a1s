@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"github.com/chucklehead-dev/a1s/internal/fetch"
 )
@@ -42,6 +43,8 @@ type awsSession struct {
 	cwlKey    clientKey
 	ct        *cloudtrail.Client
 	ctKey     clientKey
+	ssm       *ssm.Client
+	ssmKey    clientKey
 }
 
 // clientKey captures the inputs a memoized client was built from, so an
@@ -172,6 +175,23 @@ func (s *awsSession) ctClient() *cloudtrail.Client {
 		s.ctKey = key
 	}
 	return s.ct
+}
+
+// ssmClient returns the SSM client for the current (creds, region),
+// rebuilding + memoizing it only when those inputs change.
+func (s *awsSession) ssmClient() *ssm.Client {
+	key := newClientKey(s.creds, s.region)
+	if s.ssm == nil || s.ssmKey != key {
+		opts := ssm.Options{
+			Region:      s.region,
+			Credentials: s.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "SSM")
+		s.ssm = ssm.New(opts)
+		s.ssmKey = key
+	}
+	return s.ssm
 }
 
 func applyBaseEndpoint(dst **string, service string) {

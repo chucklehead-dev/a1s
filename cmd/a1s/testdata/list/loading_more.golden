@@ -1,7 +1,7 @@
-Scope:      east [Region]                           <ctrl+r>  refresh    <c>       columns          
-Credential: sdk                                     <shift+p> prefetch   <ctrl+s>  save             
-Account:    Production [111111111111]               <+>       create     <e>       edit             
-Region:     us-east-1                               <ctrl+d>  delete     <y>       YAML             
+Scope:      east [Region]                           <ctrl+r>  refresh       <c>       columns       
+Credential: sdk                                     <shift+p> prefetch      <ctrl+s>  save          
+Account:    Production [111111111111]               <+>       create        <e>       edit          
+Region:     us-east-1                               <ctrl+d>  delete        <y>       YAML          
 ┌─────────────────────────────────────── instance(east)[3] ────────────────────────────────────────┐
 │ Identifier      Arn                                                                              │
 │ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
