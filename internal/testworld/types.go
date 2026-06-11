@@ -108,7 +108,16 @@ type World struct {
 	// Invoke is synchronous-by-design; there is no polling or WatchEventsMsg
 	// handoff (see docs/ARCHITECTURE.md "Mutations are asynchronous").
 	LambdaFunctions []LambdaFunctionFixture `json:"lambdaFunctions,omitempty"`
-	Errors          []MockError             `json:"errors,omitempty"`
+	// SQSQueues backs the SQS operations: GetQueueAttributes, ReceiveMessage,
+	// DeleteMessage, SendMessage, StartMessageMoveTask. Each queue carries a
+	// seeded message list; ReceiveMessage returns up to maxMessages from the
+	// head of that list. The mock models visibility via a deleted-message set
+	// (DeleteMessage = permanent remove) but does NOT model actual timeout
+	// reappearance (live-tier-only per the design). ReceiveCount is tracked
+	// in-memory and increments on each ReceiveMessage call, mirroring the real
+	// SQS side-effect documented in the surface UI.
+	SQSQueues []SQSQueueFixture `json:"sqsQueues,omitempty"`
+	Errors    []MockError        `json:"errors,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -266,6 +275,35 @@ type LambdaFunctionFixture struct {
 	FunctionName    string `json:"functionName"`
 	FunctionError   string `json:"functionError,omitempty"`
 	ExecutedVersion string `json:"executedVersion,omitempty"`
+}
+
+// SQSQueueFixture is one SQS queue served by the SQS mock operations. Keys and
+// shapes derive from generated sqs/types (Message, etc.); the Smithy fidelity
+// gate is the real sqs.Client round-trips in mock_sqs_test.go.
+//
+// ⚠ SIDE-EFFECT NOTE: The mock models ReceiveCount incrementing on each
+// ReceiveMessage call (matching the real SQS behavior). DeleteMessage removes
+// the message permanently. Visibility-timeout reappearance is NOT modeled —
+// this is live-tier-only coverage per the design brief.
+type SQSQueueFixture struct {
+	Region            string             `json:"region"`
+	QueueURL          string             `json:"queueUrl"`
+	QueueARN          string             `json:"queueArn"`
+	IsFIFO            bool               `json:"isFifo,omitempty"`
+	VisibilityTimeout int                `json:"visibilityTimeout"` // queue's configured default (seconds)
+	Messages          []SQSMessageFixture `json:"messages,omitempty"`
+}
+
+// SQSMessageFixture seeds one message in the queue. ReceiveCount starts at 0
+// and increments on each ReceiveMessage call.
+type SQSMessageFixture struct {
+	MessageID     string `json:"messageId"`
+	Body          string `json:"body"`
+	// FIFO fields (optional).
+	MessageGroupID         string `json:"messageGroupId,omitempty"`
+	MessageDeduplicationID string `json:"messageDeduplicationId,omitempty"`
+	// SentTimestamp is epoch milliseconds; if zero, the mock uses generation time.
+	SentTimestamp int64 `json:"sentTimestamp,omitempty"`
 }
 
 type MockError struct {

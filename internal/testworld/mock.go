@@ -32,6 +32,15 @@ type MockServer struct {
 	// reads must also hold mu.
 	mutationRequests map[string]*mutationRequest
 	mutationSeq      int
+	// SQS per-server mutable state. All guarded by mu.
+	// sqsReceiveCounts tracks ApproximateReceiveCount per (queueURL, messageID).
+	// Incremented on each ReceiveMessage call, mirroring the real SQS side-effect.
+	sqsReceiveCounts map[string]map[string]int
+	// sqsDeletedMessages tracks permanently deleted messages per queueURL.
+	sqsDeletedMessages map[string]map[string]bool
+	// sqsSentMessages holds messages sent via SendMessage (appended to the queue
+	// for subsequent receives).
+	sqsSentMessages map[string][]SQSMessageFixture
 }
 
 func NewMockHandler(world World, callsPath string) http.Handler {
@@ -148,7 +157,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "sqs":
 		return signingName, signingName, region
 	case "monitoring":
 		// CloudWatch's signing name is "monitoring"; the app's service id is
@@ -238,6 +247,16 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.describeInstanceInformation(w, world, region, params)
 	case "ssm.StartSession":
 		return s.startSSMSession(w, world, region, params)
+	case "sqs.GetQueueAttributes":
+		return s.sqsGetQueueAttributes(w, world, region, params)
+	case "sqs.ReceiveMessage":
+		return s.sqsReceiveMessage(w, world, region, params)
+	case "sqs.DeleteMessage":
+		return s.sqsDeleteMessage(w, world, region, params)
+	case "sqs.SendMessage":
+		return s.sqsSendMessage(w, world, region, params)
+	case "sqs.StartMessageMoveTask":
+		return s.sqsStartMessageMoveTask(w, world, region, params)
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":
