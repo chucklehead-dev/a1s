@@ -84,6 +84,10 @@ type model struct {
 	gen                 int       // current browse generation, for stale-result rejection
 	providers           providers // test seam for AWS loader construction; zero value = production wiring
 	styles              Styles
+	// readOnly gates the AWS-mutating entry points (create/edit/delete) behind
+	// a status notice. Resolved at startup from --readonly / the readOnly:
+	// config key (flag wins); never written back to cfg.
+	readOnly bool
 
 	help          help.Model
 	status        string
@@ -131,6 +135,7 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		help:       help.New(),
 		spinner:    sp,
 		styles:     stylesForTheme(cfg.Theme),
+		readOnly:   rt.ReadOnly,
 	}
 	m.help.Styles.ShortKey = m.styles.HotkeyLabel
 	m.help.Styles.FullKey = m.styles.HotkeyLabel

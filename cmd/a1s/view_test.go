@@ -175,6 +175,14 @@ var viewCases = []viewCase{
 		m.browse.List.Reset()
 		return step(m, samplePageMsg(m))
 	}},
+	{"list", "readonly", func(t *testing.T) model {
+		// Read-only mode: the header scope shows the subtle [RO] indicator.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.browse.List.Reset()
+		m.readOnly = true
+		return step(m, samplePageMsg(m))
+	}},
 	{"list", "empty", func(t *testing.T) model {
 		// A type that returned no resources.
 		m := withSession(newTestModel(t))

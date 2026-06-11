@@ -275,15 +275,24 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		case key.Matches(msg, m.browse.Session.Keys.Create):
 			// Create is list-only: it seeds a new resource of the current type.
 			if m.state == screenResourceList {
+				if m.readOnlyGate() {
+					return nil, true
+				}
 				return m.mutate.OpenCreate(m), true
 			}
 		case key.Matches(msg, m.browse.Session.Keys.Edit):
 			// Edit works from the list (selected row) AND the detail view (the open
 			// resource), like Delete. A no-op with no target (openEdit returns nil).
+			if m.readOnlyGate() {
+				return nil, true
+			}
 			return m.mutate.OpenEdit(m), true
 		case key.Matches(msg, m.browse.Session.Keys.Delete):
 			// Delete works from the list (selected row) AND the detail view (the open
 			// resource). A no-op with no target (openDeleteOverlay returns nil).
+			if m.readOnlyGate() {
+				return nil, true
+			}
 			return m.openDeleteOverlay(), true
 		case key.Matches(msg, m.browse.Session.Keys.Save):
 			if m.state == screenResourceList {
@@ -293,6 +302,18 @@ func (m *model) handleGlobalKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 
 	return nil, false
+}
+
+// readOnlyGate blocks an AWS-mutating entry point in read-only mode. The
+// gate lives here at the entry-point dispatch level — never deeper in the
+// mutate flows — so cancel paths, browsing, export, and prefetch (which
+// don't mutate AWS) stay untouched.
+func (m *model) readOnlyGate() bool {
+	if !m.readOnly {
+		return false
+	}
+	m.status = "⚠ read-only mode"
+	return true
 }
 
 func (m *model) commandPaletteAvailable() bool {

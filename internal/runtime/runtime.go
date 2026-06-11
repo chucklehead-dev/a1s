@@ -24,6 +24,11 @@ type Runtime struct {
 	ScopeStore    *scopecache.Cache
 	PrefetchState *prefetchstate.Store
 	Dependencies  Dependencies
+	// ReadOnly is the session's resolved read-only mode. New seeds it from the
+	// persisted config; main.go overwrites it when --readonly was set on the
+	// command line (the flag wins). It lives here rather than only on Config so
+	// a flag-forced session never persists readOnly back into config.yaml.
+	ReadOnly bool
 }
 
 type Dependencies struct {
@@ -49,6 +54,7 @@ func New(st *config.Store, cfg config.Config, creds config.Creds, opts CacheOpti
 		Creds:        creds,
 		FetchConfig:  cfg.FetchConfig(),
 		Dependencies: opts.Dependencies,
+		ReadOnly:     cfg.ReadOnly,
 	}
 	rt.Fetcher = fetch.New(rt.FetchConfig)
 	if opts.FetchPanicHook != nil {
