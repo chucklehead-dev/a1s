@@ -2,15 +2,16 @@
 
 package main
 
-// Integration-tier swarm world: the real tea.Program drives the real AWS SDK
+// Integration-tier swarm worlds: the real tea.Program drives the real AWS SDK
 // clients against an in-process testworld mock, and the final model state is
 // validated against the generator's oracle. This is the seam the pure-state
 // tier cannot reach (actual SDK config/endpoint resolution, real HTTP, the
 // paging command chain) without the cost or nondeterminism of a live run.
 //
-// The feature vector is PINNED, not drawn: the integration tier wants one
-// deterministic, interesting world (token-chained pagination, twelve rows);
-// vector diversity belongs to the Bombadil swarm batches.
+// The feature vectors are PINNED, not drawn: the integration tier wants a
+// small matrix of deterministic, interesting worlds (token-chained pagination,
+// a multi-region group scope, transparent throttle recovery); vector DIVERSITY
+// belongs to the Bombadil swarm batches.
 
 import (
 	"net/http/httptest"
@@ -27,15 +28,66 @@ import (
 )
 
 func TestIntegration_SwarmWorldListMatchesOracle(t *testing.T) {
+	cases := []struct {
+		name     string
+		seed     int64
+		features testworld.SwarmFeatures
+	}{
+		{
+			// Token-chained pages of two over twelve rows, terminated by an
+			// empty final page the loader must treat as "no more", not "rows".
+			name: "paginate_empty_final_page_many_rows",
+			seed: 7,
+			features: testworld.SwarmFeatures{
+				Paginate:       true,
+				EmptyFinalPage: true,
+				ManyRows:       true,
+			},
+		},
+		{
+			// Multi-region worlds resume into a GROUP scope: rows interleave
+			// from two regions and three types are configured (only the active
+			// type lists). The oracle identifier set spans both regions.
+			name: "multi_region_many_types_paginate",
+			seed: 11,
+			features: testworld.SwarmFeatures{
+				MultiRegion: true,
+				ManyTypes:   true,
+				Paginate:    true,
+			},
+		},
+		{
+			// The first ListResources/GetResource call throttles once; the SDK
+			// retryer must recover transparently, so the same oracle equality
+			// holds with no extra interaction.
+			name: "transient_errors_paginate_empty_final_page",
+			seed: 13,
+			features: testworld.SwarmFeatures{
+				TransientErrors: true,
+				Paginate:        true,
+				EmptyFinalPage:  true,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			swarmWorldListMatchesOracle(t, tc.seed, tc.features)
+		})
+	}
+}
+
+// swarmWorldListMatchesOracle generates one pinned-vector swarm world, resumes
+// the real program into it over the in-process AWS mock, walks the cursor to
+// pull every page through the real loader, and asserts the loaded list equals
+// the generator's oracle exactly. Uses t.Setenv, so callers must not be
+// parallel.
+func swarmWorldListMatchesOracle(t *testing.T, seed int64, features testworld.SwarmFeatures) {
+	t.Helper()
 	dir := t.TempDir()
 	world, err := testworld.Generate(testworld.GenerateOptions{
-		Seed:    7,
-		Profile: testworld.ProfileSwarm,
-		Features: &testworld.SwarmFeatures{
-			Paginate:       true,
-			EmptyFinalPage: true,
-			ManyRows:       true,
-		},
+		Seed:     seed,
+		Profile:  testworld.ProfileSwarm,
+		Features: &features,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -78,24 +130,28 @@ func TestIntegration_SwarmWorldListMatchesOracle(t *testing.T) {
 
 	h := startVT(t, newModel(st, cfg, creds))
 
-	// The world's active scope resumes straight into the list; the first
-	// page (size 2) lands without interaction.
+	// The world's active scope resumes straight into the list (multi-region
+	// worlds resume into the GROUP scope); the first page (size 2) lands
+	// without interaction.
 	h.waitFor(world.Oracle.Identifiers[0])
 
 	// Walk the cursor toward the end to pull every token-chained page
 	// through the real loader. Presses are paced, not burst: the cursor
 	// stops at the loaded frontier, so each next page must land before
-	// further presses advance it.
-	last := world.Oracle.Identifiers[len(world.Oracle.Identifiers)-1]
+	// further presses advance it. The loop waits for EVERY oracle
+	// identifier, not just the last one — group scopes interleave rows from
+	// two regions, so oracle order is not visible order.
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if strings.Contains(ansi.Strip(h.out.String()), last) {
+		if frameContainsAll(ansi.Strip(h.out.String()), world.Oracle.Identifiers) {
 			break
 		}
 		h.p.Send(tea.KeyPressMsg{Code: 'j', Text: "j"})
 		time.Sleep(50 * time.Millisecond)
 	}
-	h.waitFor(last)
+	for _, id := range world.Oracle.Identifiers {
+		h.waitFor(id)
+	}
 
 	fm := h.finalModel()
 	if fm.state != screenResourceList {
@@ -114,4 +170,13 @@ func TestIntegration_SwarmWorldListMatchesOracle(t *testing.T) {
 		t.Errorf("loaded %d rows, oracle has %d — pagination must neither drop nor invent rows",
 			len(fm.browse.List.IDs), len(world.Oracle.Identifiers))
 	}
+}
+
+func frameContainsAll(frame string, subs []string) bool {
+	for _, sub := range subs {
+		if !strings.Contains(frame, sub) {
+			return false
+		}
+	}
+	return true
 }
