@@ -158,6 +158,14 @@ func (m *model) s3ObjectClientForScope(scope browseScope) (s3ObjectAPI, error) {
 	return resolveForScope(m, scope, m.providers.s3, (*contexts.RegionRuntime).S3ObjectClient, m.s3ObjectClient)
 }
 
+// --- Secrets Manager (service wave: value viewer) ---
+
+func (m *model) secretsValueFetcherForScope(scope browseScope) (secretsValueFetcherAPI, error) {
+	return resolveForScope(m, scope, m.providers.secretsFetcher, (*contexts.RegionRuntime).SecretsValueFetcher, m.secretsValueFetcherActive)
+}
+
+// --- end Secrets Manager ---
+
 func (m *model) detailRequestForRef(ref resourceRef, priority bool) (fetch.DetailRequest, error) {
 	ref = ref.WithScopeFallback(m.browseScope())
 	if m.aws == nil {

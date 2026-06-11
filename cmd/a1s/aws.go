@@ -14,6 +14,7 @@ import (
 	kinesissdk "github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
+	smsdk "github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	sfnsdk "github.com/aws/aws-sdk-go-v2/service/sfn"
 	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -78,6 +79,10 @@ type awsSession struct {
 	sfn    *sfnsdk.Client
 	sfnKey clientKey
 	// --- end Step Functions ---
+	// --- Secrets Manager (service wave: value viewer) ---
+	sm    *smsdk.Client
+	smKey clientKey
+	// --- end Secrets Manager ---
 }
 
 // clientKey captures the inputs a memoized client was built from, so an

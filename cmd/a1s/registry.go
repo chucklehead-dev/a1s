@@ -321,6 +321,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// single-char hotkeys while the operator is filling in parameters.
 		filterActive: func(m *model) bool { return m.sqsPoll.Poll.Focused() },
 	},
+	overlaySecretsReveal: {
+		get:    func(m *model) screenController { return secretsRevealModalAdapter{m} },
+		label:  "secret reveal",
+		render: overlayRenderCenteredModal,
+		// filterActive: the reveal surface has no text inputs, so global
+		// hotkeys are never suppressed.
+		filterActive: func(m *model) bool { return m.secretsReveal.Reveal.Focused() },
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

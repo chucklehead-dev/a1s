@@ -4805,3 +4805,222 @@ surface SFNIntegration {
         SFNStartExecutionSucceeded(request, execution_arn)
         SFNStartExecutionFailed(request, reason)
 }
+-- ==== Secrets Manager ====
+-- Secrets Manager value-viewer (service wave): GetSecretValue behind a
+-- confirm gate. The value is held in memory ONLY while the overlay is open;
+-- it is cleared on close. This is a read action but it is confirm-gated
+-- regardless of read-only mode (maintainer decision: a read that reveals
+-- sensitive material is gated like a write). The confirm gate is never
+-- skipped.
+
+------------------------------------------------------------
+-- Secrets Manager Externals
+------------------------------------------------------------
+
+external entity SecretsManager {}
+
+external entity Secret {
+    name: String
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- Secrets Manager Value Type
+------------------------------------------------------------
+
+-- The result of a GetSecretValue call. Exactly one of string_value or
+-- binary_len is meaningful. The value is held in memory only for the
+-- duration of the open reveal view; it is never persisted.
+value SecretRevealResult {
+    secret_id: String
+    version_id: String
+    -- is_string is true when SecretString is populated; false = binary.
+    is_string: Boolean
+    -- string_value holds the raw secret string. NEVER persisted.
+    string_value: String
+    -- binary_len is the byte-count when is_string is false. The raw bytes
+    -- are discarded; only the count is held.
+    binary_len: Integer
+}
+
+------------------------------------------------------------
+-- Secrets Manager Contract
+------------------------------------------------------------
+
+contract SecretsManagerApi {
+    get_secret_value: (secret: Secret) -> SecretRevealResult
+
+    @invariant ValueNeverPersisted
+        -- The SecretRevealResult is never written to disk, the fetch cache,
+        -- export paths, or golden test files. It is held in memory only for
+        -- the duration of the open reveal overlay.
+
+    @invariant BinaryBytesDiscarded
+        -- When is_string is false, the raw binary bytes are discarded in the
+        -- client adapter; only binary_len (the count) reaches the UI layer.
+}
+
+------------------------------------------------------------
+-- Secrets Manager Entity
+------------------------------------------------------------
+
+-- The active reveal session for one operator. Phase tracks the state machine:
+-- confirming (gate), fetching (GetSecretValue in flight), displaying (result shown).
+entity SecretRevealSession {
+    operator: Operator
+    secret: Secret
+    phase: confirming | fetching | displaying | closed
+    result: SecretRevealResult?
+    masked: Boolean
+    generation: Integer
+
+    transitions phase {
+        confirming -> fetching
+        confirming -> closed
+        fetching -> displaying
+        fetching -> closed
+        displaying -> closed
+        terminal: closed
+    }
+}
+
+------------------------------------------------------------
+-- Secrets Manager Rules
+------------------------------------------------------------
+
+rule OpenSecretReveal {
+    when: OpenSecretReveal(operator, secret)
+    ensures:
+        SecretRevealSession.created(
+            operator: operator,
+            secret: secret,
+            phase: confirming,
+            result: null,
+            masked: true
+        )
+
+    @guidance
+        -- The confirm gate is always shown. The operator must press y to
+        -- continue; n or esc cancels without fetching. Read-only mode does
+        -- NOT block the reveal (it is a read), but the confirm gate stays.
+}
+
+rule ConfirmSecretReveal {
+    when: ConfirmSecretReveal(operator, session)
+    requires: session.phase = confirming
+    ensures: session.phase = fetching
+
+    @guidance
+        -- Confirm (y) advances to fetching. The fetcher issues
+        -- GetSecretValue through the row's origin-scope client.
+}
+
+rule CancelSecretReveal {
+    when: CancelSecretReveal(operator, session)
+    requires: session.phase = confirming or session.phase = fetching
+    ensures: session.phase = closed
+}
+
+rule SecretValueRevealed {
+    when: SecretValueRevealed(session, result)
+    requires: session.phase = fetching
+    ensures:
+        session.phase = displaying
+        session.result = result
+        session.masked = true
+
+    @guidance
+        -- Result is held in session.result for the lifetime of the overlay.
+        -- masked starts true (bullets); operator presses r to reveal/re-mask.
+}
+
+rule ToggleSecretMask {
+    when: ToggleSecretMask(operator, session)
+    requires: session.phase = displaying
+    ensures: session.masked = not session.masked
+}
+
+rule CloseSecretReveal {
+    when: CloseSecretReveal(operator, session)
+    requires: session.phase = displaying
+    ensures: session.phase = closed
+
+    @guidance
+        -- On close, session.result is cleared from memory. The value is
+        -- NEVER written to disk, cache, or golden files on close.
+}
+
+------------------------------------------------------------
+-- Secrets Manager Invariants
+------------------------------------------------------------
+
+-- The value is held in memory ONLY while phase is displaying. When
+-- phase transitions to closed, result is zeroed immediately. This is
+-- the primary non-negotiable invariant for the secrets surface.
+-- It is enforced by CloseReveal (generation bump + field zero) in
+-- internal/app/svc/secrets/screen_reveal.go. Tests assert on
+-- IsValueLoaded() structure, never on real secret content.
+invariant SensitiveMaterialIsolation {
+    for s in SecretRevealSessions:
+        s.phase != closed implies s.result != null or s.phase = confirming or s.phase = fetching
+}
+
+invariant SecretRevealRequiresConfirm {
+    for s in SecretRevealSessions:
+        s.phase = fetching or s.phase = displaying implies
+            -- the operator must have passed the confirm gate to get here
+            s.generation > 0
+}
+
+------------------------------------------------------------
+-- Secrets Manager Surfaces
+------------------------------------------------------------
+
+surface SecretsManagerRow {
+    facing operator: Operator
+    context secret: Secret
+
+    exposes:
+        secret.name
+        secret.origin_scope.alias
+        secret.origin_scope.region
+
+    provides:
+        OpenSecretReveal(operator, secret)
+}
+
+surface SecretRevealOverlay {
+    facing operator: Operator
+    context session: SecretRevealSession
+
+    exposes:
+        session.secret.name
+        session.phase
+        session.masked
+        session.result
+
+    provides:
+        ConfirmSecretReveal(operator, session) when session.phase = confirming
+        CancelSecretReveal(operator, session) when session.phase = confirming
+        ToggleSecretMask(operator, session) when session.phase = displaying
+        CloseSecretReveal(operator, session) when session.phase = displaying
+
+    @guidance
+        -- Confirm gate is always shown (phases: confirming -> y -> fetching ->
+        -- displaying). The value is masked by default (bullets); r reveals or
+        -- re-masks. The value is cleared on esc/close. This surface NEVER
+        -- exposes the value outside the operator's terminal session.
+        -- JSON values are pretty-printed via the shape-detector path.
+        -- Binary values show "binary, N bytes" — the raw bytes are not exposed.
+}
+
+surface SecretsManagerIntegration {
+    facing _: SecretsManager
+
+    contracts:
+        demands SecretsManagerApi
+
+    provides:
+        SecretValueRevealed(session, result)
+}
+-- ==== end Secrets Manager ====

@@ -184,7 +184,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs", "secretsmanager":
 		return signingName, signingName, region
 	case "states":
 		// SFN's signing name is "states".
@@ -319,6 +319,10 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.describeExecution(w, world, region, params)
 	case "states.StartExecution":
 		return s.startExecution(w, world, region, params)
+	case "secretsmanager.GetSecretValue":
+		return s.secretsManagerGetSecretValue(w, world, region, params)
+	case "secretsmanager.DescribeSecret":
+		return s.secretsManagerDescribeSecret(w, world, region, params)
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":

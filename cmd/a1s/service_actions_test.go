@@ -176,6 +176,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"DynamoDB", 1},                // table viewer (enter on table row)
 		{"SQS", 1},                     // poll
 		{"Step Functions", 1},          // executions stream source (enter on state machine row)
+		{"Secrets Manager", 1},         // reveal secret value (confirm-gated)
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)
