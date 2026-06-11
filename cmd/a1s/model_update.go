@@ -85,9 +85,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.streams.HandleWatchTick(msg)
 
 	case streams.WatchEventsMsg:
-		// Badge-only v1; fast-follow: a row matcher consumes this message
-		// (events + scope key + region) to flag stale loaded rows.
+		// Badge: count new management events and raise the status badge.
 		m.streams.HandleWatchEvents(msg)
+		// Row-staleness marker: intersect event Resources[] against loaded rows
+		// for the active type; mark hits with a dim "·" in the identifier cell.
+		m.handleWatchEventsMarker(msg)
 		return m, nil
 
 	case sessions.VerifiedMsg:

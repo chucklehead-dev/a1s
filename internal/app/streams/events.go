@@ -156,6 +156,79 @@ func MergeEvents(events, batch []StreamEvent) []StreamEvent {
 	return events
 }
 
+// MatchEventResources intersects CloudTrail event Resources[] against a set of
+// loaded row identifiers, returning the subset of identifiers that appear in at
+// least one event for typeName.
+//
+// Match rules (applied per EventResource):
+//   - The EventResource.Type must match typeName (case-insensitive is not
+//     necessary here; CloudTrail types are canonical CloudFormation names).
+//     An empty EventResource.Type matches any type (some trail events omit it).
+//   - Identifier equality: EventResource.Name equals the row identifier exactly.
+//   - ARN-tail match: when EventResource.Name is an ARN (prefix "arn:"), derive
+//     the final segment with arnFinalSegment and test it against idIndex.
+//     This handles the common case where trail events carry the full ARN but
+//     CloudControl's primaryIdentifier is just the resource name/id.
+//
+// The returned slice is deduplicated and in no guaranteed order.
+func MatchEventResources(events []StreamEvent, typeName string, idIndex map[string]int) []string {
+	if len(events) == 0 || len(idIndex) == 0 || typeName == "" {
+		return nil
+	}
+	matched := map[string]bool{}
+	for _, e := range events {
+		for _, r := range e.Resources {
+			if r.Type != "" && r.Type != typeName {
+				continue
+			}
+			name := r.Name
+			if _, ok := idIndex[name]; ok {
+				matched[name] = true
+				continue
+			}
+			// ARN-tail match: arn:partition:service:region:account:resource[/…]
+			// The final segment after the last '/' or ':' of the resource part
+			// is the identifier for many types (e.g. bucket names, role names).
+			if seg, ok := arnFinalSegment(name); ok {
+				if _, ok := idIndex[seg]; ok {
+					matched[seg] = true
+				}
+			}
+		}
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+	result := make([]string, 0, len(matched))
+	for id := range matched {
+		result = append(result, id)
+	}
+	return result
+}
+
+// arnFinalSegment extracts the final segment of an ARN resource part — the
+// substring after the last '/' or ':' in the sixth colon-delimited field.
+// Returns ("", false) when name is not a valid six-field ARN or the segment
+// is empty. This is a local minimal version of refs.DeriveIdentifier for the
+// ARN-final-segment recipe, kept here to avoid a dependency from
+// internal/app/streams on internal/refs.
+func arnFinalSegment(name string) (string, bool) {
+	if !strings.HasPrefix(name, "arn:") {
+		return "", false
+	}
+	parts := strings.SplitN(name, ":", 6)
+	if len(parts) != 6 || parts[5] == "" {
+		return "", false
+	}
+	resource := parts[5]
+	cut := max(strings.LastIndexByte(resource, '/'), strings.LastIndexByte(resource, ':'))
+	seg := resource[cut+1:]
+	if seg == "" {
+		return "", false
+	}
+	return seg, true
+}
+
 // SummaryHead is the first line of a message, for the Summary column.
 func SummaryHead(message string) string {
 	if i := strings.IndexByte(message, '\n'); i >= 0 {

@@ -43,6 +43,9 @@ func (s *ListScreen) Restore(h Host, entry *ListCacheEntry) tea.Cmd {
 		s.IDIndex[id] = i
 		s.RefIndex[Ref{Scope: s.ScopeAt(h, i), Identifier: id}] = i
 	}
+	// A cache restore brings fresh data: stale markers from the previous visit
+	// are no longer relevant.
+	s.StaleIDs = nil
 	s.Rows = s.buildRows(h)
 	s.setTable(h, s.VisibleColumns(), s.Rows)
 	s.Tbl.SetCursor(0)
