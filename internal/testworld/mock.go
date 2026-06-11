@@ -148,7 +148,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "dynamodb":
 		return signingName, signingName, region
 	case "monitoring":
 		// CloudWatch's signing name is "monitoring"; the app's service id is
@@ -171,6 +171,8 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "cloudwatch", signingName, region
 	case "DescribeInstanceInformation", "StartSession":
 		return "ssm", signingName, region
+	case "DescribeTable", "Query", "Scan", "PutItem", "DeleteItem", "GetItem":
+		return "dynamodb", signingName, region
 	default:
 		return signingName, signingName, region
 	}
@@ -238,6 +240,18 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.describeInstanceInformation(w, world, region, params)
 	case "ssm.StartSession":
 		return s.startSSMSession(w, world, region, params)
+	case "dynamodb.DescribeTable":
+		return s.dynamoDescribeTable(w, world, region, params)
+	case "dynamodb.Query":
+		return s.dynamoQuery(w, world, region, params)
+	case "dynamodb.Scan":
+		return s.dynamoScan(w, world, region, params)
+	case "dynamodb.PutItem":
+		return s.dynamoPutItem(w, world, region, params)
+	case "dynamodb.DeleteItem":
+		return s.dynamoDeleteItem(w, world, region, params)
+	case "dynamodb.GetItem":
+		return s.dynamoGetItem(w, world, region, params)
 	case "ssooidc.RegisterClient":
 		return s.oidcRegisterClient(w, params)
 	case "ssooidc.StartDeviceAuthorization":

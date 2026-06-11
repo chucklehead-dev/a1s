@@ -244,6 +244,15 @@ func Generate(opts GenerateOptions) (World, error) {
 		// and log-stream flows.
 		addDemoLambdaType(&world, rng)
 	}
+	// Seed DynamoDB table fixtures whenever the world includes
+	// AWS::DynamoDB::Table — the DynamoDB viewer's integration test needs
+	// query/scan/mutate fixtures in the mock.
+	for _, rt := range world.ResourceTypes {
+		if rt.TypeName == "AWS::DynamoDB::Table" {
+			addDynamoTableFixtures(&world, world.Regions[0])
+			break
+		}
+	}
 	world.Config = buildConfig(world)
 	if len(world.Regions) > 1 {
 		world.Oracle.ActiveScope = "mock-group"
@@ -339,6 +348,66 @@ func addDemoLambdaType(world *World, rng *rand.Rand) {
 			ExecutedVersion: "$LATEST",
 		})
 	}
+}
+
+// addDynamoTableFixtures seeds a representative DynamoDB table with items and a
+// GSI into the world for the DynamoDB viewer integration tests. It also
+// registers "dynamodb" in AllowedServices and populates Oracle.DynamoTables.
+// Called whenever the world includes AWS::DynamoDB::Table.
+func addDynamoTableFixtures(world *World, region string) {
+	tableName := "mock-items"
+	fixture := DynamoTableFixture{
+		Region:    region,
+		TableName: tableName,
+		PK:        "pk",
+		PKType:    "S",
+		SK:        "sk",
+		SKType:    "S",
+		GSIs: []DynamoGSIFixture{
+			{Name: "gsi-by-type", PK: "itemType", PKType: "S"},
+		},
+		Items: []DynamoItemFixture{
+			{Attrs: map[string]any{
+				"pk":       map[string]any{"S": "user#1"},
+				"sk":       map[string]any{"S": "profile"},
+				"name":     map[string]any{"S": "Alice"},
+				"itemType": map[string]any{"S": "user"},
+				"status":   map[string]any{"S": "active"},
+			}},
+			{Attrs: map[string]any{
+				"pk":       map[string]any{"S": "user#1"},
+				"sk":       map[string]any{"S": "settings"},
+				"theme":    map[string]any{"S": "dark"},
+				"itemType": map[string]any{"S": "settings"},
+			}},
+			{Attrs: map[string]any{
+				"pk":       map[string]any{"S": "user#2"},
+				"sk":       map[string]any{"S": "profile"},
+				"name":     map[string]any{"S": "Bob"},
+				"itemType": map[string]any{"S": "user"},
+				"status":   map[string]any{"S": "inactive"},
+			}},
+		},
+	}
+	world.DynamoTables = append(world.DynamoTables, fixture)
+	// Make dynamodb reachable through the mock's allowed-service gate.
+	found := false
+	for _, svc := range world.AWSMock.AllowedServices {
+		if svc == "dynamodb" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		world.AWSMock.AllowedServices = append(world.AWSMock.AllowedServices, "dynamodb")
+	}
+	// Oracle for integration assertions.
+	world.Oracle.DynamoTables = append(world.Oracle.DynamoTables, DynamoTableOracle{
+		TableName: tableName,
+		PK:        "pk",
+		SK:        "sk",
+		ItemKeys:  []string{"user#1", "user#1", "user#2"}, // PK values in fixture order
+	})
 }
 
 // SchemalessTypeName is the synthetic registry type ProvisioningVariants

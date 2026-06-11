@@ -269,6 +269,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		render: overlayRenderFullBody,
 		// filterActive nil: read-only viewport, no text entry.
 	},
+	overlayDynamo: {
+		get:   func(m *model) screenController { return dynamoAdapter{m} },
+		label: "dynamodb",
+		// filterActive: typing in the query form must not trigger global single-char
+		// hotkeys.
+		filterActive: func(m *model) bool { return m.dynamoViewer.TextEntryFocused() },
+		render:       overlayRenderFullBody,
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

@@ -22,6 +22,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/invoke"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 )
 
 // serviceActions is the flat registry table. Order is help-display and
@@ -84,6 +85,41 @@ var serviceActions = []ServiceAction{
 		// No Section: copy-identifier's help row lives in the Resource Table
 		// section (km.Copy), not a service section, so it stays there.
 	},
+
+	// --- DynamoDB: query-first viewer/editor ---
+	//
+	// Entry key: enter (km.Select) on AWS::DynamoDB::Table rows in the list screen.
+	// This refines "select" for the table type — it is NOT an override of the
+	// global select meaning; on DynamoDB table rows select means "open viewer".
+	// No sign-off required per §5: "enter as drill into the type's primary
+	// surface is the spine… only one type's surface is ever live."
+	{
+		KeyFor: func(km keyMap) key.Binding { return km.Select },
+		Applies: func(m *model, typeName string) bool {
+			return typeName == svcdynamo.TargetTypeName && m.state == screenResourceList
+		},
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchDynamoViewer() },
+		Section:  "DynamoDB",
+		HelpNote: "DynamoDB table rows only",
+	},
+}
+
+// dispatchDynamoViewer opens the DynamoDB table viewer for the selected row.
+// It resolves the origin-scope DynamoDB client and opens the overlayDynamo
+// overlay. A no-op when no row is selected.
+func (m *model) dispatchDynamoViewer() (tea.Cmd, bool) {
+	if m.aws == nil || m.browse.List.SelectedID() == "" {
+		return nil, false
+	}
+	tableName := m.browse.List.SelectedID()
+	if m.aws == nil {
+		return nil, false
+	}
+	client := m.aws.dynamoSDKClient()
+	sess := svcdynamo.NewSession(client, tableName)
+	m.overlay = overlayDynamo
+	m.propagateSize()
+	return m.dynamoViewer.Open(m, sess), true
 }
 
 // logCapableType mirrors the pre-port logStreamAvailable type gate: a type with

@@ -9,6 +9,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
 	"time"
@@ -65,6 +66,7 @@ const (
 	overlaySession
 	overlayInvoke
 	overlayHelp
+	overlayDynamo
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -94,7 +96,8 @@ type model struct {
 	streams             streams.Component  // the streams cluster (internal/app/streams): event pane + trail limiter
 	metrics             metrics.Component  // the metrics cluster (internal/app/metrics): CloudWatch metrics pane
 	sessions            sessions.Component // the sessions cluster (internal/app/sessions): SSM session modal + plugin handoff
-	lambdaInvoke        invoke.Component   // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
+	lambdaInvoke        invoke.Component      // the invoke cluster (internal/app/invoke): Lambda payload editor + confirm + result
+	dynamoViewer        svcdynamo.Component   // the DynamoDB cluster (internal/app/svc/dynamodb): table viewer + item editor
 	typeStore           *typecache.Cache   // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache  // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
@@ -202,6 +205,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.lambdaInvoke = invoke.New(invoke.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.dynamoViewer = svcdynamo.New(svcdynamo.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

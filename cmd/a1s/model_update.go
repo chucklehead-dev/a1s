@@ -8,6 +8,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	"log"
 
 	"charm.land/bubbles/v2/key"
@@ -129,6 +130,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case resumeSessionMsg:
 		return m, m.handleResumeSession()
+
+	case svcdynamo.SchemaReadyMsg:
+		return m, m.dynamoViewer.HandleSchemaReady(&m, msg)
+
+	case svcdynamo.QueryPageMsg:
+		return m, m.dynamoViewer.HandleQueryPage(&m, msg)
+
+	case svcdynamo.ScanPageMsg:
+		return m, m.dynamoViewer.HandleScanPage(&m, msg)
+
+	case svcdynamo.PutItemResultMsg:
+		return m, m.dynamoViewer.HandlePutItemResult(&m, msg)
+
+	case svcdynamo.EditorClosedMsg:
+		return m, m.dynamoViewer.HandleEditorClosed(&m, msg)
 	}
 
 	if cmd, handled := m.handleMutateMessages(msg); handled {

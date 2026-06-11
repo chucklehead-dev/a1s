@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
@@ -51,6 +52,11 @@ type awsSession struct {
 	ssmKey    clientKey
 	lam       *lambda.Client
 	lamKey    clientKey
+
+	// --- DynamoDB (service wave: DynamoDB viewer/editor) ---
+	dynamo    *dynamodb.Client
+	dynamoKey clientKey
+	// --- end DynamoDB ---
 }
 
 // clientKey captures the inputs a memoized client was built from, so an
