@@ -21,6 +21,7 @@ type mutationWaiter = awsclient.MutationWaiter
 type logEventsLister = awsclient.LogEventsLister
 type trailEventsLister = awsclient.TrailEventsLister
 type liveTailStarter = awsclient.LiveTailStarter
+type metricsGetter = awsclient.MetricsGetter
 type ssmSessionAPI = awsclient.SSMSessionAPI
 
 func resourceTypeItems(types []awsclient.ResourceType) []list.Item {
@@ -63,6 +64,10 @@ func (s *awsSession) liveTailStarter() liveTailStarter {
 	return awsclient.CWLLiveTailStarter{Logs: s.cwlClient(), Region: s.region, AccountID: s.accountID}
 }
 
+func (s *awsSession) metricsGetter() metricsGetter {
+	return awsclient.CWMetricsGetter{CW: s.cwClient()}
+}
+
 func (s *awsSession) ssmSessions() ssmSessionAPI {
 	return awsclient.SSMSessionClient{SSM: s.ssmClient()}
 }
@@ -82,6 +87,7 @@ type providers struct {
 	logEvents func(*awsSession) logEventsLister
 	trail     func(*awsSession) trailEventsLister
 	liveTail  func(*awsSession) liveTailStarter
+	metrics   func(*awsSession) metricsGetter
 	ssm       func(*awsSession) ssmSessionAPI
 }
 
@@ -165,6 +171,10 @@ func (m *model) trailEventsLister() trailEventsLister {
 
 func (m *model) liveTailStarter() liveTailStarter {
 	return resolveActive(m, m.providers.liveTail, (*contexts.RegionRuntime).LiveTailStarter, (*awsSession).liveTailStarter, false)
+}
+
+func (m *model) metricsGetter() metricsGetter {
+	return resolveActive(m, m.providers.metrics, (*contexts.RegionRuntime).MetricsGetter, (*awsSession).metricsGetter, false)
 }
 
 func (m *model) ssmSessions() ssmSessionAPI {

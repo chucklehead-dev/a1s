@@ -119,6 +119,10 @@ func (m *model) liveTailStarterForScope(scope browseScope) (liveTailStarter, err
 	return resolveForScope(m, scope, m.providers.liveTail, (*contexts.RegionRuntime).LiveTailStarter, m.liveTailStarter)
 }
 
+func (m *model) metricsGetterForScope(scope browseScope) (metricsGetter, error) {
+	return resolveForScope(m, scope, m.providers.metrics, (*contexts.RegionRuntime).MetricsGetter, m.metricsGetter)
+}
+
 func (m *model) ssmSessionsForScope(scope browseScope) (ssmSessionAPI, error) {
 	return resolveForScope(m, scope, m.providers.ssm, (*contexts.RegionRuntime).SSMSessions, m.ssmSessions)
 }

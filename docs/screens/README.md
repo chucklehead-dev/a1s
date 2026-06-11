@@ -38,6 +38,7 @@ Overlay surfaces (mirrors `overlayRegistry` in `cmd/a1s/registry.go`, in
 - [`overlayRelated`](related.md)
 - [`overlayPeek`](peek.md)
 - [`overlayEventStream`](streams.md)
+- [`overlayMetrics`](metrics.md)
 - [`overlaySession`](session.md)
 
 ## Maintenance Rules

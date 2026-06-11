@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
@@ -41,6 +42,8 @@ type awsSession struct {
 	cfnKey    clientKey
 	cwl       *cloudwatchlogs.Client
 	cwlKey    clientKey
+	cw        *cloudwatch.Client
+	cwKey     clientKey
 	ct        *cloudtrail.Client
 	ctKey     clientKey
 	ssm       *ssm.Client
@@ -158,6 +161,23 @@ func (s *awsSession) cwlClient() *cloudwatchlogs.Client {
 		s.cwlKey = key
 	}
 	return s.cwl
+}
+
+// cwClient returns the CloudWatch (metrics) client for the current (creds,
+// region), rebuilding + memoizing it only when those inputs change.
+func (s *awsSession) cwClient() *cloudwatch.Client {
+	key := newClientKey(s.creds, s.region)
+	if s.cw == nil || s.cwKey != key {
+		opts := cloudwatch.Options{
+			Region:      s.region,
+			Credentials: s.creds,
+			RetryMode:   aws.RetryModeAdaptive,
+		}
+		applyBaseEndpoint(&opts.BaseEndpoint, "CLOUDWATCH")
+		s.cw = cloudwatch.New(opts)
+		s.cwKey = key
+	}
+	return s.cw
 }
 
 // ctClient returns the CloudTrail client for the current (creds, region),

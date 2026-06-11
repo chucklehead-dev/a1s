@@ -36,15 +36,17 @@ func (a listScreenAdapter) view(m *model) string { return m.browse.List.View(m) 
 func (a listScreenAdapter) setSize(w, h int)     { a.m.browse.List.SetSize(w, h) }
 func (a listScreenAdapter) helpBindings(m *model) []key.Binding {
 	bindings := append(m.browse.List.HelpBindings(m), m.streamHelpBindings()...)
+	bindings = append(bindings, m.metricsHelpBindings()...)
 	return append(bindings, m.sessionHelpBindings()...)
 }
 
-// helpLayout appends the event-stream and SSM-session hotkeys app-side: the
-// streams/sessions clusters own the type gates, so the browse package stays
-// unaware of them.
+// helpLayout appends the event-stream, metrics, and SSM-session hotkeys
+// app-side: the streams/metrics/sessions clusters own the type gates, so the
+// browse package stays unaware of them.
 func (a listScreenAdapter) helpLayout(m *model) helpLayout {
 	layout := m.browse.List.HelpLayout(m)
 	layout.Header = append(layout.Header, m.streamHelpBindings()...)
+	layout.Header = append(layout.Header, m.metricsHelpBindings()...)
 	layout.Header = append(layout.Header, m.sessionHelpBindings()...)
 	return layout
 }

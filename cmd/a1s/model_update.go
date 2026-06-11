@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+	"github.com/chucklehead-dev/a1s/internal/app/metrics"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
@@ -89,6 +90,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// (events + scope key + region) to flag stale loaded rows.
 		m.streams.HandleWatchEvents(msg)
 		return m, nil
+
+	case metrics.SeriesMsg:
+		// Handled at the top level like other async results; the pane's own
+		// generation (bumped on open/refresh/range-change/close) is the
+		// stale-guard.
+		return m, m.metrics.HandleSeries(&m, msg)
 
 	case sessions.VerifiedMsg:
 		// Handled at the top level like other async results; the modal's own
@@ -348,6 +355,14 @@ func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			// CloudTrail history is available on any selected list row.
 			if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
 				return m.openTrailStream(), true
+			}
+		case key.Matches(msg, m.browse.Session.Keys.Metrics):
+			// The metrics pane is gated to catalogued types; on an
+			// uncatalogued type openMetrics is a no-op with a status note, so
+			// `M` is handled either way (no fall-through to a list binding —
+			// `M` is unbound on the table).
+			if m.state == screenResourceList && m.browse.List.SelectedID() != "" {
+				return m.openMetrics(), true
 			}
 		case key.Matches(msg, m.browse.Session.Keys.Session):
 			// SSM sessions are gated to AWS::EC2::Instance rows; elsewhere
