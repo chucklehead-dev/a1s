@@ -108,7 +108,13 @@ type World struct {
 	// Invoke is synchronous-by-design; there is no polling or WatchEventsMsg
 	// handoff (see docs/ARCHITECTURE.md "Mutations are asynchronous").
 	LambdaFunctions []LambdaFunctionFixture `json:"lambdaFunctions,omitempty"`
-	Errors          []MockError             `json:"errors,omitempty"`
+	// S3Buckets back the svc/s3 object browser: ListObjectsV2 (prefix/delimiter),
+	// HeadObject, GetObject, PutObject, DeleteObjects, and the multipart family.
+	// Each bucket carries seeded objects (key/body/content-type) so a prefix
+	// listing yields CommonPrefixes folders + objects. Presigning is client-side
+	// (no request reaches the mock).
+	S3Buckets []S3BucketFixture `json:"s3Buckets,omitempty"`
+	Errors    []MockError       `json:"errors,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -266,6 +272,22 @@ type LambdaFunctionFixture struct {
 	FunctionName    string `json:"functionName"`
 	FunctionError   string `json:"functionError,omitempty"`
 	ExecutedVersion string `json:"executedVersion,omitempty"`
+}
+
+// S3BucketFixture seeds one S3 bucket with objects for the object browser.
+type S3BucketFixture struct {
+	Region  string            `json:"region"`
+	Name    string            `json:"name"`
+	Objects []S3ObjectFixture `json:"objects,omitempty"`
+}
+
+// S3ObjectFixture is one seeded object. Body is the literal content; ETag is a
+// deterministic stand-in (the mock does not compute real MD5s).
+type S3ObjectFixture struct {
+	Key          string `json:"key"`
+	Body         string `json:"body"`
+	ContentType  string `json:"contentType,omitempty"`
+	StorageClass string `json:"storageClass,omitempty"`
 }
 
 type MockError struct {

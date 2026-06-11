@@ -116,7 +116,7 @@ func Generate(opts GenerateOptions) (World, error) {
 			// event-stream pane and the scope change watch; cloudwatch for the
 			// metrics pane; lambda for Lambda invoke; browse-only runs simply
 			// never call them.
-			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch", "lambda"},
+			AllowedServices: []string{"sts", "cloudformation", "cloudcontrol", "ssooidc", "sso", "account", "logs", "cloudtrail", "cloudwatch", "lambda", "s3"},
 			ExpectedCalls: []ExpectedCall{
 				{Service: "sts", Operation: "GetCallerIdentity", Min: 1},
 				{Service: "cloudformation", Operation: "DescribeType", Min: 1},
