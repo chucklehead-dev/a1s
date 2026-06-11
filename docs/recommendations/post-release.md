@@ -1,5 +1,9 @@
 # Post-release backlog (v1.1 candidates)
 
+SHIPPED in v1.1 (2026-06-11): items 1 (bulk tag editor), 2 (SSM sessions —
+key `!`, shells + port-forwarding, terraform/live-ssm-fixture stack), and
+3 (IAM policy pretty-printing). Remaining numbering kept for reference.
+
 Maintainer-approved queue, ordered. Each item names its prerequisite machinery
 (all landing in v1), so these are consumers, not redesigns.
 
