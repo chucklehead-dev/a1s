@@ -783,3 +783,18 @@ export const screenName = extract<ScreenName>((state) => {
   const frame = rows.join("\n");
   return inferScreen(frame, rows);
 });
+
+// frameSettled reports whether the capture shows a complete shell surface:
+// the fixed header (a row starting with "Scope:") AND a closed body box
+// (both the top "┌" and bottom "└" border rows visible). Mid-repaint
+// captures — resize tears, half-painted overlays, borders scrolled out of
+// view — fail this check, so oracle CONTENT properties guard on it and only
+// assert against frames the app finished drawing. Process/termination/safety
+// properties must NOT use it: those hold on every frame, settled or not.
+export function frameSettled(): boolean {
+  const rows = surface.current.rows;
+  const hasHeader = rows.some((row) => row.trimStart().startsWith("Scope:"));
+  const hasBodyTop = rows.some((row) => row.trimStart().startsWith("┌"));
+  const hasBodyBottom = rows.some((row) => row.trimStart().startsWith("└"));
+  return hasHeader && hasBodyTop && hasBodyBottom;
+}

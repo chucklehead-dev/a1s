@@ -1,4 +1,4 @@
-import { surface } from "./extractors.ts";
+import { frameSettled, surface } from "./extractors.ts";
 import { currentRunConfig } from "./runconfig.ts";
 
 declare const process: { env: Record<string, string | undefined> };
@@ -49,6 +49,7 @@ function readFile(path: string): string {
 export function visibleIdentifiersComeFromOracle(): boolean {
   const oracle = loadOracle();
   if (!oracle) return true;
+  if (!frameSettled()) return true;
   // Only browser surfaces show resource identifiers. Other screens (the
   // columns picker in particular, whose rows are COLUMN NAMES and include
   // the literal "Identifier" header the list extractor anchors on) would
@@ -86,6 +87,7 @@ function matchesKnownIdentifier(known: Set<string>, identifier: string): boolean
 export function visibleBrowserTypeMatchesOracle(): boolean {
   const oracle = loadOracle();
   if (!oracle) return true;
+  if (!frameSettled()) return true;
   const current = surface.current;
   if (current.screen !== "resource-list" && current.screen !== "resource-detail") {
     return true;
@@ -104,7 +106,9 @@ export function visibleBrowserTypeMatchesOracle(): boolean {
 
 export function columnPickerMentionsOracleColumns(): boolean {
   const oracle = loadOracle();
-  if (!oracle || surface.current.screen !== "columns") return true;
+  if (!oracle) return true;
+  if (!frameSettled()) return true;
+  if (surface.current.screen !== "columns") return true;
   const visible = new Set([
     ...surface.current.columns.available,
     ...surface.current.columns.selected,
