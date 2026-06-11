@@ -111,10 +111,8 @@ export AWS_ENDPOINT_URL_CLOUDCONTROL="$base_url"
 export AWS_ENDPOINT_URL_CLOUDFORMATION="$base_url"
 # The mock also models sso-oidc (RegisterClient, StartDeviceAuthorization,
 # CreateToken) and the sso portal (ListAccounts, ListAccountRoles) for
-# credential-creation demo flows. NOTE: the app currently constructs its SSO
-# clients directly (ssooidc.New/sso.New with no BaseEndpoint), which bypasses
-# these env vars — they only take effect once the app resolves SSO endpoints
-# from the environment (config.LoadDefaultConfig or explicit BaseEndpoint).
+# credential-creation demo flows. The app's SSO client construction
+# (contexts.NewSSOClientFromCreds) honors these via awsclient.ApplyBaseEndpoint.
 export AWS_ENDPOINT_URL_SSO_OIDC="$base_url"
 export AWS_ENDPOINT_URL_SSO="$base_url"
 export AWS_IGNORE_CONFIGURED_ENDPOINT_URLS="false"
