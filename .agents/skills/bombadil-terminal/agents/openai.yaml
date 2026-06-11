@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bombadil Terminal"
+  short_description: "Terminal UI fuzzing workflow"
+  default_prompt: "Use $bombadil-terminal to diagnose this Bombadil terminal trace."

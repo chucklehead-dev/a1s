@@ -212,6 +212,57 @@ var viewCases = []viewCase{
 		}
 		return step(m, pageMsg(m, ids, props))
 	}},
+	{"list", "sorted_asc", func(t *testing.T) model {
+		// Digit 3 addresses the second data column (State): ascending sort
+		// reorders the displayed rows (pending < running < stopped) and the
+		// header shows the ↑ indicator on State.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.browse.List.Cols = []string{"Arn", "State"}
+		m.propagateSize()
+		m.browse.List.Reset()
+		ids := []string{"i-aaa", "i-bbb", "i-ccc"}
+		props := []string{
+			`{"InstanceId":"i-aaa","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-aaa","State":"stopped"}`,
+			`{"InstanceId":"i-bbb","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-bbb","State":"running"}`,
+			`{"InstanceId":"i-ccc","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-ccc","State":"pending"}`,
+		}
+		m = step(m, pageMsg(m, ids, props))
+		return step(m, hotkey('3'))
+	}},
+	{"list", "sorted_desc", func(t *testing.T) model {
+		// A second press flips to descending: order reverses and the header
+		// indicator flips to ↓.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.browse.List.Cols = []string{"Arn", "State"}
+		m.propagateSize()
+		m.browse.List.Reset()
+		ids := []string{"i-aaa", "i-bbb", "i-ccc"}
+		props := []string{
+			`{"InstanceId":"i-aaa","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-aaa","State":"stopped"}`,
+			`{"InstanceId":"i-bbb","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-bbb","State":"running"}`,
+			`{"InstanceId":"i-ccc","Arn":"arn:aws:ec2:us-east-1:111111111111:instance/i-ccc","State":"pending"}`,
+		}
+		m = step(m, pageMsg(m, ids, props))
+		return drive(m, hotkey('3'), hotkey('3'))
+	}},
+	{"list", "tag_column", func(t *testing.T) model {
+		// A tag:Team column renders tag values from both CloudFormation Tags
+		// shapes; the row without the tag keeps a sparse empty cell.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.browse.List.Cols = []string{"tag:Team", "State"}
+		m.propagateSize()
+		m.browse.List.Reset()
+		ids := []string{"i-list", "i-map", "i-bare"}
+		props := []string{
+			`{"InstanceId":"i-list","State":"running","Tags":[{"Key":"Team","Value":"core"}]}`,
+			`{"InstanceId":"i-map","State":"stopped","Tags":{"Team":"infra"}}`,
+			`{"InstanceId":"i-bare","State":"pending"}`,
+		}
+		return step(m, pageMsg(m, ids, props))
+	}},
 	{"list", "long_value", func(t *testing.T) model {
 		// A very long Arn exercises column truncation by the table at width 100.
 		m := withSession(newTestModel(t))
@@ -350,6 +401,17 @@ var viewCases = []viewCase{
 		m.browse.Columns.Open(available, nil)
 		m.propagateSize()
 		return m
+	}},
+	{"columns", "tag_form", func(t *testing.T) model {
+		// The t tag-key form over the picker: typed key text and the
+		// add/cancel help line.
+		m := withSession(newTestModel(t))
+		m.state = screenResourceList
+		m.overlay = overlayColumns
+		m.browse.Columns.Open([]string{"Arn", "State"}, []string{"Arn"})
+		m.propagateSize()
+		m = step(m, hotkey('t'))
+		return typeChars(m, "Team")
 	}},
 	{"columns", "schema_unavailable", func(t *testing.T) model {
 		// When the schema can't load, the picker falls back to observed columns

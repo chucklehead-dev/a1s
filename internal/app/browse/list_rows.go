@@ -78,12 +78,24 @@ func buildRowWithOrigin(id, listRaw string, cols []string, lookup detailLookup, 
 			raw = detail
 		}
 	}
-	vals := props.ParsePropsKeys(&raw, PropertyColumns(cols))
+	vals := props.ParsePropsKeys(&raw, plainPropertyColumns(cols))
+	var tags map[string]string
+	tagsParsed := false
 	row := make(table.Row, 0, len(cols)+1)
 	row = append(row, id)
 	for _, k := range cols {
 		if v, ok := MetadataValue(origin, k); ok {
 			row = append(row, v)
+			continue
+		}
+		if IsTagColumn(k) {
+			// Parse the Tags property once per row, lazily (most types have
+			// no tag columns selected). Sparse until detail lands, like ARN.
+			if !tagsParsed {
+				tags = props.TagValues(raw)
+				tagsParsed = true
+			}
+			row = append(row, tags[TagColumnKey(k)])
 			continue
 		}
 		row = append(row, vals[k])
@@ -184,7 +196,7 @@ func (s *ListScreen) setTable(h Host, cols []table.Column, rows []table.Row) {
 	}
 	s.clampColumnOffset()
 	window := s.columnWindow()
-	indexes := s.filteredRowIndexes(window, rows)
+	indexes := s.displayedRowIndexes(window, rows)
 	s.Tbl.SetData(window.columns, s.visibleRowsForIndexes(rows, window, indexes), s.rowKeysForIndexes(h, indexes))
 }
 

@@ -696,7 +696,11 @@ func valueForProperty(doc CorpusType, name string, rng *rand.Rand, id, region st
 		return rng.Intn(2) == 0
 	case "array":
 		if strings.EqualFold(name, "Tags") {
-			return []map[string]string{{"Key": "Name", "Value": id}}
+			// Two deterministic tags so tag columns (tag:Name, tag:Env) have
+			// demonstrable values in generated/demo worlds. Env derives from
+			// the id (not the rng) so adding it never shifts other draws.
+			env := []string{"prod", "staging", "dev"}[len(id)%3]
+			return []map[string]string{{"Key": "Name", "Value": id}, {"Key": "Env", "Value": env}}
 		}
 		return []any{fmt.Sprintf("%s-item", strings.ToLower(name))}
 	case "object":
@@ -817,7 +821,7 @@ func buildConfig(world World) ConfigFiles {
 			cfg.ResourceTypeAliases[rt.Alias] = rt.TypeName
 		}
 	}
-	cfg.Columns = map[string][]string{world.ResourceTypes[0].TypeName: append([]string(nil), world.Oracle.ExpectedColumns...)}
+	cfg.Views = map[string]config.View{world.ResourceTypes[0].TypeName: {Columns: append([]string(nil), world.Oracle.ExpectedColumns...)}}
 	cfg.Fetch.PageSize = 2
 	cfg.Fetch.PrefetchPages = 0
 	cfg.Fetch.PrefetchAhead = 2

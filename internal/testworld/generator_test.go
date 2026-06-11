@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"hegel.dev/go/hegel"
+
+	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
 func TestLoadCorpusFiltersBombadilSafeTypes(t *testing.T) {
@@ -93,6 +95,35 @@ func TestDemoProfilePrefersPhotogenicTypes(t *testing.T) {
 		if world.Oracle.ActiveType != "AWS::S3::Bucket" {
 			t.Errorf("seed %d active type = %q, want the preferred AWS::S3::Bucket", seed, world.Oracle.ActiveType)
 		}
+	}
+}
+
+// TestGeneratedDetailsCarryTagColumns: generated worlds (demo included) give
+// Tags-bearing types two deterministic tags — Name (the identifier) and Env —
+// in the CloudFormation list form, so tag columns (tag:Name, tag:Env) have
+// demonstrable values when browsing a testworld/demo world.
+func TestGeneratedDetailsCarryTagColumns(t *testing.T) {
+	dir := writeMiniCorpus(t)
+	world, err := Generate(GenerateOptions{Seed: 3, Profile: ProfileDemo, CorpusDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagged := 0
+	for _, detail := range world.Details {
+		tags := props.TagValues(detail.Properties)
+		if tags == nil {
+			continue
+		}
+		tagged++
+		if tags["Name"] != detail.Identifier {
+			t.Fatalf("tag Name = %q, want identifier %q", tags["Name"], detail.Identifier)
+		}
+		if env := tags["Env"]; env != "prod" && env != "staging" && env != "dev" {
+			t.Fatalf("tag Env = %q, want one of prod/staging/dev", env)
+		}
+	}
+	if tagged == 0 {
+		t.Fatal("no generated detail carried tags; the mini corpus types all have Tags")
 	}
 }
 

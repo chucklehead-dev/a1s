@@ -260,6 +260,10 @@ var (
 		key.WithKeys("up", "down", "left", "right", "h", "j", "k", "l"),
 		key.WithHelp("↑/↓/←/→ h/j/k/l", "scroll"),
 	)
+	RowSort = key.NewBinding(
+		key.WithKeys("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+		key.WithHelp("1-0", "sort"),
+	)
 	ResourceYAML = key.NewBinding(
 		key.WithKeys("y"),
 		key.WithHelp("y", "YAML"),

@@ -8,6 +8,7 @@ package props
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -239,6 +240,41 @@ func TestParsePropsKeysRecursiveLookupProperty(t *testing.T) {
 		if got[key] != val {
 			ht.Fatalf("recursive lookup depth=%d key=%q: got=%q want=%q\nraw=%s",
 				depth, key, got[key], val, raw)
+		}
+	})
+}
+
+// Tag property: the two CloudFormation tag shapes are interchangeable —
+// TagValues extracts the SAME map from the [{"Key":k,"Value":v}] list form
+// and the {k: v} map form, for any drawn tag set. Keys are drawn distinct
+// (the map form dedupes by construction; the list form must agree).
+func TestTagValuesListAndMapFormsAgreeProperty(t *testing.T) {
+	hegel.Test(t, func(ht *hegel.T) {
+		tags := hegel.Draw(ht, hegel.Maps(
+			hegel.Text().MinSize(1).MaxSize(8).Alphabet(keyAlpha),
+			hegel.Text().MinSize(0).MaxSize(8).Alphabet(alphaChars+digitChars),
+		).MinSize(1).MaxSize(6))
+
+		list := make([]map[string]string, 0, len(tags))
+		for k, v := range tags {
+			list = append(list, map[string]string{"Key": k, "Value": v})
+		}
+		listRaw, err := json.Marshal(map[string]any{"Tags": list})
+		if err != nil {
+			ht.Fatalf("marshal list form: %v", err)
+		}
+		mapRaw, err := json.Marshal(map[string]any{"Tags": tags})
+		if err != nil {
+			ht.Fatalf("marshal map form: %v", err)
+		}
+
+		fromList := TagValues(string(listRaw))
+		fromMap := TagValues(string(mapRaw))
+		if !maps.Equal(fromList, fromMap) {
+			ht.Fatalf("forms disagree:\n list: %#v\n map:  %#v\n tags: %#v", fromList, fromMap, tags)
+		}
+		if !maps.Equal(fromList, tags) {
+			ht.Fatalf("extracted tags != input: got %#v want %#v", fromList, tags)
 		}
 	})
 }

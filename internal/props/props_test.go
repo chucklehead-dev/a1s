@@ -77,6 +77,65 @@ func TestParsePropsKeys(t *testing.T) {
 	}
 }
 
+// TestTagValues exercises tag extraction across both CloudFormation tag
+// shapes (list of {Key,Value} objects, plain map), the case-insensitive Tags
+// property lookup, the case-sensitive tag keys, and the miss paths.
+func TestTagValues(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want map[string]string
+	}{
+		{
+			name: "list form",
+			raw:  `{"BucketName":"b","Tags":[{"Key":"Team","Value":"core"},{"Key":"Env","Value":"prod"}]}`,
+			want: map[string]string{"Team": "core", "Env": "prod"},
+		},
+		{
+			name: "map form",
+			raw:  `{"Tags":{"Team":"core","Env":"prod"}}`,
+			want: map[string]string{"Team": "core", "Env": "prod"},
+		},
+		{
+			name: "lowercase tags property and field names",
+			raw:  `{"tags":[{"key":"Team","value":"core"}]}`,
+			want: map[string]string{"Team": "core"},
+		},
+		{
+			name: "nested tags property",
+			raw:  `{"Spec":{"Tags":[{"Key":"Team","Value":"core"}]}}`,
+			want: map[string]string{"Team": "core"},
+		},
+		{
+			name: "tag keys stay case-sensitive",
+			raw:  `{"Tags":[{"Key":"team","Value":"lower"},{"Key":"Team","Value":"upper"}]}`,
+			want: map[string]string{"team": "lower", "Team": "upper"},
+		},
+		{
+			name: "non-string values render as cells",
+			raw:  `{"Tags":{"Count":3,"On":true}}`,
+			want: map[string]string{"Count": "3", "On": "true"},
+		},
+		{
+			name: "value-less list entries default empty",
+			raw:  `{"Tags":[{"Key":"Team"}]}`,
+			want: map[string]string{"Team": ""},
+		},
+		{name: "no tags property", raw: `{"BucketName":"b"}`, want: nil},
+		{name: "scalar tags property", raw: `{"Tags":"nope"}`, want: nil},
+		{name: "empty list", raw: `{"Tags":[]}`, want: nil},
+		{name: "malformed json", raw: `{not json`, want: nil},
+		{name: "empty raw", raw: ``, want: nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := TagValues(tc.raw); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("TagValues(%q) = %#v, want %#v", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestScalarString(t *testing.T) {
 	tests := []struct {
 		name string

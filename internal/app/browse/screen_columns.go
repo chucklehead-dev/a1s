@@ -11,6 +11,8 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
+	"github.com/chucklehead-dev/a1s/internal/tui/form"
+	tuimodal "github.com/chucklehead-dev/a1s/internal/tui/modal"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
@@ -26,11 +28,17 @@ const ImplicitIdentifierColumn = "Identifier"
 // The picker edits a working copy: enter saves (apply + persist + re-render),
 // esc discards. Keys: space toggles the current row, ctrl+space marks a range,
 // ctrl+\ clears marks, delete/backspace unmarks, shift+↑/↓ or K/J reorders rows,
-// enter saves, esc discards.
+// t opens the tag-key form (a tag column "tag:Key" joins the working copy
+// selected), enter saves, esc discards.
 type ColumnPicker struct {
 	Tbl     table.Model
 	Choices []Choice
-	w, h    int
+	// TagForm collects a tag key while TagEntry is set; enter adds the
+	// "tag:Key" column to the working copy (selected), esc cancels. Saving
+	// the picker persists it like any other selected column.
+	TagForm  form.Model
+	TagEntry bool
+	w, h     int
 }
 
 // Choice is one candidate column in the picker's working copy.
@@ -46,7 +54,8 @@ func NewColumnPicker() ColumnPicker {
 	styles.Header = styles.Header.Padding(0)
 	styles.Cell = styles.Cell.Padding(0)
 	return ColumnPicker{
-		Tbl: table.New(table.WithFocused(true), table.WithStyles(styles)),
+		Tbl:     table.New(table.WithFocused(true), table.WithStyles(styles)),
+		TagForm: form.New([]form.FieldSpec{{Name: tagKeyField, Placeholder: "Team"}}),
 	}
 }
 
@@ -55,6 +64,7 @@ func NewColumnPicker() ColumnPicker {
 func (s *ColumnPicker) Open(available, current []string) tea.Cmd {
 	s.Choices = buildColumnChoices(available, current)
 	s.Tbl.SetCursor(0)
+	s.closeTagEntry()
 	s.RebuildRows()
 	return nil
 }
@@ -106,15 +116,37 @@ func buildColumnChoices(available, current []string) []Choice {
 	return choices
 }
 
+// SetSize receives the BODY dimensions and sizes the picker for the centered
+// modal frame it renders inside (overlayRenderCenteredModal): the table gets
+// the modal's content width, and the height cap leaves room for the modal
+// title line, the hint line, their separators, and the frame borders.
 func (s *ColumnPicker) SetSize(w, h int) {
-	s.w, s.h = w, h
-	tableH := h - 2
-	if tableH < 1 {
-		tableH = 1
+	s.w, s.h = tuimodal.ContentWidth(w), h
+	s.Tbl.SetWidth(s.w)
+	inputW := s.w - 4
+	if inputW < 1 {
+		inputW = 1
 	}
-	s.Tbl.SetWidth(w)
-	s.Tbl.SetHeight(tableH)
+	s.TagForm.SetWidth(inputW)
 	s.RebuildRows()
+}
+
+// tableHeight is the working-copy table's render height: tall enough for the
+// header plus every choice row, capped so the whole modal (title + table +
+// hint + borders) still fits the body.
+func (s *ColumnPicker) tableHeight() int {
+	max := s.h - 4
+	if max < 2 {
+		max = 2 // bubbles table floor: header + one viewport line
+	}
+	want := len(s.Choices) + 1
+	if want > max {
+		want = max
+	}
+	if want < 2 {
+		want = 2
+	}
+	return want
 }
 
 func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
@@ -147,6 +179,9 @@ func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
 	}
 
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
+		if s.TagEntry {
+			return s.updateTagEntry(keyMsg)
+		}
 		if MarkRangeKey(keyMsg) {
 			s.markRangeToCursor()
 			return nil
@@ -166,6 +201,8 @@ func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
 		case "esc":
 			// Discard: working copy is thrown away by closing the overlay.
 			return h.GoBack()
+		case "t":
+			return s.openTagEntry()
 		case "delete", "backspace":
 			s.unmarkCurrent()
 			return nil
@@ -176,6 +213,10 @@ func (s *ColumnPicker) Update(h Host, msg tea.Msg) tea.Cmd {
 			s.move(1)
 			return nil
 		}
+	}
+	if s.TagEntry {
+		// Non-key messages (cursor blink) keep the form animated.
+		return s.TagForm.Update(msg)
 	}
 
 	var cmd tea.Cmd
@@ -218,6 +259,7 @@ func (s *ColumnPicker) RebuildRows() {
 		}
 		rows = append(rows, table.Row{cursorMark, mark, choice.Name, orderLabel})
 	}
+	s.Tbl.SetHeight(s.tableHeight())
 	tableview.ReplaceData(&s.Tbl, s.columns(), rows)
 }
 
@@ -372,17 +414,25 @@ var (
 // a/g/s/c hotkeys are not live under this overlay). help is unioned in by
 // helpKeyMap (rendered in shellFooter).
 func (s *ColumnPicker) HelpBindings(h Host) []key.Binding {
+	if s.TagEntry {
+		return []key.Binding{colTagAddHelpBinding, colTagCancelHelpBinding}
+	}
 	return []key.Binding{
 		h.Session().Keys.Up, h.Session().Keys.Down,
 		colMarkHelpBinding, colMarkRangeHelpBinding, colClearMarksHelpBinding,
-		colRemoveHelpBinding, colMoveUpHelpBinding, colMoveDownHelpBinding,
+		colRemoveHelpBinding, colTagHelpBinding, colMoveUpHelpBinding, colMoveDownHelpBinding,
 		colSaveHelpBinding, colCancelHelpBinding,
 	}
 }
 
 func (s *ColumnPicker) HelpLayout(h Host) keys.HelpLayout {
+	if s.TagEntry {
+		return keys.HelpLayout{
+			Header: []key.Binding{colTagAddHelpBinding, colTagCancelHelpBinding},
+		}
+	}
 	return keys.HelpLayout{
-		Header: []key.Binding{colRemoveHelpBinding, colSaveHelpBinding, colCancelHelpBinding},
+		Header: []key.Binding{colRemoveHelpBinding, colTagHelpBinding, colSaveHelpBinding, colCancelHelpBinding},
 		Footer: []key.Binding{
 			h.Session().Keys.Up, h.Session().Keys.Down,
 			colMarkHelpBinding, colMarkRangeHelpBinding, colClearMarksHelpBinding,
@@ -391,11 +441,24 @@ func (s *ColumnPicker) HelpLayout(h Host) keys.HelpLayout {
 	}
 }
 
+// View renders the picker's modal content. The first line is the modal
+// frame's title (tuimodal.TitleAndBody splits it off); the resource list
+// stays visible behind the centered box.
 func (s *ColumnPicker) View(h Host) string {
+	st := h.Session().Styles
+	if s.TagEntry {
+		return s.tagEntryView(st)
+	}
 	hintText := "Marked rows are visible columns. Reordering marked rows changes the rendered resource table order."
 	if s.w > 0 {
 		hintText = ansi.Truncate(hintText, s.w, "…")
 	}
-	hint := h.Session().Styles.Dim.Render(hintText)
-	return lipgloss.JoinVertical(lipgloss.Left, s.Tbl.View(), "", hint)
+	hint := st.Dim.Render(hintText)
+	return lipgloss.JoinVertical(lipgloss.Left,
+		st.Accent.Render("Columns"),
+		"",
+		s.Tbl.View(),
+		"",
+		hint,
+	)
 }

@@ -30,6 +30,12 @@ type ListScreen struct {
 	// needs to recompute visible keys without a live Host.
 	ScopeFallback Scope
 	FilterQuery   string
+	// SortColumn/SortDesc hold the local row sort ("" = arrival order); see
+	// list_sort.go. Persisted as the view definition's sortColumn through
+	// Host.SaveSort and re-seeded by SetSavedSort on view open. Deliberately
+	// not cleared by Reset so a refresh keeps the active sort.
+	SortColumn string
+	SortDesc   bool
 	// ShowGroupOrigins records grouped-listing mode for workflows and exports.
 	// Origin values render through selected metadata columns, not a table prefix.
 	ShowGroupOrigins bool
@@ -249,6 +255,10 @@ func (c *Component) UpdateList(h Host, msg tea.Msg) tea.Cmd {
 			s.ToggleCurrentMark(h)
 			return nil
 		}
+		if pos, ok := SortDigitKey(msg); ok {
+			s.CycleSort(h, pos)
+			return nil
+		}
 		switch msg.String() {
 		case "enter":
 			ref := s.SelectedRef(h)
@@ -312,7 +322,7 @@ func (s *ListScreen) HelpBindings(h Host) []key.Binding {
 		h.Session().Keys.Filter, h.Session().Keys.Refresh, h.Session().Keys.Columns, h.Session().Keys.Actions,
 		h.Session().Keys.Prefetch, h.Session().Keys.Save,
 		h.Session().Keys.Create, h.Session().Keys.Edit, h.Session().Keys.Delete,
-		keys.ResourceYAML, keys.RelatedRefs,
+		keys.ResourceYAML, keys.RelatedRefs, keys.RowSort,
 	}
 	if h.GroupListingErrors() > 0 {
 		bindings = append(bindings, h.Session().Keys.Errors)
@@ -340,7 +350,7 @@ func (s *ListScreen) HelpLayout(h Host) keys.HelpLayout {
 		Header: header,
 		Footer: []key.Binding{
 			keys.ResourceScroll, h.Session().Keys.Select, h.Session().Keys.Back, h.Session().Keys.Filter,
-			keys.ListFilter,
+			keys.ListFilter, keys.RowSort,
 			keys.RowMark, keys.RowMarkRange, keys.RowClearMarks,
 		},
 	}

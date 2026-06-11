@@ -1,9 +1,11 @@
 package main
 
 import (
-	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"reflect"
 	"testing"
+
+	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
 // TestColumnsForType_Default verifies that a type with no saved selection gets
@@ -24,7 +26,7 @@ func TestColumnsForType_Default(t *testing.T) {
 		t.Error("columnsForType returned a slice aliasing defaultColumns")
 	}
 
-	m.cfg.Columns = map[string][]string{"AWS::S3::Bucket": {"Arn", "DomainName"}}
+	m.cfg.Views = map[string]config.View{"AWS::S3::Bucket": {Columns: []string{"Arn", "DomainName"}}}
 	if saved := m.columnsForType("AWS::S3::Bucket"); !reflect.DeepEqual(saved, []string{"Arn", "DomainName"}) {
 		t.Errorf("saved columns = %v, want [Arn DomainName]", saved)
 	}

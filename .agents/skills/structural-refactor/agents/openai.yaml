@@ -1,0 +1,4 @@
+interface:
+  display_name: "Structural Refactor"
+  short_description: "Audit structure, coupling, and refactor seams"
+  default_prompt: "Use $structural-refactor to audit this codebase and plan behavior-preserving refactor slices."

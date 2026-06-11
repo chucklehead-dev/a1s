@@ -109,8 +109,10 @@ func PropertyColumns(cols []string) []string {
 // raw and the selected columns cols — needs a GetResource detail prefetch to
 // populate the list: true when ListResources returns only the identifier (a
 // single top-level key), OR when a selected column isn't resolvable from the
-// row (its value must come from GetResource). When neither holds, the columns
-// are already in the page, so no background prefetch is needed.
+// row (its value must come from GetResource). Tag columns resolve through
+// the row's Tags property, so a selected tag whose key is absent from the
+// row's tags forces prefetch too. When nothing is missing, the columns are
+// already in the page, so no background prefetch is needed.
 func PrefetchNeeded(raw string, cols []string) bool {
 	propertyCols := PropertyColumns(cols)
 	if len(cols) > 0 && len(propertyCols) == 0 {
@@ -119,9 +121,24 @@ func PrefetchNeeded(raw string, cols []string) bool {
 	if len(props.TopLevelKeys(raw)) <= 1 {
 		return true
 	}
-	found := props.ParsePropsKeys(&raw, propertyCols)
-	for _, c := range propertyCols {
+	plainCols := plainPropertyColumns(cols)
+	found := props.ParsePropsKeys(&raw, plainCols)
+	for _, c := range plainCols {
 		if _, ok := found[c]; !ok {
+			return true
+		}
+	}
+	var tags map[string]string
+	tagsParsed := false
+	for _, c := range propertyCols {
+		if !IsTagColumn(c) {
+			continue
+		}
+		if !tagsParsed {
+			tags = props.TagValues(raw)
+			tagsParsed = true
+		}
+		if _, ok := tags[TagColumnKey(c)]; !ok {
 			return true
 		}
 	}

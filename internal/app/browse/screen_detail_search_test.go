@@ -29,6 +29,7 @@ func newDetailFakeHost() *detailFakeHost {
 }
 
 func (f *detailFakeHost) Snapshot() Snapshot               { return Snapshot{} }
+func (f *detailFakeHost) SaveSort(string)                  {}
 func (f *detailFakeHost) Session() *Session                { return &f.sess }
 func (f *detailFakeHost) Lister() awsclient.ResourceLister { return nil }
 func (f *detailFakeHost) SchemaDescriber() awsclient.SchemaDescriber {

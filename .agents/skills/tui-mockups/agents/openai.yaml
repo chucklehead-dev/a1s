@@ -1,0 +1,4 @@
+interface:
+  display_name: "TUI Mockups"
+  short_description: "Generate k9s-style terminal mockups"
+  default_prompt: "Use $tui-mockups to generate or revise a1s terminal UI mockups."

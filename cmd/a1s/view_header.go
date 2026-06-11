@@ -11,7 +11,10 @@ import (
 )
 
 func (m model) shellBodyTitle() string {
-	if m.overlay == overlaySaveExport {
+	// Centered-modal overlays over the resource list keep the LIST title on
+	// the body border: the list stays visible behind the modal, whose own
+	// frame carries the overlay's title.
+	if m.overlay == overlaySaveExport || m.overlay == overlayColumns {
 		return m.resourceListTitle()
 	}
 	if m.overlay != overlayNone && m.overlay != overlayTypePalette {

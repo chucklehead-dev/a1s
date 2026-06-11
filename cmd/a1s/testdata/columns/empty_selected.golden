@@ -1,30 +1,30 @@
-Scope:      east [Region]                           <delete> unmark   <enter>  save                 
-Credential: sdk                                     <esc>    cancel                                 
+Scope:      east [Region]                           <delete> unmark       <t>      tag column       
+Credential: sdk                                     <enter>  save         <esc>    cancel           
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
-┌──────────────────────────────────────────── columns ─────────────────────────────────────────────┐
-│    COLUMN                      ORDER                                                             │
-│> * Identifier                  1                                                                 │
-│    Arn                         -                                                                 │
-│    InstanceType                -                                                                 │
-│    PrivateIpAddress            -                                                                 │
-│    State                       -                                                                 │
-│    SubnetId                    -                                                                 │
+┌─────────────────────────────────────── instance(east)[0] ────────────────────────────────────────┐
+│ Identifier    Arn                                                                                │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌──────────────────────────────────── Columns ─────────────────────────────────────┐       │
+│       │    COLUMN                      ORDER                                             │       │
+│       │> * Identifier                  1                                                 │       │
+│       │    Arn                         -                                                 │       │
+│       │    InstanceType                -                                                 │       │
+│       │    PrivateIpAddress            -                                                 │       │
+│       │    State                       -                                                 │       │
+│       │    SubnetId                    -                                                 │       │
+│       │                                                                                  │       │
+│       │Marked rows are visible columns. Reordering marked rows changes the rendered reso…│       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│Marked rows are visible columns. Reordering marked rows changes the rendered resource table order.│
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  <columns>    <AWS::EC2::Instance>                                                                  
 ↑/k up • ↓/j down • space mark • ctrl+space mark range • ctrl+\ clear mark • shift+up move up …     

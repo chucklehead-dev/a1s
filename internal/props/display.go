@@ -116,6 +116,62 @@ func scalarString(v any) string {
 	}
 }
 
+// TagValues extracts a resource's tags from a Properties JSON blob as a
+// key->value map. Both CloudFormation tag shapes are handled: the
+// [{"Key": "...", "Value": "..."}] list form and the {"Key": "Value"} map
+// form. The Tags property itself is located case-insensitively (top level
+// first, then nested, like ParsePropsKeys); tag KEYS are matched verbatim
+// because AWS tag keys are case-sensitive. Returns nil when raw carries no
+// parseable tags.
+func TagValues(raw string) map[string]string {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return nil
+	}
+	v, ok := lookupKey(m, "Tags")
+	if !ok {
+		return nil
+	}
+	switch t := v.(type) {
+	case []any:
+		out := make(map[string]string, len(t))
+		for _, e := range t {
+			em, ok := e.(map[string]any)
+			if !ok {
+				continue
+			}
+			key, val := "", ""
+			hasKey := false
+			for k, ev := range em {
+				switch {
+				case strings.EqualFold(k, "key"):
+					key, hasKey = scalarString(ev), true
+				case strings.EqualFold(k, "value"):
+					val = scalarString(ev)
+				}
+			}
+			if hasKey && key != "" {
+				out[key] = val
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]string, len(t))
+		for k, ev := range t {
+			out[k] = scalarString(ev)
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
 // PropertiesToYAML converts a CloudControl Properties JSON string into YAML for
 // the detail view. On parse/encode failure it falls back to the raw text.
 func PropertiesToYAML(raw string) string {
