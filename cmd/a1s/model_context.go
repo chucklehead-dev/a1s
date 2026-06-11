@@ -5,6 +5,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"strings"
 	"time"
 
@@ -72,6 +73,7 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 		m.activeGroupMembers = nil
 		m.browseRegionScopeID = resourceContextID
 		m.aws = awsSessionForRegionScope(resolved, typeName)
+		m.setScopeAccent(m.scopeAccentForTarget(ref))
 		return true
 	}
 	groupContextID, ok := ref.GroupScopeID()
@@ -95,9 +97,41 @@ func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persi
 		m.activeGroupMembers = members
 		m.browseRegionScopeID = ""
 		m.aws = awsSessionForGroupScope(m.contexts.Index.GroupScopes[groupContextID], members, typeName)
+		m.setScopeAccent(m.scopeAccentForTarget(ref))
 		return true
 	}
 	return false
+}
+
+// scopeAccentForTarget resolves the per-scope accent override for an
+// activated target: a region scope's own accent wins over its credential's;
+// a group scope carries only its own. Invalid colors are ignored, falling
+// back to the next layer and finally to the theme accent ("").
+func (m *model) scopeAccentForTarget(ref config.ScopeRef) string {
+	if id, ok := ref.RegionScopeID(); ok {
+		rs, ok := m.contexts.Index.RegionScopes[id]
+		if !ok {
+			return ""
+		}
+		if c := theme.ValidColor(rs.Accent); c != "" {
+			return c
+		}
+		return theme.ValidColor(m.contexts.Index.Credentials[rs.CredentialID].Accent)
+	}
+	if id, ok := ref.GroupScopeID(); ok {
+		return theme.ValidColor(m.contexts.Index.GroupScopes[id].Accent)
+	}
+	return ""
+}
+
+// setScopeAccent records the active target's accent override ("" = none) and
+// refreshes the live Styles value when it changed.
+func (m *model) setScopeAccent(accent string) {
+	if m.scopeAccent == accent {
+		return
+	}
+	m.scopeAccent = accent
+	m.refreshStyles()
 }
 
 func (m *model) persistActiveScope(ref config.ScopeRef, typeName string) {

@@ -117,8 +117,9 @@ func rootCmd() *cobra.Command {
 			}, cmd.Flags().Changed)
 
 			// Persisted color-palette overrides need no startup hook: newModel
-			// derives m.styles from cfg.Theme (stylesForTheme), so theme
-			// application rides the config into model construction.
+			// derives m.styles from the config (paletteForConfig: defaults ←
+			// skin ← inline theme), so theme application rides the config
+			// into model construction.
 
 			// Advisory keybinding validation. withOverrides applies overrides
 			// silently (a stale/partial config can only widen, never break, the
