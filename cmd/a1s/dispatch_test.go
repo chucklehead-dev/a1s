@@ -170,16 +170,17 @@ func TestResourceListHelpSplitPlacesNavigationInFooter(t *testing.T) {
 	m := browsingWithRows(t)
 
 	header := strings.Join(m.headerActions(), "\n")
-	// "copy id" displaced "YAML" from the 8-item header display (Copy was added
-	// between Delete and YAML; the header renders at most 4 rows × 2 per row).
-	for _, want := range []string{"refresh", "columns", "prefetch", "save", "create", "edit", "delete", "copy id"} {
+	// YAML holds the last visible header slot (4 rows × 2 per row = 8); copy
+	// follows it in priority and overflows into the fullscreen ? help, where
+	// it stays discoverable.
+	for _, want := range []string{"refresh", "columns", "prefetch", "save", "create", "edit", "delete", "YAML"} {
 		if !strings.Contains(header, want) {
 			t.Fatalf("header actions missing %q:\n%s", want, header)
 		}
 	}
-	for _, notWant := range []string{"command", "mark", "range", "clear marks"} {
+	for _, notWant := range []string{"command", "mark", "range", "clear marks", "copy id"} {
 		if strings.Contains(header, notWant) {
-			t.Fatalf("header actions exposed footer help %q:\n%s", notWant, header)
+			t.Fatalf("header actions exposed %q:\n%s", notWant, header)
 		}
 	}
 
