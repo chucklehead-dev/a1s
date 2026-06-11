@@ -16,6 +16,7 @@ package testworld
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -32,7 +33,9 @@ const ssoBearerTokenHeader = "X-Amz-Sso_bearer_token"
 
 // ssoMockRoleNames are the roles every mock account exposes — recognizable
 // AWS managed-policy names so SSO role pickers in recordings read realistic.
-var ssoMockRoleNames = []string{"AdministratorAccess", "ReadOnlyAccess"}
+// Three roles so a paginated world (SSOPageSize 2) genuinely chains the role
+// listing across pages.
+var ssoMockRoleNames = []string{"AdministratorAccess", "PowerUserAccess", "ReadOnlyAccess"}
 
 // restRouteForRequest maps restJson1 request paths to (service, operation).
 // The paths are the generated serializers' SplitURI values.
@@ -192,7 +195,16 @@ func (s *MockServer) ssoListAccounts(w http.ResponseWriter, params map[string]an
 			"emailAddress": aws.ToString(info.EmailAddress),
 		})
 	}
-	writeRestJSON(w, map[string]any{"accountList": wire})
+	page, next, errText := s.ssoPage(wire, valueString(params, "next_token"))
+	if errText != "" {
+		writeRestJSONError(w, http.StatusBadRequest, "InvalidRequestException", errText)
+		return http.StatusBadRequest, "ListAccounts " + errText
+	}
+	body := map[string]any{"accountList": page}
+	if next != "" {
+		body["nextToken"] = next
+	}
+	writeRestJSON(w, body)
 	return http.StatusOK, ""
 }
 
@@ -223,8 +235,42 @@ func (s *MockServer) ssoListAccountRoles(w http.ResponseWriter, params map[strin
 			"accountId": aws.ToString(info.AccountId),
 		})
 	}
-	writeRestJSON(w, map[string]any{"roleList": wire})
+	page, next, errText := s.ssoPage(wire, valueString(params, "next_token"))
+	if errText != "" {
+		writeRestJSONError(w, http.StatusBadRequest, "InvalidRequestException", errText)
+		return http.StatusBadRequest, "ListAccountRoles " + errText
+	}
+	body := map[string]any{"roleList": page}
+	if next != "" {
+		body["nextToken"] = next
+	}
+	writeRestJSON(w, body)
 	return http.StatusOK, ""
+}
+
+// ssoPage applies the World.SSOPageSize knob to a portal listing: it slices
+// items at the offset the request's next_token query binding encodes (the
+// generated serializer's locationName for NextToken) and mints the follow-up
+// token when more items remain. A zero page size serves everything at once.
+func (s *MockServer) ssoPage(items []map[string]any, token string) ([]map[string]any, string, string) {
+	size := s.world.SSOPageSize
+	if size <= 0 {
+		return items, "", ""
+	}
+	start := 0
+	if token != "" {
+		offset, err := strconv.Atoi(strings.TrimPrefix(token, "sso-page-"))
+		if err != nil || !strings.HasPrefix(token, "sso-page-") || offset < 0 || offset > len(items) {
+			return nil, "", "invalid pagination token " + token
+		}
+		start = offset
+	}
+	end := min(start+size, len(items))
+	next := ""
+	if end < len(items) {
+		next = "sso-page-" + strconv.Itoa(end)
+	}
+	return items[start:end], next, ""
 }
 
 func requireSSOBearer(w http.ResponseWriter, params map[string]any) (int, string) {

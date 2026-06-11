@@ -93,9 +93,13 @@ type World struct {
 	ListResources []ListPage      `json:"listResources"`
 	Details       []Detail        `json:"details"`
 	Errors        []MockError     `json:"errors,omitempty"`
-	Config        ConfigFiles     `json:"config"`
-	AWSMock       AWSMock         `json:"awsMock"`
-	Oracle        Oracle          `json:"oracle"`
+	// SSOPageSize, when positive, splits the SSO portal listings
+	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
+	// most this many entries; zero serves complete listings.
+	SSOPageSize int         `json:"ssoPageSize,omitempty"`
+	Config      ConfigFiles `json:"config"`
+	AWSMock     AWSMock     `json:"awsMock"`
+	Oracle      Oracle      `json:"oracle"`
 }
 
 type Account struct {

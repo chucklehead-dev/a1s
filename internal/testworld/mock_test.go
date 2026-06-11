@@ -502,6 +502,105 @@ func TestMockServerShapesSSOAuthErrors(t *testing.T) {
 	})
 }
 
+// TestMockServerPaginatesSSOListings proves the SSOPageSize world knob pages
+// the portal listings with NextToken chaining: the REAL generated sso
+// paginators iterate the mock to completion, every page honors the knob's
+// size, and nothing is dropped or invented.
+func TestMockServerPaginatesSSOListings(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world.SSOPageSize = 2
+	for i := 2; i <= 5; i++ {
+		world.Accounts = append(world.Accounts, Account{
+			ID:   fmt.Sprintf("%012d", 222222222200+i),
+			Name: fmt.Sprintf("Mock%d", i),
+		})
+	}
+	callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+	server := httptest.NewServer(NewMockHandler(world, callsPath))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+
+	oidc := ssooidc.New(ssooidc.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: aws.String(server.URL)})
+	token, err := oidc.CreateToken(ctx, &ssooidc.CreateTokenInput{
+		ClientId:     aws.String("mock-client"),
+		ClientSecret: aws.String("mock-client-secret"),
+		GrantType:    aws.String("urn:ietf:params:oauth:grant-type:device_code"),
+		DeviceCode:   aws.String("mock-device-code"),
+	})
+	if err != nil {
+		t.Fatalf("CreateToken: %v", err)
+	}
+	portal := sso.New(sso.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: aws.String(server.URL)})
+
+	accountPager := sso.NewListAccountsPaginator(portal, &sso.ListAccountsInput{AccessToken: token.AccessToken})
+	var gotAccounts []string
+	accountPages := 0
+	for accountPager.HasMorePages() {
+		out, err := accountPager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("ListAccounts page %d: %v", accountPages+1, err)
+		}
+		if len(out.AccountList) == 0 || len(out.AccountList) > world.SSOPageSize {
+			t.Fatalf("page %d holds %d accounts, want 1..%d", accountPages+1, len(out.AccountList), world.SSOPageSize)
+		}
+		accountPages++
+		for _, info := range out.AccountList {
+			gotAccounts = append(gotAccounts, aws.ToString(info.AccountId))
+		}
+	}
+	if accountPages != 3 {
+		t.Errorf("account pages = %d, want 3 (5 accounts at size 2)", accountPages)
+	}
+	wantAccounts := make([]string, 0, len(world.Accounts))
+	for _, account := range world.Accounts {
+		wantAccounts = append(wantAccounts, account.ID)
+	}
+	if !slices.Equal(gotAccounts, wantAccounts) {
+		t.Errorf("paginated accounts = %v, want %v", gotAccounts, wantAccounts)
+	}
+
+	rolePager := sso.NewListAccountRolesPaginator(portal, &sso.ListAccountRolesInput{
+		AccessToken: token.AccessToken,
+		AccountId:   aws.String(world.Accounts[0].ID),
+	})
+	var gotRoles []string
+	rolePages := 0
+	for rolePager.HasMorePages() {
+		out, err := rolePager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("ListAccountRoles page %d: %v", rolePages+1, err)
+		}
+		if len(out.RoleList) == 0 || len(out.RoleList) > world.SSOPageSize {
+			t.Fatalf("role page %d holds %d roles, want 1..%d", rolePages+1, len(out.RoleList), world.SSOPageSize)
+		}
+		rolePages++
+		for _, role := range out.RoleList {
+			gotRoles = append(gotRoles, aws.ToString(role.RoleName))
+		}
+	}
+	if rolePages != 2 {
+		t.Errorf("role pages = %d, want 2 (3 roles at size 2)", rolePages)
+	}
+	if !slices.Equal(gotRoles, ssoMockRoleNames) {
+		t.Errorf("paginated roles = %v, want %v", gotRoles, ssoMockRoleNames)
+	}
+
+	calls, err := LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := CheckCalls(world, calls)
+	if len(report.Unmatched) != 0 || len(report.UnexpectedServices) != 0 {
+		t.Fatalf("paginated SSO calls must be matched and allowed: %#v", report)
+	}
+	if report.Observed["sso.ListAccounts"] != 3 || report.Observed["sso.ListAccountRoles"] != 2 {
+		t.Errorf("observed = %#v, want 3 ListAccounts and 2 ListAccountRoles", report.Observed)
+	}
+}
+
 // TestMockServerModelsCloudControlMutations drives create → poll → refresh,
 // update → poll → re-read, and delete → poll → vanish through the REAL
 // generated cloudcontrol.Client, proving the awsJson1.0 ProgressEvent wire
