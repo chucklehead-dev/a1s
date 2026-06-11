@@ -1,0 +1,154 @@
+package main
+
+// Metrics pane tests: hotkey gating (catalogued vs uncatalogued), overlay
+// routing, range stepping, stale-result drops, and the series-load path.
+// Pure-state tier — commands are discarded; a fake getter stands in for AWS.
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/chucklehead-dev/a1s/internal/app/metrics"
+	"github.com/chucklehead-dev/a1s/internal/awsclient"
+)
+
+// fakeMetricsGetter is a canned MetricsGetter that echoes one series per
+// requested query id with a deterministic two-point series.
+type fakeMetricsGetter struct {
+	calls int
+}
+
+func (f *fakeMetricsGetter) GetMetricData(_ context.Context, queries []awsclient.MetricQuery, _, _ time.Time) ([]awsclient.MetricSeries, error) {
+	f.calls++
+	now := time.Date(2026, 6, 11, 12, 0, 0, 0, time.UTC)
+	out := make([]awsclient.MetricSeries, 0, len(queries))
+	for i, q := range queries {
+		out = append(out, awsclient.MetricSeries{
+			ID:    q.ID,
+			Label: q.MetricName,
+			Points: []awsclient.MetricPoint{
+				{Timestamp: now, Value: float64(10 + i)},
+				{Timestamp: now.Add(-time.Minute), Value: float64(20 + i)},
+			},
+		})
+	}
+	return out, nil
+}
+
+// browsingMetrics is browsingWithRows with the metrics getter stubbed and the
+// cursor on the first sample row.
+func browsingMetrics(t *testing.T, typeName string, getter awsclient.MetricsGetter) model {
+	t.Helper()
+	m := browsingWithRows(t)
+	m.aws.typeName = typeName
+	m.providers.metrics = func(*awsSession) metricsGetter { return getter }
+	return m
+}
+
+func TestMetricsHotkeyGatedByCatalog(t *testing.T) {
+	// Uncatalogued type: `M` is a no-op with a status note, never an overlay.
+	m := browsingMetrics(t, "AWS::Mock::Widget", &fakeMetricsGetter{})
+	m = step(m, hotkey('M'))
+	if m.overlay != overlayNone {
+		t.Fatalf("overlay = %v after 'M' on uncatalogued type, want none", m.overlay)
+	}
+	if m.status == "" {
+		t.Error("uncatalogued 'M' should set a status note")
+	}
+
+	// Catalogued type opens the pane on the selected row.
+	m = browsingMetrics(t, "AWS::Lambda::Function", &fakeMetricsGetter{})
+	m = step(m, hotkey('M'))
+	if m.overlay != overlayMetrics {
+		t.Fatalf("overlay = %v after 'M' on Lambda, want overlayMetrics", m.overlay)
+	}
+	if got := m.metrics.Pane.Target; got != "bucket-alpha" {
+		t.Fatalf("pane target = %q, want the row identifier", got)
+	}
+	if n := len(m.metrics.Pane.Charts); n != 4 {
+		t.Fatalf("Lambda pane has %d charts, want 4", n)
+	}
+}
+
+func TestMetricsAvailableRequiresRow(t *testing.T) {
+	m := browsingMetrics(t, "AWS::Lambda::Function", &fakeMetricsGetter{})
+	m.browse.List.Reset() // no rows / no selection
+	if m.metricsAvailable() {
+		t.Error("metricsAvailable should be false with no selected row")
+	}
+}
+
+func TestMetricsLoadAppliesSeries(t *testing.T) {
+	getter := &fakeMetricsGetter{}
+	m := browsingMetrics(t, "AWS::Lambda::Function", getter)
+	// OpenPane returns the batched load cmd directly (openMetrics wraps it in a
+	// SetBusy batch); run it and feed the result.
+	load := m.metrics.OpenPane(getter, m.metrics.Session.MetricLimiter, m.detailRateKeyForScope(m.browseScope()), "AWS::Lambda::Function", "bucket-alpha")
+	if load == nil {
+		t.Fatal("OpenPane returned no load command")
+	}
+	msg := load()
+	series, ok := msg.(metrics.SeriesMsg)
+	if !ok {
+		t.Fatalf("load produced %T, want metrics.SeriesMsg", msg)
+	}
+	if getter.calls != 1 {
+		t.Fatalf("getter called %d times, want exactly 1 (one batched call)", getter.calls)
+	}
+	m = step(m, series)
+	for i, c := range m.metrics.Pane.Charts {
+		if !c.Loaded {
+			t.Errorf("chart %d not marked Loaded after series", i)
+		}
+		if len(c.Values) != 2 {
+			t.Errorf("chart %d has %d values, want 2", i, len(c.Values))
+		}
+	}
+}
+
+func TestMetricsStaleSeriesDropped(t *testing.T) {
+	m := browsingMetrics(t, "AWS::Lambda::Function", &fakeMetricsGetter{})
+	m = step(m, hotkey('M'))
+	staleGen := m.metrics.Pane.Gen
+	// Refresh bumps the generation; a series from the previous gen must drop.
+	_ = m.metrics.Refresh(&m)
+	m = step(m, metrics.SeriesMsg{Gen: staleGen, Series: []awsclient.MetricSeries{{ID: "m0", Points: []awsclient.MetricPoint{{Value: 99}}}}})
+	for i, c := range m.metrics.Pane.Charts {
+		if c.Loaded {
+			t.Errorf("chart %d marked Loaded by a stale (gen %d) series", i, staleGen)
+		}
+	}
+}
+
+func TestMetricsRangeStep(t *testing.T) {
+	m := browsingMetrics(t, "AWS::Lambda::Function", &fakeMetricsGetter{})
+	m = step(m, hotkey('M'))
+	if got := m.metrics.Pane.Range().Label; got != "1h" {
+		t.Fatalf("pane opens at %q, want 1h", got)
+	}
+	// `[` widens the range.
+	m = step(m, hotkey('['))
+	if got := m.metrics.Pane.Range().Label; got != "3h" {
+		t.Fatalf("after '[' range = %q, want 3h", got)
+	}
+	// `]` narrows it back.
+	m = step(m, hotkey(']'))
+	if got := m.metrics.Pane.Range().Label; got != "1h" {
+		t.Fatalf("after ']' range = %q, want 1h", got)
+	}
+}
+
+func TestMetricsEscCloses(t *testing.T) {
+	m := browsingMetrics(t, "AWS::Lambda::Function", &fakeMetricsGetter{})
+	m = step(m, hotkey('M'))
+	if m.overlay != overlayMetrics {
+		t.Fatalf("overlay = %v, want overlayMetrics", m.overlay)
+	}
+	m = step(m, keyName(tea.KeyEscape))
+	if m.overlay != overlayNone {
+		t.Fatalf("overlay = %v after esc, want none", m.overlay)
+	}
+}

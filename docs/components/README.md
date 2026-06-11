@@ -32,6 +32,7 @@ Callers in `cmd/a1s` still own:
 - [`shell`](shell.md): fixed-height header, bordered prompt/body, and footer
   layout helpers.
 - [`modal`](modal.md): bounded bordered modal frame.
+- [`chart`](chart.md): render-only sparkline/grid wrapper for metric series.
 
 ## Adding Components
 

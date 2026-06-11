@@ -4,6 +4,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/app/invoke"
+	"github.com/chucklehead-dev/a1s/internal/app/metrics"
 	"github.com/chucklehead-dev/a1s/internal/app/mutate"
 	"github.com/chucklehead-dev/a1s/internal/app/sessions"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
@@ -93,6 +94,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleWatchEventsMarker(msg)
 		return m, nil
 
+	case metrics.SeriesMsg:
+		// Handled at the top level like other async results; the pane's own
+		// generation (bumped on open/refresh/range-change/close) is the
+		// stale-guard.
+		return m, m.metrics.HandleSeries(&m, msg)
+
 	case sessions.VerifiedMsg:
 		// Handled at the top level like other async results; the modal's own
 		// generation (bumped on open/close) is the stale-guard.
@@ -120,32 +127,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// WITH follow on. The invoke overlay is closed inside openLogStreamFromInvoke.
 		return m, m.openLogStreamFromInvoke(msg.FunctionName)
 
-	case mutate.CreateSchemaLoadedMsg:
-		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
-
-	case mutate.EditReadyMsg:
-		return m, m.mutate.HandleEditReady(&m, msg)
-
-	case mutate.EditorClosedMsg:
-		return m, m.mutate.HandleEditorClosed(&m, msg)
-
-	case mutate.MutationStartedMsg:
-		return m, m.mutate.HandleMutationStarted(&m, msg)
-
-	case mutate.MutationStartErrMsg:
-		return m, m.mutate.HandleMutationStartErr(&m, msg)
-
-	case mutate.MutationDoneMsg:
-		return m, m.mutate.HandleMutationDone(&m, msg)
-
-	case mutate.DeleteBatchStartedMsg:
-		return m, m.mutate.HandleDeleteBatchStarted(&m, msg)
-
-	case mutate.DeleteBatchDoneMsg:
-		return m, m.mutate.HandleDeleteBatchDone(&m, msg)
-
 	case resumeSessionMsg:
 		return m, m.handleResumeSession()
+	}
+
+	if cmd, handled := m.handleMutateMessages(msg); handled {
+		return m, cmd
 	}
 
 	// Route to the active overlay if one is open, else the active screen.
@@ -156,6 +143,32 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.updateScreen(msg)
 	}
 	return m, cmd
+}
+
+// handleMutateMessages routes the mutate cluster's async result messages
+// (create/edit schema + editor round-trip, mutation lifecycle, delete batch),
+// split out of Update so the root dispatch stays within its length budget.
+// Each handler is the mutate component's; the model only relays.
+func (m *model) handleMutateMessages(msg tea.Msg) (tea.Cmd, bool) {
+	switch msg := msg.(type) {
+	case mutate.CreateSchemaLoadedMsg:
+		return m.mutate.HandleCreateSchemaLoaded(m, msg), true
+	case mutate.EditReadyMsg:
+		return m.mutate.HandleEditReady(m, msg), true
+	case mutate.EditorClosedMsg:
+		return m.mutate.HandleEditorClosed(m, msg), true
+	case mutate.MutationStartedMsg:
+		return m.mutate.HandleMutationStarted(m, msg), true
+	case mutate.MutationStartErrMsg:
+		return m.mutate.HandleMutationStartErr(m, msg), true
+	case mutate.MutationDoneMsg:
+		return m.mutate.HandleMutationDone(m, msg), true
+	case mutate.DeleteBatchStartedMsg:
+		return m.mutate.HandleDeleteBatchStarted(m, msg), true
+	case mutate.DeleteBatchDoneMsg:
+		return m.mutate.HandleDeleteBatchDone(m, msg), true
+	}
+	return nil, false
 }
 
 func (m *model) handleWindowSize(msg tea.WindowSizeMsg) tea.Cmd {
