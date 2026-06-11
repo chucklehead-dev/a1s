@@ -12,6 +12,10 @@ import (
 // CallTimeout bounds every single AWS call the stream loaders issue.
 const CallTimeout = 30 * time.Second
 
+func contextWithCallTimeout() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), CallTimeout)
+}
+
 // LoadEvents fetches one page of src's events for window, continuing from
 // cursor. The gen is captured at construction on the Update goroutine.
 func LoadEvents(src Source, gen int, window Window, cursor Cursor, follow bool) tea.Cmd {

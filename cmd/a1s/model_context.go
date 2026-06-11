@@ -35,7 +35,7 @@ func (m *model) activateTarget(ref config.ScopeRef, typeName string, persist boo
 	if persist {
 		m.persistActiveScope(ref, typeName)
 	}
-	return m.startResourceList(), true
+	return tea.Batch(m.startResourceList(), m.startScopeWatch()), true
 }
 
 func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bool) {
@@ -48,7 +48,7 @@ func (m *model) activateTargetForTypeSelection(ref config.ScopeRef) (tea.Cmd, bo
 	m.setScreen(screenResourceType)
 	m.setOverlay(overlayNone)
 	m.status = ""
-	return m.resourceType.enter(m), true
+	return tea.Batch(m.resourceType.enter(m), m.startScopeWatch()), true
 }
 
 func (m *model) prepareTargetRuntime(ref config.ScopeRef, typeName string, persist bool, retryKind contexts.ChallengeRetryKind) bool {

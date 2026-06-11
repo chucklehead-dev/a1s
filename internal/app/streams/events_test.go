@@ -1,6 +1,7 @@
 package streams
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -114,5 +115,75 @@ func TestNextFollowDelayBacksOffEmptyPollsAndResetsOnNews(t *testing.T) {
 	// New events snap back to base.
 	if got := NextFollowDelay(d, true); got != FollowBaseDelay {
 		t.Fatalf("delay after news = %v, want base %v", got, FollowBaseDelay)
+	}
+}
+
+// compositeStub pages one canned batch per Fetch with optional sub-cursors.
+type compositeStub struct {
+	pages  [][]StreamEvent
+	caught []Cursor
+}
+
+func (s *compositeStub) CanFollow() bool { return false }
+func (s *compositeStub) Fetch(_ context.Context, _ Window, cursor Cursor) ([]StreamEvent, Cursor, error) {
+	s.caught = append(s.caught, cursor)
+	idx := 0
+	if cursor != nil {
+		idx = len(s.caught) - 1 // sequential paging; cursor content checked below
+	}
+	if idx >= len(s.pages) {
+		return nil, nil, nil
+	}
+	if idx+1 < len(s.pages) {
+		token := "p" + string(rune('0'+idx+1))
+		return s.pages[idx], Cursor(&token), nil
+	}
+	return s.pages[idx], nil, nil
+}
+
+func TestCompositeSourceChainsSourcesThroughOneCursor(t *testing.T) {
+	t0 := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	east := &compositeStub{pages: [][]StreamEvent{
+		{{ID: "e1", Timestamp: t0.Add(3 * time.Minute), Summary: "east-1"}},
+		{{ID: "e2", Timestamp: t0.Add(1 * time.Minute), Summary: "east-2"}},
+	}}
+	west := &compositeStub{pages: [][]StreamEvent{
+		{{ID: "w1", Timestamp: t0.Add(2 * time.Minute), Summary: "west-1"}},
+	}}
+	src := CompositeSource{Sources: []Source{east, west}}
+	if src.CanFollow() {
+		t.Fatal("composite trail source must be poll-only")
+	}
+
+	window := WindowEnding(t0.Add(time.Hour), time.Hour)
+	var all []StreamEvent
+	var cursor Cursor
+	fetches := 0
+	for {
+		fetches++
+		if fetches > 10 {
+			t.Fatal("composite cursor did not terminate")
+		}
+		batch, next, err := src.Fetch(context.Background(), window, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = MergeEvents(all, batch)
+		if next == nil {
+			break
+		}
+		cursor = next
+	}
+	if len(east.caught) != 2 || len(west.caught) != 1 {
+		t.Fatalf("fetch fan: east=%d west=%d, want full paging of east then west", len(east.caught), len(west.caught))
+	}
+	wantOrder := []string{"east-2", "west-1", "east-1"}
+	if len(all) != len(wantOrder) {
+		t.Fatalf("merged %d events, want %d", len(all), len(wantOrder))
+	}
+	for i, want := range wantOrder {
+		if all[i].Summary != want {
+			t.Errorf("merged[%d] = %q, want %q (timestamp interleave across regions)", i, all[i].Summary, want)
+		}
 	}
 }

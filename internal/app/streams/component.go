@@ -15,10 +15,12 @@ const (
 )
 
 // Component bundles the streams cluster's state, embedded once in the root
-// model: the pane screen plus the construction-stable Session.
+// model: the pane screen, the scope change watch, and the
+// construction-stable Session.
 type Component struct {
 	Session Session
 	Pane    PaneScreen
+	Watch   Watch
 }
 
 // Session carries the cluster's construction-stable dependencies.

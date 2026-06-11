@@ -61,19 +61,44 @@ column) with an in-pane detail peek. One pane serves two sources behind the
 - The mock's `filterPattern` support is plain substring matching, a
   documented divergence from the full CloudWatch pattern syntax.
 
+## Scope change watch (badge-only v1)
+
+While a target is active, `streams.Watch` polls every member region's
+CloudTrail event history scope-wide on a jittered 60–120s cadence (one
+`LookupEvents` page per region per cycle, paced through the shared 2 TPS
+limiter; event history is free — worst case ~1–2 calls/min/region). Each
+region keeps a high-water-mark cursor seeded at activation (no history
+back-fill), retaining the boundary second's event ids so the inclusive
+re-read cannot recount. New management events raise a status badge
+("● N changes") in the shell activity slot (live loading text wins the
+slot). The `:changes` built-in command opens this same pane scope-wide —
+a `CompositeSource` merges group member regions through one cursor — and
+clears the badge.
+
+Lifecycle: the watch arms in `activateTarget`/`activateTargetForTypeSelection`
+(`startScopeWatch`); a re-activation of the SAME scope (resource-type
+switch) keeps cursors and badge; a different scope or
+`clearActiveContextAfterDelete` resets generation, cursors, and badge.
+Results are stale-guarded by the watch generation; poll errors are silent
+(the next cycle retries). NO row marking and NO targeted refresh in v1.
+
 ## Fast-follow hook
 
 `streams.StreamEvent` carries CloudTrail's `Resources[]` as a typed field
-(`EventResource`), and the scope change watch delivers `WatchEventsMsg`
-(events + scope ref + region), so a row matcher consuming `WatchEventsMsg`
-to mark stale rows is a small follow-up, not a redesign.
+(`EventResource`), and the watch delivers `streams.WatchEventsMsg` (typed
+events + scope key + member region scope id + region) through the root
+dispatch, so a row matcher consuming `WatchEventsMsg` to mark stale loaded
+rows is a small follow-up, not a redesign — the consumption point is the
+`streams.WatchEventsMsg` case in `model_update.go`.
 
 ## Tests
 
 - `internal/app/streams`: source paging/window/rate tests against the
-  testworld mock through real SDK clients; merge/dedupe, window math, and
-  follow-backoff laws.
-- `cmd/a1s/screen_streams_test.go`: hotkey gating, overlay routing, stale
-  drops, follow/tail lifecycle, filter entry, goldens.
+  testworld mock through real SDK clients; merge/dedupe, window math,
+  follow-backoff laws; watch cursor/badge/fan-out with injected clock and
+  jitter (never wall-clock sleeps); composite-cursor sequencing.
+- `cmd/a1s/screen_streams_test.go` + `cmd/a1s/watch_test.go`: hotkey gating,
+  overlay routing, stale drops, follow/tail lifecycle, filter entry, badge
+  rendering, `:changes`, scope-switch/teardown resets, goldens.
 - Integration tier: `vt_streams_test.go` (oracle pattern) drives the logs
   pane against a demo world.

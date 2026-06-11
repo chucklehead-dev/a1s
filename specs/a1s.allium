@@ -205,7 +205,7 @@ contract CloudTrailApi {
 ------------------------------------------------------------
 
 enum AliasOwnerKind { region_scope_alias | group_scope_alias }
-enum BuiltInCommand { credentials | scope | aliases | alias | quit }
+enum BuiltInCommand { credentials | scope | aliases | alias | changes | quit }
 enum CredentialChallengeKind { mfa | expired_sso | refresh }
 enum CredentialProviderKind { sdk | sso_registration | sso_role | assumed_role }
 enum ScopeDeleteStatus { confirming | completed | cancelled }
@@ -1716,6 +1716,43 @@ rule PeekEventDetail {
         -- the pane.
 }
 
+rule ScopeChangesDetected {
+    when: ScopeChangesDetected(region_scope, events)
+    ensures: ChangeBadgeRaised(count: events.count)
+
+    @guidance
+        -- The scope change watch (badge-only v1): while a scope is active,
+        -- every member region's CloudTrail event history is polled scope-wide
+        -- on a slow jittered cadence (60-120s; event history is free, worst
+        -- case ~1-2 calls/min/region), paced through the shared 2 TPS bucket.
+        -- Each region keeps a high-water-mark cursor seeded at activation —
+        -- the watch badges NEW activity, never back-fills — with the boundary
+        -- second's event ids retained so the inclusive re-read cannot
+        -- recount. Results are stale-guarded by the watch generation; a scope
+        -- switch resets generation, cursors, and badge, while re-activating
+        -- the SAME scope (a resource-type switch) keeps them. No row marking
+        -- and no targeted refresh in v1: detected events only raise the
+        -- status badge ("N changes").
+}
+
+rule OpenScopeChanges {
+    when: OpenScopeChanges(operator)
+    requires: app.active_region_scope != null or app.active_group_scope != null
+    ensures:
+        EventStreamOpened(
+            kind: history,
+            region_scope: app.active_region_scope,
+            target: active_scope_alias(app)
+        )
+        ChangeBadgeCleared()
+
+    @guidance
+        -- The `changes` built-in command opens the SAME event pane in
+        -- scope-wide mode: CloudTrail history with no resource filter, every
+        -- group member region merged into one time-ordered stream, and the
+        -- change badge cleared.
+}
+
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------
@@ -2014,6 +2051,7 @@ surface ResourceBrowser {
         selected_columns(resource.resource_type)
         visible_resource_properties(resource, resource.resource_type)
         grouped_listing_error_count(app.active_group_scope, resource.resource_type) when app.active_group_scope != null
+        scope_change_count(app) when scope_change_count(app) > 0
 
     @guidance
         -- The resource table renders selected properties through a horizontal
@@ -2042,6 +2080,7 @@ surface ResourceBrowser {
         ShowResourceConsoleURL(operator, resource)
         OpenResourceLogStream(operator, resource) when log_capable_type(resource.resource_type)
         OpenResourceHistory(operator, resource)
+        OpenScopeChanges(operator)
         BeginPrefetchAll(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
         BeginResourceExport(operator, app.active_region_scope, app.active_group_scope, resource.resource_type, column_mode)
         BeginResourceCreation(operator, app.active_region_scope, resource.resource_type) when app.active_region_scope != null
@@ -2226,6 +2265,7 @@ surface AwsIntegration {
         RequestFailed(request, reason)
         TokenRefreshFailed(sso_registration)
         CredentialChallengeRaised(credential, challenge_kind)
+        ScopeChangesDetected(region_scope, events)
         PrefetchJobCrossesWarningThreshold(job, fetched_count)
         ExportJobCrossesWarningThreshold(job, fetched_count)
         ExportCompletes(job)

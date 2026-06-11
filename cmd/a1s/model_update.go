@@ -78,6 +78,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case streams.TailEventsMsg:
 		return m, m.streams.HandleTailEvents(&m, msg)
 
+	case streams.WatchTickMsg:
+		return m, m.streams.HandleWatchTick(msg)
+
+	case streams.WatchEventsMsg:
+		// Badge-only v1; fast-follow: a row matcher consumes this message
+		// (events + scope key + region) to flag stale loaded rows.
+		m.streams.HandleWatchEvents(msg)
+		return m, nil
+
 	case mutate.CreateSchemaLoadedMsg:
 		return m, m.mutate.HandleCreateSchemaLoaded(&m, msg)
 

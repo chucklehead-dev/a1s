@@ -47,6 +47,7 @@ func (m *model) clearActiveContextAfterDelete() {
 	m.activeGroupMembers = nil
 	m.browseRegionScopeID = ""
 	m.aws = nil
+	m.streams.StopWatch()
 	m.groupBrowse.listingErrors = nil
 	m.groupBrowse.pageLoads = 0
 	m.setScopeAccent("") // deactivation restores the theme accent
