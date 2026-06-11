@@ -57,6 +57,10 @@ func (s *resourceTypeScreen) enter(m *model) tea.Cmd {
 		s.refreshPromptCompletions(m)
 		return nil
 	}
+	// Clear any text left in the prompt from a previous palette use (e.g. the
+	// `:scopes` jump that activated this picker) before showing the loading state.
+	s.prompt.SetValue("")
+	s.refreshPromptCompletions(m)
 	m.spinnerActive = true
 	return tea.Batch(m.spinner.Tick, loadResourceTypesCmd(m.typeLister(), m.scopeStore, m.aws.accountID, m.aws.region, m.browseScopeKey()))
 }
