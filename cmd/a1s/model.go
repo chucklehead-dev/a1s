@@ -12,6 +12,7 @@ import (
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svckinesiscomp "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
+	svcsfn "github.com/chucklehead-dev/a1s/internal/app/svc/sfn"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"log"
@@ -114,6 +115,8 @@ type model struct {
 	kinesisProduce      kinesisProduce           // produce flow state (p from Kinesis stream pane)
 	dynamoViewer        svcdynamo.Component      // the DynamoDB cluster (internal/app/svc/dynamodb): table viewer + item editor
 	sqsPoll             sqs.Component            // the SQS cluster (internal/app/svc/sqs): poll form + results + produce + redrive
+	sfn                 svcsfn.Component         // the sfn cluster (internal/app/svc/sfn): executions stream source + start-execution
+	sfnStart            sfnStartFlow             // start-execution flow state (p from SFN executions pane)
 	s3                  svcs3.Component          // the svc/s3 cluster (internal/app/svc/s3): prefix-aware object browser + viewer
 	s3Write             s3WriteFlow              // app-side state for the S3 editor/upload write flows (key prompt, picked path)
 	typeStore           *typecache.Cache         // persistent (user cache dir) type-description cache; nil = disabled (tests)
@@ -235,6 +238,10 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Styles: m.styles,
 	})
 	m.sqsPoll = sqs.New(sqs.Options{
+		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles: m.styles,
+	})
+	m.sfn = svcsfn.New(svcsfn.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})

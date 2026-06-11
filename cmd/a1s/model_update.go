@@ -207,6 +207,12 @@ func (m *model) handleServiceMessages(msg tea.Msg) (tea.Cmd, bool) {
 		return m.dynamoViewer.HandlePutItemResult(m, msg), true
 	case svcdynamo.EditorClosedMsg:
 		return m.dynamoViewer.HandleEditorClosed(m, msg), true
+	// --- Step Functions (service wave extra) ---
+	case sfnStartEditorClosedMsg:
+		return m.handleSFNStartEditorClosed(msg), true
+	case sfnStartResultMsg:
+		return m.handleSFNStartResult(msg), true
+		// --- end Step Functions ---
 	}
 	return nil, false
 }

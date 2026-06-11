@@ -53,6 +53,16 @@ func (a streamsPaneAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 			}
 		}
 	}
+	// SFN-specific key interception: `p` = start-execution.
+	if pane.Kind == streams.KindSFN {
+		if km, ok := msg.(tea.KeyPressMsg); ok && !pane.FilterFocused() {
+			if km.String() == "p" {
+				// `p` = start-execution: open $EDITOR for the input JSON, then
+				// call StartExecution. Gated by readOnly.
+				return m.openSFNStart()
+			}
+		}
+	}
 	return m.streams.UpdatePane(m, msg)
 }
 func (a streamsPaneAdapter) view(m *model) string { return m.streams.PaneView() }

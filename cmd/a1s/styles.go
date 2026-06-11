@@ -151,6 +151,7 @@ func (m *model) applyStyles(s Styles) {
 	m.contexts.Session.Styles = s
 	m.streams.Session.Styles = s
 	m.sessions.Session.Styles = s
+	m.sfn.Session.Styles = s
 }
 
 // refreshStyles recomputes the live Styles value from the base palette plus

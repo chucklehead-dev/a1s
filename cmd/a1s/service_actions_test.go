@@ -175,6 +175,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"Kinesis", 1},                 // shard table (enter on stream row)
 		{"DynamoDB", 1},                // table viewer (enter on table row)
 		{"SQS", 1},                     // poll
+		{"Step Functions", 1},          // executions stream source (enter on state machine row)
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)
@@ -197,6 +198,9 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 	}
 	if note := sections[6].rows[0].note; note != "SQS queue rows only" {
 		t.Fatalf("SQS note = %q, want the SQS constraint", note)
+	}
+	if note := sections[7].rows[0].note; note != "state machine rows only" {
+		t.Fatalf("Step Functions note = %q, want the state machine constraint", note)
 	}
 }
 

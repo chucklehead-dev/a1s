@@ -4574,3 +4574,234 @@ surface S3Integration {
         S3WriteSucceeded(request)
         S3WriteFailed(request, reason)
 }
+
+-- ==== Step Functions ====
+-- Step Functions executions-as-stream-source and start-execution
+-- (service wave extra). Entering on an AWS::StepFunctions::StateMachine row
+-- feeds ListExecutions results into the shared event-stream pane. The `p` key
+-- from the executions pane opens $EDITOR for the input JSON and fires
+-- StartExecution. Write actions are read-only-gated.
+
+------------------------------------------------------------
+-- Step Functions Externals
+------------------------------------------------------------
+
+external entity SFN {}
+
+external entity StateMachine {
+    arn: String
+    name: String
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- Step Functions Value Types and Enums
+------------------------------------------------------------
+
+enum SFNExecutionStatus {
+    running
+    succeeded
+    failed
+    timed_out
+    aborted
+}
+
+value SFNExecutionSummary {
+    execution_arn: String
+    name: String
+    status: SFNExecutionStatus
+    start_date: Timestamp
+    stop_date: Timestamp?
+}
+
+------------------------------------------------------------
+-- Step Functions Contract
+------------------------------------------------------------
+
+contract SFNApi {
+    list_executions: (machine: StateMachine) -> List<SFNExecutionSummary>
+    describe_execution: (execution_arn: String) -> SFNExecutionDetail
+    start_execution: (machine: StateMachine, name: String, input_json: String) -> String
+
+    @invariant ExecutionsAreListOnly
+        -- list_executions returns the most recent executions without a
+        -- time-window parameter; the pane polls periodically for running ones.
+}
+
+------------------------------------------------------------
+-- Step Functions Entities
+------------------------------------------------------------
+
+-- The detail of one execution, fetched on enter from the executions pane.
+value SFNExecutionDetail {
+    execution_arn: String
+    name: String
+    status: SFNExecutionStatus
+    start_date: Timestamp
+    stop_date: Timestamp?
+    input_json: String
+    output_json: String?
+    error: String?
+    cause: String?
+}
+
+-- A start-execution request: one attempt to launch a new execution with
+-- input JSON provided via $EDITOR.
+entity SFNStartRequest {
+    operator: Operator
+    machine: StateMachine
+    input_json: String
+    execution_arn: String?
+    status: confirming | in_progress | succeeded | failed
+
+    transitions status {
+        confirming -> in_progress
+        in_progress -> succeeded
+        in_progress -> failed
+        terminal: succeeded, failed
+    }
+}
+
+------------------------------------------------------------
+-- Step Functions Rules
+------------------------------------------------------------
+
+rule OpenSFNExecutions {
+    when: OpenSFNExecutions(operator, machine)
+    ensures:
+        SFNExecutionsChanged(machine: machine)
+
+    @guidance
+        -- Enter on an AWS::StepFunctions::StateMachine row feeds
+        -- ListExecutions results into the shared event-stream pane (KindSFN
+        -- source). The pane polls periodically (CanFollow=true) so RUNNING
+        -- executions show status changes.
+}
+
+rule SFNExecutionsFetched {
+    when: SFNExecutionsFetched(machine, executions)
+    ensures: SFNExecutionsChanged(machine: machine)
+
+    @guidance
+        -- Each poll result merges into the pane's event list by execution ARN
+        -- (deduplication). Stale results (arriving under a closed pane generation)
+        -- are dropped, mirroring the stream pane's follow-poll guard.
+}
+
+rule OpenSFNExecutionDetail {
+    when: OpenSFNExecutionDetail(operator, execution_arn)
+    ensures: SFNExecutionDetailLoaded(operator)
+
+    @guidance
+        -- Enter on an execution row in the pane opens DescribeExecution detail
+        -- (input/output/error JSON) via the internal/props display path.
+        -- Shape-detectors apply to JSON fields (e.g. the States definition).
+}
+
+rule BeginSFNStartExecution {
+    when: BeginSFNStartExecution(operator, machine)
+    requires: not machine.origin_scope.read_only
+    ensures:
+        SFNStartRequest.created(
+            operator: operator,
+            machine: machine,
+            status: confirming
+        )
+
+    @guidance
+        -- `p` from the executions pane opens $EDITOR seeded with {} as the
+        -- input JSON template. The editor is the same ExecProcess pattern as
+        -- kinesis_produce and lambda invoke.
+}
+
+rule SFNStartExecutionSubmitted {
+    when: SFNStartExecutionSubmitted(operator, request)
+    requires: request.status = confirming
+    ensures: request.status = in_progress
+
+    @guidance
+        -- After the editor closes with a non-empty body, StartExecution fires.
+        -- An empty body cancels the flow with a status notice.
+}
+
+rule SFNStartExecutionSucceeded {
+    when: SFNStartExecutionSucceeded(request, execution_arn)
+    requires: request.status = in_progress
+    ensures:
+        request.status = succeeded
+        request.execution_arn = execution_arn
+        SFNExecutionsChanged(machine: request.machine)
+}
+
+rule SFNStartExecutionFailed {
+    when: SFNStartExecutionFailed(request, reason)
+    requires: request.status = in_progress
+    ensures: request.status = failed
+}
+
+------------------------------------------------------------
+-- Step Functions Invariants
+------------------------------------------------------------
+
+invariant SFNStartRequestsRespectReadOnly {
+    for r in SFNStartRequests:
+        not r.machine.origin_scope.read_only
+}
+
+invariant SFNStartRequestsHaveInput {
+    for r in SFNStartRequests:
+        r.input_json != null
+}
+
+------------------------------------------------------------
+-- Step Functions Surfaces
+------------------------------------------------------------
+
+surface StateMachineRow {
+    facing operator: Operator
+    context machine: StateMachine
+
+    exposes:
+        machine.arn
+        machine.name
+        machine.origin_scope.alias
+        machine.origin_scope.region
+
+    provides:
+        OpenSFNExecutions(operator, machine)
+}
+
+surface SFNExecutionsSurface {
+    facing operator: Operator
+    context machine: StateMachine
+
+    exposes:
+        machine.name
+        for execution in SFNExecutionSummaries:
+            execution.name
+            execution.status
+            execution.start_date
+            execution.stop_date
+
+    provides:
+        OpenSFNExecutionDetail(operator, execution_arn)
+        BeginSFNStartExecution(operator, machine) when not machine.origin_scope.read_only
+
+    @guidance
+        -- Executions feed into the shared event-stream pane (KindSFN). The pane
+        -- polls periodically (CanFollow=true). `p` starts a new execution via
+        -- the $EDITOR round-trip. Enter on an execution row opens the detail
+        -- (DescribeExecution) through the peek/props path.
+}
+
+surface SFNIntegration {
+    facing _: SFN
+
+    contracts:
+        demands SFNApi
+
+    provides:
+        SFNExecutionsFetched(machine, executions)
+        SFNStartExecutionSucceeded(request, execution_arn)
+        SFNStartExecutionFailed(request, reason)
+}

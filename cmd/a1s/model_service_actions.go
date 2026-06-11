@@ -25,6 +25,7 @@ import (
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svckinesis "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
+	svcsfn "github.com/chucklehead-dev/a1s/internal/app/svc/sfn"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 )
 
@@ -138,6 +139,23 @@ var serviceActions = []ServiceAction{
 		ReadOnly: true,
 	},
 	// --- end SQS ---
+
+	// ==== Step Functions (service wave extra) ====
+	//
+	// entry: enter (km.Select) on AWS::StepFunctions::StateMachine rows opens
+	// the executions stream source in the event-stream pane. This is the
+	// "drill into the type's primary surface" pattern (§5 of service-wave-design.md):
+	// not an override — it refines select for the state machine type.
+	{
+		KeyFor: func(km keyMap) key.Binding { return km.Select },
+		Applies: func(m *model, typeName string) bool {
+			return typeName == svcsfn.TargetTypeName && m.state == screenResourceList
+		},
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.openSFNExecutions() },
+		Section:  "Step Functions",
+		HelpNote: "state machine rows only",
+	},
+	// ==== end Step Functions ====
 }
 
 // dispatchDynamoViewer opens the DynamoDB table viewer for the selected row.
