@@ -211,6 +211,8 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.ssoListAccounts(w, params)
 	case "sso.ListAccountRoles":
 		return s.ssoListAccountRoles(w, params)
+	case "account.ListRegions":
+		return s.listRegions(w, params)
 	default:
 		writeAWSJSONError(w, http.StatusBadRequest, "UnknownOperationException", "operation is not modeled by this harness")
 		return http.StatusBadRequest, "unexpected operation " + service + "." + operation

@@ -16,6 +16,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/account"
+	accounttypes "github.com/aws/aws-sdk-go-v2/service/account/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	cctypes "github.com/aws/aws-sdk-go-v2/service/cloudcontrol/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
@@ -1034,6 +1036,112 @@ func TestLoadCallsReadsJSONL(t *testing.T) {
 	}
 	if len(calls) != 2 {
 		t.Fatalf("calls length = %d, want 2", len(calls))
+	}
+}
+
+// TestMockServerModelsAccountListRegions drives the REAL generated
+// account.Client against the mock — the round-trip through the SDK's restJson1
+// deserializer is what proves the wire shape (PascalCase keys, RegionOptStatus
+// enum) matches the smithy model. It exercises:
+//   - default call (no MaxResults, no NextToken): all fixture regions returned
+//   - paginated call (MaxResults 3): verifies NextToken chaining via the
+//     generated paginator until the full set is collected
+//   - world-specific regions are merged into the fixture list
+//   - "account" appears as an allowed service in the call report
+func TestMockServerModelsAccountListRegions(t *testing.T) {
+	world, err := Generate(GenerateOptions{Seed: 5, Profile: ProfileListBasic, CorpusDir: writeMiniCorpus(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callsPath := filepath.Join(t.TempDir(), "calls.jsonl")
+	server := httptest.NewServer(NewMockHandler(world, callsPath))
+	t.Cleanup(server.Close)
+	ctx := context.Background()
+	creds := credentials.NewStaticCredentialsProvider("key", "secret", "token")
+
+	acctClient := account.New(account.Options{
+		Region:       "us-east-1",
+		Credentials:  creds,
+		BaseEndpoint: aws.String(server.URL),
+	})
+
+	// Default call: all fixture regions in one page.
+	out, err := acctClient.ListRegions(ctx, &account.ListRegionsInput{})
+	if err != nil {
+		t.Fatalf("ListRegions: %v", err)
+	}
+	if len(out.Regions) < len(accountFixtureRegions) {
+		t.Fatalf("region count = %d, want at least %d fixture regions", len(out.Regions), len(accountFixtureRegions))
+	}
+	if out.NextToken != nil {
+		t.Errorf("unexpected NextToken on full-page response: %q", aws.ToString(out.NextToken))
+	}
+	// Verify every returned region has a non-empty name and a recognized
+	// OptStatus (decoded through the generated enum type — that decode is the
+	// smithy-fidelity proof).
+	for _, r := range out.Regions {
+		if aws.ToString(r.RegionName) == "" {
+			t.Error("region with empty RegionName in ListRegions output")
+		}
+		switch r.RegionOptStatus {
+		case accounttypes.RegionOptStatusEnabled,
+			accounttypes.RegionOptStatusEnabledByDefault,
+			accounttypes.RegionOptStatusEnabling,
+			accounttypes.RegionOptStatusDisabling,
+			accounttypes.RegionOptStatusDisabled:
+		default:
+			t.Errorf("unrecognized RegionOptStatus %q for region %s", r.RegionOptStatus, aws.ToString(r.RegionName))
+		}
+	}
+
+	// Paginated call via the generated paginator (MaxResults 3 forces chaining).
+	pager := account.NewListRegionsPaginator(acctClient, &account.ListRegionsInput{
+		MaxResults: aws.Int32(3),
+	})
+	var pagedRegions []string
+	pages := 0
+	for pager.HasMorePages() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("ListRegions page %d: %v", pages+1, err)
+		}
+		if len(page.Regions) == 0 || len(page.Regions) > 3 {
+			t.Fatalf("page %d holds %d regions, want 1..3", pages+1, len(page.Regions))
+		}
+		pages++
+		for _, r := range page.Regions {
+			pagedRegions = append(pagedRegions, aws.ToString(r.RegionName))
+		}
+	}
+	if pages < 2 {
+		t.Errorf("paginated ListRegions produced %d pages, want >= 2 (8 fixtures at size 3)", pages)
+	}
+	// Every fixture region must appear in the paginated output.
+	seen := map[string]bool{}
+	for _, name := range pagedRegions {
+		seen[name] = true
+	}
+	for _, name := range accountFixtureRegions {
+		if !seen[name] {
+			t.Errorf("fixture region %q missing from paginated output", name)
+		}
+	}
+
+	calls, err := LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := CheckCalls(world, calls)
+	if len(report.UnexpectedServices) != 0 {
+		t.Fatalf("unexpected services: %v", report.UnexpectedServices)
+	}
+	if report.Observed["account.ListRegions"] == 0 {
+		t.Errorf("call report did not observe account.ListRegions: %v", report.Observed)
+	}
+	for _, call := range report.Unmatched {
+		if call.Service == "account" {
+			t.Errorf("account.ListRegions call must be matched: %#v", call)
+		}
 	}
 }
 
