@@ -12,7 +12,9 @@ import (
 
 // Session carries the browse cluster's construction-stable dependencies and
 // session caches. The root model owns the fetcher's lifecycle; Session.Fetch
-// is the same pointer.
+// is the same pointer. Styles is a value copy rewritten only through the
+// root model's applyStyles funnel (live theme switches and per-scope
+// accents — see docs/ARCHITECTURE.md Styles).
 type Session struct {
 	Fetch    *fetch.Fetcher
 	FetchCfg fetch.Config

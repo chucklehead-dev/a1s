@@ -1,0 +1,23 @@
+# Catppuccin Mocha — the popular dark pastel palette.
+# Color values from the Catppuccin project (https://catppuccin.com, MIT
+# licensed); the role mapping onto a1s is ours. Palettes themselves are not
+# copyrightable; this attribution is a courtesy.
+accent: "#cba6f7" # mauve
+dim: "#7f849c" # overlay1
+err: "#f38ba8" # red
+crumb: "#11111b" # crust
+crumbBg: "#f9e2af" # yellow
+headerLabel: "#89b4fa" # blue
+headerValue: "#cdd6f4" # text
+hotkeyLabel: "#89b4fa" # blue
+hotkeyDesc: "#a6adc8" # subtext0
+titlePunct: "#94e2d5" # teal
+titleScope: "#cba6f7" # mauve
+titleCount: "#cdd6f4" # text
+filterFrame: "#b4befe" # lavender
+logo: "#f9e2af" # yellow
+tableBorder: "#585b70" # surface2
+paletteBorder: "#94e2d5" # teal
+diffAdd: "#a6e3a1" # green
+diffDel: "#f38ba8" # red
+progressFill: "#cba6f7" # mauve

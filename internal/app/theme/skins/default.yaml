@@ -1,0 +1,24 @@
+# The built-in default skin: exactly the theme.Default palette (ANSI16
+# indexes), spelled out so `skin: default` renders byte-identically to no
+# skin at all — and so this file doubles as the schema reference.
+# Values: ANSI indexes "0"-"255", hex "#rrggbb"/"#rgb", or "default"
+# (the terminal's own default color).
+accent: "13"
+dim: "8"
+err: "9"
+crumb: "8"
+crumbBg: "11"
+headerLabel: "12"
+headerValue: "15"
+hotkeyLabel: "12"
+hotkeyDesc: "15"
+titlePunct: "14"
+titleScope: "13"
+titleCount: "15"
+filterFrame: "15"
+logo: "11"
+tableBorder: "4"
+paletteBorder: "14"
+diffAdd: "10"
+diffDel: "9"
+progressFill: "13"
