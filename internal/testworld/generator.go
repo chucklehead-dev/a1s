@@ -1629,6 +1629,7 @@ func addDemoSecretsFixture(world *World) {
 		world.AWSMock.AllowedServices = append(world.AWSMock.AllowedServices, "secretsmanager")
 	}
 }
+
 // --- SNS (service wave: extras) ---
 
 // addDemoSNSTopics seeds SNS topic fixtures for any AWS::SNS::Topic rows in
