@@ -18,25 +18,6 @@ between related resources, tail CloudWatch logs and CloudTrail history,
 prefetch details for selected columns, and export filtered or full resource
 data.
 
-## Demo
-
-Browsing: row marks, live filtering, the column picker, and YAML detail.
-
-![Browsing resources](docs/demo/browse.gif)
-
-First run: create an SDK credential, region scopes (grouped automatically),
-and land in the browser.
-
-![Credentials and scopes](docs/demo/scopes.gif)
-
-Writes go through CloudControl: `+` opens a schema-derived skeleton in
-`$EDITOR`, the create is confirmed, and the status polls to success.
-
-![Creating a resource](docs/demo/mutate.gif)
-
-More flows — SSO device authorization and the edit/diff loop — are in
-[`docs/demo/`](docs/demo/).
-
 ## Install
 
 Download a release archive from GitHub Releases and put the `a1s` binary on your
@@ -90,6 +71,8 @@ Create a scope:
 - Press `r` to create region scopes from one or more credentials.
 - Press `g` to group marked region scopes.
 
+![Creating an SDK credential and region scopes](docs/demo/scopes.gif)
+
 Browse resources:
 
 - Open the command palette with `:`.
@@ -103,17 +86,25 @@ Browse resources:
 - Press digits `1`–`9` (and `0` for the 10th column) to sort by the addressed
   visible column; repeat to cycle ascending → descending → off. The sort
   persists per resource type.
-- Press `o` to open the selected resource's related references; `enter` on a
-  jumpable row peeks the referenced resource read-only, and peeks chain.
-- Press `l` on a log-capable resource (log groups, Lambda functions) to tail
-  its CloudWatch logs — `f` follows live; press `H` on any resource for its
-  CloudTrail event history. `[`/`]` widen and narrow the time window.
 - Press `c` to choose columns, including `tag:Key` tag columns.
 - Press `shift+p` to prefetch resource details.
 - Press `ctrl+s` to save or export.
 - Recall earlier palette commands and filter queries with up/down — both
   prompts keep a per-session history.
 - Run `q!` from the command palette to quit.
+
+![Row marks, live filtering, the column picker, and YAML detail](docs/demo/browse.gif)
+
+Press `o` to open the selected resource's related references; `enter` on a
+jumpable row peeks the referenced resource read-only, and peeks chain.
+
+![Related references modal and read-only peek](docs/demo/related.gif)
+
+Press `l` on a log-capable resource (log groups, Lambda functions) to tail
+its CloudWatch logs — `f` follows live; press `H` on any resource for its
+CloudTrail event history. `[`/`]` widen and narrow the time window.
+
+![CloudWatch Logs and CloudTrail history panes](docs/demo/streams.gif)
 
 While a scope is active, a1s watches its CloudTrail event history in the
 background and raises a `● N changes` badge when something in the scope
@@ -125,6 +116,11 @@ Per-type table layout lives in a k9s-style `views:` section of `config.yaml`:
 an ordered `columns` list (property names, `AccountID`/`Region` origin
 columns, or `tag:Key` entries) plus a persisted `sortColumn: Name:asc`.
 Column-picker and digit-sort changes write back to the active type's view.
+
+Press `T` over marked rows to bulk-set or remove a tag, then use `c` → `t` in
+the column picker to add a `tag:Key` column that shows the tag values inline.
+
+![Bulk tag edit and the tag:Team column](docs/demo/tags.gif)
 
 ## Read-Only Mode
 
@@ -139,6 +135,8 @@ plus user skins from a `themes/` directory next to the config file. A
 `theme:` block overrides individual roles on top of the skin. Credentials
 and scopes accept an `accent:` color used while that scope is active — a
 visual guard rail for production accounts.
+
+![Live skin switch via the command palette](docs/demo/theme.gif)
 
 ## Resource Type Aliases
 
@@ -168,6 +166,22 @@ passphrase encrypts SSO client secrets and refresh tokens with
 [`age`](https://github.com/FiloSottile/age) before they are written to
 `credentials.yaml`. If encrypted credentials already exist, startup prompts for
 the passphrase before launching the TUI.
+
+![SSO device authorization and role credential creation](docs/demo/sso.gif)
+
+## Writing Resources
+
+`+` opens a schema-derived YAML skeleton in `$EDITOR`; fill in the required
+fields, save, and confirm to send the create through CloudControl. Status polls
+until the operation reaches SUCCESS and the new row appears in the list.
+
+![Creating a resource from a schema skeleton](docs/demo/mutate.gif)
+
+`e` opens the selected resource's live YAML in `$EDITOR`. After saving, a1s
+shows a diff and asks for confirmation before patching via CloudControl. Press
+`esc` to cancel without writing.
+
+![Editing a resource and cancelling the diff](docs/demo/edit-cancel.gif)
 
 ## Configuration
 

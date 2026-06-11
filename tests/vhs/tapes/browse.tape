@@ -52,9 +52,11 @@ Sleep 800ms
 Enter
 Sleep 1s
 
-# Column picker: toggle a column on and apply.
+# Column picker: toggle an unmarked column on and apply.
 Type "c"
 Sleep 2s
+Down
+Sleep 300ms
 Down
 Sleep 300ms
 Down
