@@ -39,6 +39,8 @@ const (
 	TableModeResourceCredentialSelect
 	TableModeResourceRegionPicker
 	TableModeDeletePrompt
+	TableModeAliasEditPrompt
+	TableModeAliasDeleteConfirm
 
 	// TableModeEnd marks the end of the enum for registry-completeness
 	// tests; keep it last when adding modes.
@@ -74,7 +76,10 @@ type TableScreen struct {
 	SSOAuthErr        string
 	RegionFlow        RegionScopeFlow
 	DeletePlan        DeletePlan
-	w, h              int
+	// AliasEdit holds the alias being edited/deleted in the alias table.
+	// Empty string means a new alias is being added (+).
+	AliasEdit string
+	w, h      int
 }
 
 func NewTableScreen() TableScreen {
@@ -111,6 +116,7 @@ func (c *Component) open(h Host, kind TableKind) tea.Cmd {
 	s.SSOAuthErr = ""
 	s.RegionFlow.reset()
 	s.DeletePlan = DeletePlan{}
+	s.AliasEdit = ""
 	s.Forms.reset()
 	s.rebuildRows()
 	s.Tbl.SetCursor(0)
@@ -207,14 +213,24 @@ func (c *Component) handleTableMarkKey(h Host, km tea.KeyPressMsg) bool {
 // the table's cursor handling.
 func (c *Component) handleTableHotkey(h Host, km tea.KeyPressMsg) (tea.Cmd, bool) {
 	s := &c.Table
-	if key.Matches(km, c.Session.Keys.Delete) && s.Kind != TableAliases {
+	if key.Matches(km, c.Session.Keys.Delete) {
+		if s.Kind == TableAliases {
+			return c.openAliasDeleteConfirm(h), true
+		}
 		return c.openDeletePrompt(h), true
 	}
 	switch km.String() {
 	case "esc":
 		return h.GoBack(), true
 	case "enter":
+		if s.Kind == TableAliases {
+			return c.openAliasEditPrompt(h), true
+		}
 		return c.activateSelectedTarget(h), true
+	case "+":
+		if s.Kind == TableAliases {
+			return c.openAliasAddPrompt(h), true
+		}
 	case "a":
 		if s.Kind == TableCredentials {
 			return c.openAssumeRolePrompt(h), true

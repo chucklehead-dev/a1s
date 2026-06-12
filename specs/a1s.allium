@@ -1182,6 +1182,20 @@ rule CreateResourceTypeAlias {
     ensures: ResourceTypeAlias.created(alias: alias, resource_type: resource_type)
 }
 
+rule EditResourceTypeAlias {
+    when: EditResourceTypeAlias(operator, resource_type_alias, new_alias, new_resource_type)
+    requires: not builtin_command_alias(new_alias)
+    requires: resource_type_alias_available_for_owner(new_alias, resource_type_alias)
+    ensures:
+        resource_type_alias.alias = new_alias
+        resource_type_alias.resource_type = new_resource_type
+}
+
+rule RemoveResourceTypeAlias {
+    when: RemoveResourceTypeAlias(operator, resource_type_alias)
+    ensures: not exists resource_type_alias
+}
+
 rule RunBuiltInCommand {
     when: RunBuiltInCommand(operator, command)
     ensures: BuiltInCommandOpened(command: command)
@@ -2755,8 +2769,38 @@ surface AliasTable {
 
     exposes:
         for resource_type_alias in ResourceTypeAliases:
-            resource_type_alias.resource_type
             resource_type_alias.alias
+            resource_type_alias.resource_type
+
+    provides:
+        CreateResourceTypeAlias(operator, alias, resource_type)
+        EditResourceTypeAlias(operator, resource_type_alias, new_alias, new_resource_type)
+        BeginAliasRemoval(operator, resource_type_alias)
+
+    @guidance
+        -- Each alias is shown as its own row (alias token, resource type).
+        -- Rows are sorted by resource type then alias token.
+        -- '+' opens an add-alias prompt (blank alias and resource-type fields).
+        -- 'enter' on a row opens an edit prompt pre-filled with the selected
+        -- alias token and resource type; both fields are editable (rename the
+        -- alias or retarget it to a different type).
+        -- ctrl+d on a row opens a delete-confirm prompt for that alias.
+        -- Alias validation rejects built-in command reserved tokens and
+        -- duplicates; the same rules apply as for the ':alias' command.
+        -- After any mutation the alias namespace is immediately reflected in
+        -- the command palette.
+}
+
+surface AliasDeleteConfirmation {
+    facing operator: Operator
+    context resource_type_alias: ResourceTypeAlias
+
+    exposes:
+        resource_type_alias.alias
+
+    provides:
+        RemoveResourceTypeAlias(operator, resource_type_alias)
+        CancelAliasRemoval(operator, resource_type_alias)
 }
 
 surface CommandPrompt {

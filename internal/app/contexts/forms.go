@@ -33,6 +33,9 @@ const (
 	SSORegionField   = "sso.region"
 
 	RenameAliasField = "rename.alias"
+
+	AliasTokenField = "alias.token"
+	AliasTypeField  = "alias.type"
 )
 
 type TableForms struct {
@@ -41,6 +44,7 @@ type TableForms struct {
 	AssumeRole form.Model
 	SSO        form.Model
 	Rename     form.Model
+	Alias      form.Model
 }
 
 type formPrompt struct {
@@ -99,6 +103,10 @@ func newTableForms() TableForms {
 		Rename: form.New([]form.FieldSpec{
 			{Name: RenameAliasField, Placeholder: "new-alias"},
 		}),
+		Alias: form.New([]form.FieldSpec{
+			{Name: AliasTokenField, Placeholder: "alias"},
+			{Name: AliasTypeField, Placeholder: "AWS::Service::Resource"},
+		}),
 	}
 }
 
@@ -108,6 +116,7 @@ func (f *TableForms) setWidth(width int) {
 	f.AssumeRole.SetWidth(width)
 	f.SSO.SetWidth(width)
 	f.Rename.SetWidth(width)
+	f.Alias.SetWidth(width)
 }
 
 func (f *TableForms) reset() {
@@ -138,6 +147,10 @@ func (f *TableForms) reset() {
 
 	f.Rename.Blur()
 	f.Rename.SetValue(RenameAliasField, "")
+
+	f.Alias.Blur()
+	f.Alias.SetValue(AliasTokenField, "")
+	f.Alias.SetValue(AliasTypeField, "")
 }
 
 // TableTextEntryFocused reports whether the active table mode is capturing

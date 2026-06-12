@@ -96,7 +96,11 @@ func (c *Component) tableModeHelpBindings(h Host) []key.Binding {
 			appkeys.RowClearMarks,
 		)
 	case TableAliases:
-		// Read-only table.
+		out = append(out,
+			key.NewBinding(key.WithKeys("+"), key.WithHelp("+", "add alias")),
+			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "edit")),
+			c.Session.Keys.Delete,
+		)
 	}
 	return append(out, c.Session.Keys.Back)
 }
@@ -150,7 +154,14 @@ func (c *Component) tableHelpLayout(h Host) appkeys.HelpLayout {
 			Footer: tableFooter(c, true, true, true),
 		}
 	case TableAliases:
-		return appkeys.HelpLayout{Footer: tableFooter(c, false, true, false)}
+		return appkeys.HelpLayout{
+			Header: []key.Binding{
+				key.NewBinding(key.WithKeys("+"), key.WithHelp("+", "add alias")),
+				key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "edit")),
+				c.Session.Keys.Delete,
+			},
+			Footer: tableFooter(c, false, true, false),
+		}
 	default:
 		return appkeys.HelpLayout{Footer: tableFooter(c, false, true, false)}
 	}
@@ -201,8 +212,8 @@ func (s *TableScreen) columns() []table.Column {
 		})
 	case TableAliases:
 		return contextColumns(w, []columnSpec{
+			{Title: "Alias", FlexMin: 24},
 			{Title: "Resource Type", FlexMin: 32},
-			{Title: "Aliases", FlexMin: 24},
 		})
 	default:
 		tableW := w
