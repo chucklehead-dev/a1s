@@ -1,5 +1,5 @@
-Scope:      east [Region]                           <tab>   switch     <enter> continue             
-Credential: sdk                                                                                     
+Scope:      east [Region]                           <tab>   switch                                  
+Credential: sdk                                     <enter> continue                                
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌──────────────────────────────────────────── session ─────────────────────────────────────────────┐

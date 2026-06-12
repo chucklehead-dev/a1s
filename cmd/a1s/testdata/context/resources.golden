@@ -1,7 +1,7 @@
-Scope:      n/a                                     <r>       region   <g>       group              
-Credential: n/a                                     <ctrl+d>  delete   <shift+r> rename             
-Account:    n/a                                                                                     
-Region:     n/a                                                                                     
+Scope:      n/a                                     <r>       region                                
+Credential: n/a                                     <g>       group                                 
+Account:    n/a                                     <ctrl+d>  delete                                
+Region:     n/a                                     <shift+r> rename                                
 ┌──────────────────────────────────────────── scope[3] ────────────────────────────────────────────┐
 │ Alias     Kind       AccountID       Region          Credential                                  │
 │ east      region                     us-east-1       sdk                                         │

@@ -1,7 +1,7 @@
-Scope:      east [Region]                           <ctrl+r>
-Credential: sdk                                     <shift+p
-Account:    Production [111111111111]               <+>     
-Region:     us-east-1                               <ctrl+d>
+Scope:      east [Region]                           <shift+h
+Credential: sdk                                     <shift+m
+Account:    Production [111111111111]               <!>     
+Region:     us-east-1                               <+>     
 ┌─────────────────── instance(east)[3] ────────────────────┐
 │ Identifier      Arn                                      │
 │ bucket-alpha    arn:aws:s3:::bucket-alpha                │

@@ -1,5 +1,5 @@
-Scope:      east [Region]                           <r> refresh   <f> follow                        
-Credential: sdk                                                                                     
+Scope:      east [Region]                           <r> refresh                                     
+Credential: sdk                                     <f> follow                                      
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌───────────────────────────────────────────── events ─────────────────────────────────────────────┐

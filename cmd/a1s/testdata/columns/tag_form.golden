@@ -1,5 +1,5 @@
-Scope:      east [Region]                           <enter> add      <esc>   cancel                 
-Credential: sdk                                                                                     
+Scope:      east [Region]                           <enter> add                                     
+Credential: sdk                                     <esc>   cancel                                  
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌─────────────────────────────────────── instance(east)[0] ────────────────────────────────────────┐

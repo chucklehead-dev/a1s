@@ -1,6 +1,6 @@
-Scope:      east [Region]                           <y> submit       <e> edit again                 
-Credential: sdk                                     <n> cancel                                      
-Account:    Production [111111111111]                                                               
+Scope:      east [Region]                           <y> submit                                      
+Credential: sdk                                     <e> edit again                                  
+Account:    Production [111111111111]               <n> cancel                                      
 Region:     us-east-1                                                                               
 ┌──────────────────────────────────────────── confirm ─────────────────────────────────────────────┐
 │Create AWS::EC2::Instance                                                                         │

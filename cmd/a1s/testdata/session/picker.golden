@@ -1,6 +1,6 @@
-Scope:      east [Region]                           <s>   shell          <p>   port forward         
-Credential: sdk                                     <esc> cancel                                    
-Account:    Production [111111111111]                                                               
+Scope:      east [Region]                           <s>   shell                                     
+Credential: sdk                                     <p>   port forward                              
+Account:    Production [111111111111]               <esc> cancel                                    
 Region:     us-east-1                                                                               
 ┌──────────────────────────────────────────── session ─────────────────────────────────────────────┐
 │ Identifier      Arn                                                                              │

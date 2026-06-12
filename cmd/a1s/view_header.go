@@ -340,16 +340,48 @@ func (m model) formatHeaderActions(entries []headerAction) []string {
 		pairs = append(pairs, pair)
 		pairWidth = max(pairWidth, lipgloss.Width(pair))
 	}
-	pairStyle := lipgloss.NewStyle().Width(pairWidth).Align(lipgloss.Left)
-	rows := make([]string, 0, 4)
-	for i := 0; i < len(pairs) && len(rows) < 4; i += 2 {
-		row := pairStyle.Render(pairs[i])
-		if i+1 < len(pairs) {
-			row = row + "   " + pairs[i+1]
+
+	const rows = tuishell.HeaderHeight // the action grid is the header's height
+	const colGap = 3
+	// Width-adaptive column count, never more than the entries need.
+	needed := (len(pairs) + rows - 1) / rows
+	cols := min(needed, m.headerActionColumns(pairWidth, colGap))
+
+	// COLUMN-MAJOR fill: column c holds pairs[c*rows : c*rows+rows]. Callers
+	// order entries by priority (context-specific first), so the rightmost,
+	// lowest-priority columns are the ones that drop when the terminal is too
+	// narrow for all of them. Every column is left-aligned to a shared width.
+	colStyle := lipgloss.NewStyle().Width(pairWidth).Align(lipgloss.Left)
+	out := make([]string, 0, rows)
+	for r := 0; r < rows; r++ {
+		cells := make([]string, 0, cols)
+		for c := 0; c < cols; c++ {
+			if idx := c*rows + r; idx < len(pairs) {
+				cells = append(cells, colStyle.Render(pairs[idx]))
+			}
 		}
-		rows = append(rows, row)
+		if len(cells) > 0 {
+			out = append(out, strings.TrimRight(strings.Join(cells, strings.Repeat(" ", colGap)), " "))
+		}
 	}
-	return rows
+	return out
+}
+
+// headerActionColumns chooses how many columns of width pairWidth (+ gap) fit in
+// the header's action budget, clamped to [1, 3].
+func (m model) headerActionColumns(pairWidth, gap int) int {
+	const maxCols = 3
+	if pairWidth <= 0 {
+		return 1
+	}
+	cols := (tuishell.ActionWidth(m.width) + gap) / (pairWidth + gap)
+	if cols < 1 {
+		return 1
+	}
+	if cols > maxCols {
+		return maxCols
+	}
+	return cols
 }
 
 func headerActionLabel(entry headerAction) string {

@@ -169,11 +169,13 @@ func TestHeaderActionsHideCommandShortcut(t *testing.T) {
 func TestResourceListHelpSplitPlacesNavigationInFooter(t *testing.T) {
 	m := browsingWithRows(t)
 
+	m.width = 140 // wide enough for the 3-column action grid
 	header := strings.Join(m.headerActions(), "\n")
-	// YAML holds the last visible header slot (4 rows × 2 per row = 8); copy
-	// follows it in priority and overflows into the fullscreen ? help, where
-	// it stays discoverable.
-	for _, want := range []string{"refresh", "columns", "prefetch", "save", "create", "edit", "delete", "YAML"} {
+	// The column-major grid is priority-ordered: context-specific service keys
+	// (history/metrics/ssm for this EC2 list) lead, then mutations, then the
+	// higher-priority generics. copy-id is the lowest priority and overflows
+	// into the fullscreen ? help even at 3 columns, where it stays discoverable.
+	for _, want := range []string{"history", "metrics", "ssm session", "create", "edit", "delete", "refresh", "columns"} {
 		if !strings.Contains(header, want) {
 			t.Fatalf("header actions missing %q:\n%s", want, header)
 		}
@@ -211,29 +213,29 @@ func helpBindingText(bindings []key.Binding) string {
 }
 
 func TestHeaderActionsAlignHotkeyAndDescriptionColumns(t *testing.T) {
-	rows := newTestModel(t).formatHeaderActions([]headerAction{
+	m := newTestModel(t)
+	m.width = 160 // wide enough for a 2+ column action grid
+	// 8 entries fill a 4-row, COLUMN-major grid: col0 = entries[0:4],
+	// col1 = entries[4:8].
+	rows := m.formatHeaderActions([]headerAction{
 		{key: "r", desc: "refresh"},
 		{key: "P", desc: "prefetch"},
 		{key: "ctrl+x", desc: "extended"},
-		{key: "?", desc: "Help"},
+		{key: "S", desc: "save"},
+		{key: "a", desc: "alpha"},
+		{key: "b", desc: "beta"},
+		{key: "c", desc: "gamma"},
+		{key: "d", desc: "delta"},
 	})
-	if len(rows) != 2 {
-		t.Fatalf("rows = %d, want 2", len(rows))
+	if len(rows) != 4 {
+		t.Fatalf("rows = %d, want 4:\n%s", len(rows), strings.Join(rows, "\n"))
 	}
-	firstDesc := strings.Index(rows[0], "refresh")
-	secondRowFirstDesc := strings.Index(rows[1], "extended")
-	if firstDesc < 0 || firstDesc != secondRowFirstDesc {
-		t.Fatalf("first action descriptions are not aligned: %q / %q", rows[0], rows[1])
-	}
-	secondLabel := strings.Index(rows[0], "<P>")
-	secondRowSecondLabel := strings.Index(rows[1], "<?>")
-	if secondLabel < 0 || secondLabel != secondRowSecondLabel {
-		t.Fatalf("second action labels are not aligned: %q / %q", rows[0], rows[1])
-	}
-	secondDesc := strings.Index(rows[0], "prefetch")
-	secondRowSecondDesc := strings.Index(rows[1], "Help")
-	if secondDesc < 0 || secondDesc != secondRowSecondDesc {
-		t.Fatalf("second action descriptions are not aligned: %q / %q", rows[0], rows[1])
+	// The second column is left-aligned to a shared width, so its label starts
+	// at the same offset on every row.
+	first := strings.Index(rows[0], "<a>")
+	second := strings.Index(rows[1], "<b>")
+	if first < 0 || first != second {
+		t.Fatalf("second column not left-aligned across rows: %q / %q", rows[0], rows[1])
 	}
 }
 

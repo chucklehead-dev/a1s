@@ -90,24 +90,41 @@ func Render(spec FrameSpec) string {
 	return strings.Join(lines, "\n")
 }
 
+// headerWidths splits a header's total width into its left info panel, the
+// inter-column gap, the optional right-hand logo, and the remaining action-grid
+// budget. It is the single source of truth for that split, shared by Header and
+// the action-grid sizing (ActionWidth).
+func headerWidths(width int) (leftWidth, gapWidth, logoWidth, actionWidth int) {
+	logoWidth = 16
+	if width < 110 {
+		logoWidth = 0
+	}
+	leftWidth = min(width, 48)
+	gapWidth = 4
+	if width < leftWidth+logoWidth+gapWidth+8 {
+		gapWidth = 0
+	}
+	actionWidth = width - leftWidth - gapWidth - logoWidth
+	if actionWidth < 0 {
+		actionWidth = 0
+	}
+	return
+}
+
+// ActionWidth is the width budget available to the header action grid at the
+// given header width, so callers can choose a column count before composing the
+// header (the action rows are built in cmd/a1s, ahead of Header).
+func ActionWidth(width int) int {
+	_, _, _, aw := headerWidths(width)
+	return aw
+}
+
 func Header(spec HeaderSpec, width int, styles ...RenderStyles) []string {
 	style := renderStyle(styles)
 	fields := make([]Field, HeaderHeight)
 	copy(fields, spec.Fields)
 	out := make([]string, HeaderHeight)
-	logoWidth := 16
-	if width < 110 {
-		logoWidth = 0
-	}
-	leftWidth := min(width, 48)
-	gapWidth := 4
-	if width < leftWidth+logoWidth+gapWidth+8 {
-		gapWidth = 0
-	}
-	actionWidth := width - leftWidth - gapWidth - logoWidth
-	if actionWidth < 0 {
-		actionWidth = 0
-	}
+	leftWidth, gapWidth, logoWidth, actionWidth := headerWidths(width)
 	for i := 0; i < HeaderHeight; i++ {
 		field := fields[i]
 		if field.Label == "" {

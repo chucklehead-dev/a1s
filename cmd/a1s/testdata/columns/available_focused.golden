@@ -1,7 +1,7 @@
-Scope:      east [Region]                           <delete> unmark       <t>      tag column       
-Credential: sdk                                     <enter>  save         <esc>    cancel           
-Account:    Production [111111111111]                                                               
-Region:     us-east-1                                                                               
+Scope:      east [Region]                           <delete> unmark                                 
+Credential: sdk                                     <t>      tag column                             
+Account:    Production [111111111111]               <enter>  save                                   
+Region:     us-east-1                               <esc>    cancel                                 
 ┌─────────────────────────────────────── instance(east)[0] ────────────────────────────────────────┐
 │ Identifier    Arn                                                                                │
 │                                                                                                  │

@@ -1,5 +1,5 @@
-Scope:      east [Region]                           <y> start    <n> cancel                         
-Credential: sdk                                                                                     
+Scope:      east [Region]                           <y> start                                       
+Credential: sdk                                     <n> cancel                                      
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌──────────────────────────────────────────── session ─────────────────────────────────────────────┐

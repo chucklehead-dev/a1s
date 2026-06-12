@@ -1,7 +1,7 @@
-Scope:      east [Region]                           <ctrl+r>  refresh   <e>       edit              
-Credential: sdk                                     <ctrl+d>  delete    <shift+y> copy id           
-Account:    Production [111111111111]               <o>       related                               
-Region:     us-east-1                                                                               
+Scope:      east [Region]                           <ctrl+r>  refresh   <o>       related           
+Credential: sdk                                     <e>       edit                                  
+Account:    Production [111111111111]               <ctrl+d>  delete                                
+Region:     us-east-1                               <shift+y> copy id                               
 ┌────────────────────────────────────── YAML(east/i-0abc123) ──────────────────────────────────────┐
 │i-0abc123                                                                                         │
 │(no properties returned)                                                                          │

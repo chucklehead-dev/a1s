@@ -40,14 +40,33 @@ func (a listScreenAdapter) helpBindings(m *model) []key.Binding {
 	return append(bindings, m.sessionHelpBindings()...)
 }
 
-// helpLayout appends the event-stream, metrics, and SSM-session hotkeys
-// app-side: the streams/metrics/sessions clusters own the type gates, so the
-// browse package stays unaware of them.
+// helpLayout reorders the list header by PRIORITY for the column-major,
+// width-adaptive action grid (view_header.formatHeaderActions): context-specific
+// service hotkeys first (logs/history/metrics/invoke/ssm — leftmost, last to
+// drop), then resource mutations (create/edit/delete), then the global/display
+// keys (refresh/columns/prefetch/save/yaml/related/copy — rightmost, first to
+// drop). Empty tiers collapse. The streams/metrics/invoke/sessions clusters own
+// their type gates, so the browse package stays unaware of them.
 func (a listScreenAdapter) helpLayout(m *model) helpLayout {
 	layout := m.browse.List.HelpLayout(m)
-	layout.Header = append(layout.Header, m.streamHelpBindings()...)
-	layout.Header = append(layout.Header, m.metricsHelpBindings()...)
-	layout.Header = append(layout.Header, m.sessionHelpBindings()...)
+	svc := append([]key.Binding{}, m.streamHelpBindings()...) // logs, history
+	svc = append(svc, m.metricsHelpBindings()...)             // metrics
+	svc = append(svc, m.invokeHelpBindings()...)              // invoke (Lambda)
+	svc = append(svc, m.sessionHelpBindings()...)             // ssm session (EC2)
+	var mutations, globals []key.Binding
+	for _, b := range layout.Header {
+		switch b.Help().Desc {
+		case "create", "edit", "delete":
+			mutations = append(mutations, b)
+		default:
+			globals = append(globals, b)
+		}
+	}
+	header := make([]key.Binding, 0, len(svc)+len(layout.Header))
+	header = append(header, svc...)
+	header = append(header, mutations...)
+	header = append(header, globals...)
+	layout.Header = header
 	return layout
 }
 
