@@ -1,0 +1,45 @@
+# Dependency update checks. Grouped minor+patch PRs keep the noise down;
+# majors arrive individually so breaking changes get their own review.
+#
+# NOTE: dependabot PRs run without repository secrets, so the live-CI
+# dispatcher skips them (actor guard in live-ci-dispatch.yml) — terraform
+# provider bumps get fmt/validate from the PR checks but no live plan;
+# trigger the private OpenTofu workflow manually for those when it matters.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go-minor:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: terraform
+    directories:
+      - /terraform/ci-foundation
+      - /terraform/ci-foundation/scps
+      - /terraform/live-bombadil-fixtures
+      - /terraform/live-service-fixtures
+      - /terraform/live-ssm-fixture
+    schedule:
+      interval: weekly
+    groups:
+      terraform-minor:
+        update-types: ["minor", "patch"]

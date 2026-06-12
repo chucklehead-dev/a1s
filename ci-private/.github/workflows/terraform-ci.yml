@@ -63,7 +63,7 @@ jobs:
       # private checkout (contents:read) and the commit-status report
       # (statuses:write). No long-lived PATs.
       - name: Mint App token (app repo)
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         id: app-token
         with:
           app-id: ${{ vars.CI_APP_ID }}
