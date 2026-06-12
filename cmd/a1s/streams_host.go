@@ -29,7 +29,7 @@ var (
 
 func (a streamsPaneAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 	pane := &m.streams.Pane
-	// Kinesis-specific key interception: `d` (decode/peek) and `p` (produce).
+	// Kinesis-specific key interception: `d` (decode/peek) and '+' (produce).
 	// These are checked before UpdatePane so they can short-circuit or delegate.
 	if pane.Kind == streams.KindKinesis {
 		if km, ok := msg.(tea.KeyPressMsg); ok && !pane.FilterFocused() {
@@ -37,8 +37,13 @@ func (a streamsPaneAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 			if m.kinesisProduce.promptFocused {
 				return m.handleKinesisProducePromptKey(km)
 			}
-			switch km.String() {
-			case "d":
+			// '+' = produce: open $EDITOR to compose a new record body, then
+			// prompt for a PartitionKey and call PutRecord. Gated by readOnly.
+			// Sourced from the rebindable Produce binding (default '+').
+			if key.Matches(km, m.browse.Session.Keys.Produce) {
+				return m.openKinesisProduce()
+			}
+			if km.String() == "d" {
 				// `d` = decode: opens the peek viewport (same as enter) which
 				// renders the record body through props.PropertiesToYAML when valid
 				// JSON. peekContent already handles the JSON/plaintext decode path.
@@ -46,18 +51,15 @@ func (a streamsPaneAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 				if !pane.Peeking() {
 					return m.streams.UpdatePane(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 				}
-			case "p":
-				// `p` = produce: open $EDITOR to compose a new record body, then
-				// prompt for a PartitionKey and call PutRecord. Gated by readOnly.
-				return m.openKinesisProduce()
 			}
 		}
 	}
-	// SFN-specific key interception: `p` = start-execution.
+	// SFN-specific key interception: '+' = start-execution (produce binding):
+	// starting an execution produces into the executions stream.
 	if pane.Kind == streams.KindSFN {
 		if km, ok := msg.(tea.KeyPressMsg); ok && !pane.FilterFocused() {
-			if km.String() == "p" {
-				// `p` = start-execution: open $EDITOR for the input JSON, then
+			if key.Matches(km, m.browse.Session.Keys.Produce) {
+				// '+' = start-execution: open $EDITOR for the input JSON, then
 				// call StartExecution. Gated by readOnly.
 				return m.openSFNStart()
 			}

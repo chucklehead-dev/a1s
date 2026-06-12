@@ -116,6 +116,28 @@ func TestRebindableActionsMatchBindingFor(t *testing.T) {
 	}
 }
 
+// TestProduceSharesPlusWithCreate documents the intentional key overload: both
+// Produce and Create default to '+'. They never contend because every produce
+// site is type-gated (streamable types or a service sub-surface) and resolves
+// before the screen's Create handler; everywhere else '+' falls through to
+// Create. Produce is independently rebindable from Create.
+func TestProduceSharesPlusWithCreate(t *testing.T) {
+	base := Default()
+	if k := base.Produce.Keys(); !reflect.DeepEqual(k, []string{"+"}) {
+		t.Errorf("produce keys = %v, want [+]", k)
+	}
+	if k := base.Create.Keys(); !reflect.DeepEqual(k, []string{"+"}) {
+		t.Errorf("create keys = %v, want [+]", k)
+	}
+	got := base.WithOverrides(map[string][]string{"produce": {"ctrl+p"}})
+	if k := got.Produce.Keys(); !reflect.DeepEqual(k, []string{"ctrl+p"}) {
+		t.Errorf("produce rebind = %v, want [ctrl+p]", k)
+	}
+	if k := got.Create.Keys(); !reflect.DeepEqual(k, []string{"+"}) {
+		t.Errorf("create after produce rebind = %v, want unchanged [+]", k)
+	}
+}
+
 func TestValidateKeybindings_NilAndEmptyAreClean(t *testing.T) {
 	if w := Validate(nil); w != nil {
 		t.Errorf("nil overrides produced warnings: %v", w)

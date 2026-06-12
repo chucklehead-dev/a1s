@@ -79,7 +79,7 @@ func (m *model) handleS3BrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.dispatchS3Open()
 	case key.Matches(msg, km.Copy):
 		return m.dispatchS3Presign()
-	case key.Matches(msg, km.Create):
+	case key.Matches(msg, km.Produce):
 		return m.dispatchS3NewObject()
 	case key.Matches(msg, s3UploadBinding):
 		return m.dispatchS3Upload()
@@ -159,7 +159,7 @@ func (m *model) s3BrowserHelpBindings() []key.Binding {
 	return []key.Binding{
 		km.Select, km.Back,
 		s3OpenBinding, km.Copy,
-		km.Create, s3UploadBinding,
+		km.Produce, s3UploadBinding,
 		km.Save, km.Delete,
 		s3FilterBinding,
 	}

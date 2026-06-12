@@ -142,7 +142,7 @@ func (c *Component) resultsView() string {
 	}
 
 	b.WriteString("└─────────────────────────────────────────────────\n")
-	b.WriteString("  ↑/↓=select  x=consume  p=produce  r=redrive  esc=close")
+	b.WriteString("  ↑/↓=select  x=consume  +=produce  r=redrive  esc=close")
 	return b.String()
 }
 

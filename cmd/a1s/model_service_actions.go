@@ -180,14 +180,17 @@ var serviceActions = []ServiceAction{
 	// --- end Secrets Manager ---
 	// --- SNS (service wave: extras) ---
 	{
-		// p on an AWS::SNS::Topic row opens the SNS publish surface.
-		// p is the shared produce/publish hotkey across service types
-		// (Kinesis, SQS, SNS, SFN — see service-wave-design.md §5).
-		KeyFor:   func(km keyMap) key.Binding { return km.Poll },
+		// '+' on an AWS::SNS::Topic row opens the SNS publish surface. '+' is the
+		// unified produce/publish hotkey across service types (Kinesis, SQS, SNS,
+		// SFN, S3, DynamoDB). On topic rows it intercepts '+' before the screen's
+		// Create handler (km.Create also defaults to '+'), so publish wins on
+		// topics while create-a-new-topic moves to the command surface; on every
+		// other type '+' still means create.
+		KeyFor:   func(km keyMap) key.Binding { return km.Produce },
 		Applies:  func(m *model, typeName string) bool { return typeName == svcsns.TargetTypeName },
 		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchSNSPublish() },
 		Section:  "SNS",
-		HelpNote: "SNS topic rows only",
+		HelpNote: "publish to topic (SNS topic rows)",
 		ReadOnly: true,
 	},
 	// --- end SNS ---

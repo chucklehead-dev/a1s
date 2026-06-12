@@ -205,7 +205,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 	if note := sections[7].rows[0].note; note != "state machine rows only" {
 		t.Fatalf("Step Functions note = %q, want the state machine constraint", note)
 	}
-	if note := sections[9].rows[0].note; note != "SNS topic rows only" {
+	if note := sections[9].rows[0].note; note != "publish to topic (SNS topic rows)" {
 		t.Fatalf("SNS note = %q, want the SNS constraint", note)
 	}
 	if note := sections[10].rows[0].note; note != "ECS service rows only" {

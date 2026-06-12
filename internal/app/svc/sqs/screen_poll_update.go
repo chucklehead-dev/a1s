@@ -45,8 +45,9 @@ func (c *Component) updateResults(h Host, msg tea.Msg) tea.Cmd {
 		}
 		s.ConfirmKind = ConfirmConsume
 		s.confirmMsgIdx = s.selected
-	case "p":
-		// Produce (SendMessage) — open $EDITOR.
+	case "+":
+		// Produce (SendMessage) — open $EDITOR. '+' is the unified produce
+		// hotkey; consume stays on 'x', redrive on 'r'.
 		return c.openProduce(h)
 	case "r":
 		// DLQ redrive — confirm-gated. Only meaningful if this is a DLQ
@@ -133,7 +134,7 @@ func (c *Component) HelpBindings() []key.Binding {
 		bindings := []key.Binding{
 			key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 			key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
-			key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "produce")),
+			key.NewBinding(key.WithKeys("+"), key.WithHelp("+", "produce")),
 			key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "consume")),
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "redrive")),
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "close")),

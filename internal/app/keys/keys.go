@@ -52,6 +52,15 @@ type Map struct {
 	// the in-modal bindings in internal/app/svc/sqs (never reach handleGlobalKeys).
 	Poll key.Binding // 'p' open SQS poll form (AWS::SQS::Queue rows only)
 	// --- end SQS ---
+
+	// Produce is the unified "add an item to this stream/queue/container" verb:
+	// produce a Kinesis record, send an SQS message, publish an SNS topic,
+	// start a Step Functions execution, author a new S3 object, or create a
+	// DynamoDB item. Defaults to '+', deliberately sharing the key with Create:
+	// the produce sites are all type-gated (streamable types, or inside a
+	// service sub-surface), so on a streamable row/surface '+' means produce and
+	// everywhere else it falls through to Create. Rebindable as "produce".
+	Produce key.Binding // '+' produce/add an item (stream/queue/topic/container)
 }
 
 func Default() Map {
@@ -153,6 +162,12 @@ func Default() Map {
 			key.WithHelp("p", "poll queue"),
 		),
 		// --- end SQS ---
+		// '+' shared with Create: produce is type-gated, so the two never
+		// contend on the same row/surface (see the Produce field comment).
+		Produce: key.NewBinding(
+			key.WithKeys("+"),
+			key.WithHelp("+", "produce"),
+		),
 	}
 }
 
@@ -169,7 +184,8 @@ func Default() Map {
 // help hint, not the behaviour — a misleading no-op — so they are not overridable.
 var RebindableActions = []string{
 	"filter", "refresh", "columns", "errors", "prefetch", "create", "edit", "delete", "tags", "save", "logs", "history", "metrics", "session", "copy", "invoke", "help",
-	"poll", // SQS poll form (AWS::SQS::Queue rows)
+	"poll",    // SQS poll form (AWS::SQS::Queue rows)
+	"produce", // unified produce/add-item verb ('+'): Kinesis/SQS/SNS/SFN/S3/DynamoDB
 }
 
 // BindingFor returns a pointer to the Map field an action name rebinds, or
@@ -216,6 +232,8 @@ func (k *Map) BindingFor(action string) (*key.Binding, bool) {
 	case "poll":
 		return &k.Poll, true
 		// --- end SQS ---
+	case "produce":
+		return &k.Produce, true
 	}
 	return nil, false
 }
