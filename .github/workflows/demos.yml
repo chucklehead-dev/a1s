@@ -1,0 +1,105 @@
+# Demo GIF re-recording — keeps docs/demo/*.gif current with the UI.
+#
+# Trigger: any push to main that changes the rendering goldens (the honest
+# signal that the UI visibly changed) or the tapes/recording harness, plus
+# manual dispatch. docs/demo/** is deliberately NOT a trigger path so the
+# rolling PR's own merge never re-triggers a recording.
+#
+# Publishing is a ROLLING PR, never a direct commit to main: GIFs are the
+# README's hero content and VHS renders via a headless browser — a glitched
+# frame must pass one human glance before it ships. peter-evans/create-pull-
+# request upserts the bot/demos branch + PR idempotently; merging it is the
+# review. (PRs created with GITHUB_TOKEN intentionally don't trigger other
+# workflows — fine for GIF-only diffs.)
+#
+# Recording is fully hermetic: the tapes run against the deterministic
+# testworld mock (no AWS, no credentials, no secrets). Fonts: the tapes set
+# "JetBrains Mono, Noto Color Emoji" (see tests/vhs/README.md), installed
+# below via apt — without them the a1s prompt emoji render as tofu boxes.
+
+name: Demos
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cmd/a1s/testdata/**"
+      - "tests/vhs/**"
+      - ".github/workflows/demos.yml"
+  workflow_dispatch: {}
+
+# Newest wins: recordings are idempotent from HEAD, so cancel a stale run
+# rather than queueing behind it.
+concurrency:
+  group: demos
+  cancel-in-progress: true
+
+permissions:
+  contents: write # push the bot/demos branch
+  pull-requests: write # open/update the rolling PR
+
+jobs:
+  record:
+    name: Re-record demo GIFs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      # The glyph fonts the tapes declare; ttyd + ffmpeg are vhs's backends.
+      # vhs's renderer (go-rod) fetches its own headless chromium on first run.
+      - name: Install recording dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            fonts-jetbrains-mono fonts-noto-color-emoji ttyd ffmpeg
+          fc-cache -f
+          go install github.com/charmbracelet/vhs@latest
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Record all tapes
+        run: tests/vhs/record-all.sh
+
+      # Recording logs + frames help diagnose a failed or glitched tape.
+      - name: Upload recording diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vhs-diagnostics
+          path: |
+            .tmp/vhs-demo/**/*.log
+            tests/vhs/.demo-env.sh
+          if-no-files-found: ignore
+
+      # Upserts bot/demos + the rolling PR only when the GIFs actually
+      # changed; no-op (and auto-closes a stale PR) when they didn't.
+      - name: Open or update the rolling demos PR
+        uses: peter-evans/create-pull-request@v8
+        with:
+          add-paths: docs/demo/*.gif
+          branch: bot/demos
+          delete-branch: true
+          commit-message: |
+            chore(demos): re-record demo GIFs
+
+            Automated re-recording against the deterministic demo world,
+            triggered by a rendering-golden or tape change on main.
+
+            Co-Authored-By: Claude <noreply@anthropic.com>
+          title: "chore(demos): re-record demo GIFs"
+          body: |
+            Automated re-recording of `docs/demo/*.gif` (rendering goldens or
+            tapes changed on `main`). Recorded against the deterministic
+            testworld mock — no AWS involved.
+
+            **Review = glance at the GIFs below** (GitHub previews them in the
+            Files tab): no tofu boxes, no glitched frames, motion looks right.
+            Merge when happy; this PR is rolling and will be updated in place
+            by later re-recordings.
