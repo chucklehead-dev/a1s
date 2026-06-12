@@ -11,6 +11,7 @@ Set Shell "bash"
 Set Width 1200
 Set Height 750
 Set FontSize 14
+Set FontFamily "JetBrains Mono,Noto Color Emoji"
 Set Theme "Catppuccin Mocha"
 Set Padding 12
 Set TypingSpeed 60ms
