@@ -25,8 +25,8 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
-	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 	tuimodal "github.com/chucklehead-dev/a1s/internal/tui/modal"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
 // eventColumnChoice is one catalog row in the picker's working copy.
