@@ -10,7 +10,13 @@
 # recording and are torn down at exit.
 #
 # Usage:
-#   tests/vhs/record-all.sh [--seed N]
+#   tests/vhs/record-all.sh [--seed N] [tape ...]
+#
+# With tape arguments, only that subset is recorded. Canonical order is
+# preserved regardless of argument order, so the ordering constraints
+# documented below hold within any subset that keeps the mutating tapes
+# together. The demos workflow uses this to shard recording across
+# parallel runners, each with its own freshly started worlds.
 #
 # Requires vhs (and its ttyd + ffmpeg dependencies) on PATH.
 set -euo pipefail
@@ -18,6 +24,21 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
+
+world_args=()
+requested=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --seed)
+      world_args+=("$1" "${2:?--seed requires a value}")
+      shift 2
+      ;;
+    *)
+      requested+=("$1")
+      shift
+      ;;
+  esac
+done
 
 for tool in vhs ttyd ffmpeg; do
   if ! command -v "$tool" > /dev/null; then
@@ -48,8 +69,26 @@ done
 demo_tapes=(browse theme streams events-columns help metrics metrics-custom invoke s3 kinesis dynamodb sqs scopes sso picker-filter edit-cancel tags aliases mutate sqs-produce)
 related_tapes=(related)
 
-"$script_dir/start-demo-world.sh" "$@"
-"$script_dir/start-related-world.sh" "$@"
+all_tapes=("${demo_tapes[@]}" "${related_tapes[@]}")
+
+if [[ ${#requested[@]} -gt 0 ]]; then
+  for tape in "${requested[@]}"; do
+    if [[ " ${all_tapes[*]} " != *" $tape "* ]]; then
+      echo "unknown tape: $tape (known: ${all_tapes[*]})" >&2
+      exit 2
+    fi
+  done
+  selected=()
+  for tape in "${all_tapes[@]}"; do
+    if [[ " ${requested[*]} " == *" $tape "* ]]; then
+      selected+=("$tape")
+    fi
+  done
+  all_tapes=("${selected[@]}")
+fi
+
+"$script_dir/start-demo-world.sh" ${world_args[@]+"${world_args[@]}"}
+"$script_dir/start-related-world.sh" ${world_args[@]+"${world_args[@]}"}
 trap '"$script_dir/stop-demo-world.sh" > /dev/null 2>&1 || true; "$script_dir/stop-related-world.sh" > /dev/null 2>&1 || true' EXIT
 
 mkdir -p docs/demo .tmp/vhs-demo/frames
@@ -57,7 +96,6 @@ mkdir -p docs/demo .tmp/vhs-demo/frames
 declare -A results
 failures=0
 
-all_tapes=("${demo_tapes[@]}" "${related_tapes[@]}")
 for tape in "${all_tapes[@]}"; do
   tape_path="$script_dir/tapes/$tape.tape"
   if [[ ! -f "$tape_path" ]]; then
