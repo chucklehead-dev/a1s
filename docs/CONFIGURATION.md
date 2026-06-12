@@ -218,6 +218,56 @@ A type with no `views` entry uses the built-in default columns in arrival
 order. The former bare `columns:` map is gone (pre-release schema break);
 an old `columns:` key in `config.yaml` is ignored on load.
 
+## Metrics
+
+The `M` metrics pane's chart presets come from a built-in catalog that the
+optional `metrics:` section extends or overrides. Two sub-maps:
+
+```yaml
+metrics:
+  views:
+    AWS::Lambda::Function:
+      - name: default
+        namespace: AWS/Lambda
+        charts:
+          - {label: Invocations, metric: Invocations, stat: Sum, dimensions: {FunctionName: "{identifier}"}}
+  custom:
+    payments-health:
+      range: 24h
+      charts:
+        - {label: API 5XX, namespace: AWS/ApiGateway, metric: 5XXError, stat: Sum, dimensions: {ApiName: payments-api}}
+```
+
+- `metrics.views` maps a CloudFormation type to a list of NAMED views, the
+  same shape as the built-ins (which ship one view per type named
+  `default`). Merge is by `(type, name)`: a user view with a built-in's name
+  replaces it wholly; new names append; an empty `charts: []` suppresses a
+  view. The section is optional — absent means built-ins only.
+- `metrics.custom` declares free-standing CloudWatch views not tied to a
+  row: literal dimension values, opened with `:metrics <name>` from the
+  command palette (bare `:metrics` lists the configured names). Custom views
+  resolve against the active REGION scope; group scopes refuse with a status
+  hint (the pane is one batched `GetMetricData` call per view).
+- When a type has more than one view, the pane header shows
+  `view:<name> (i/n)` and `tab`/`shift+tab` cycle views (each cycle is a
+  fresh load).
+- Dimension values are literals with `{token}` substitution. Row tokens:
+  `{identifier}`, `{queue-name}`, `{arn-final-segment}`, `{ecs-cluster}`,
+  `{ecs-service}`, `{alb-id}`. Scope tokens: `{region}`, `{accountId}`.
+  A token the row/scope cannot supply drops that chart (it is never queried
+  with a bogus dimension). There are no property paths or expressions.
+- Validation runs at startup beside the keybindings warnings: an invalid
+  stat/period/token drops the chart with a warning; more than 4 charts in a
+  view truncates. A misspelled metric/namespace is NOT detectable locally —
+  CloudWatch returns empty series, so a typo renders an empty chart.
+- The built-in catalog is seeded into `config.yaml` at first launch and by
+  `--reset-config`, so the defaults are visible and editable in place.
+  Seeding never overwrites an existing file; an already-seeded config does
+  not pick up newer built-ins until `--reset-config` re-syncs it (or the
+  section is hand-edited).
+- `metrics` is a reserved command-palette token; a resource-type alias may
+  not shadow it.
+
 ## Fetch Settings
 
 `internal/config` maps config and flag values into a fetch config. Invalid or
@@ -383,7 +433,9 @@ Credential and scope table keys:
 - `scope` and `scopes` commands open the scope table: `r` creates region
   scopes, `g` creates a group scope, `ctrl+d` deletes, and `shift+r` renames
   aliases. `context` and `ctx` are not built-in commands.
-- `aliases` opens the read-only resource-type alias table. `alias` still creates
+- `aliases` opens the resource-type alias table (one row per alias): `+` adds,
+  `enter` edits the selected alias (token and/or type), `ctrl+d` removes behind
+  a confirm. `alias` still creates
   resource-type aliases from the command palette, and `alias <alias>` defaults
   to the current resource type when submitted from a resource table.
 - Resource tables use `y` to open the selected row as YAML/detail. Resource,
