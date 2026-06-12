@@ -30,20 +30,20 @@ func ValidateResourceTypeAlias(
 ) string {
 	trimmed := strings.TrimSpace(alias)
 	if trimmed == "" {
-		return "⚠ alias is required"
+		return "⚠ resource type alias is required"
 	}
 	if strings.TrimSpace(typeName) == "" {
 		return "⚠ resource type is required"
 	}
 	for _, r := range reserved {
 		if trimmed == strings.TrimSpace(r) {
-			return "⚠ alias conflicts with built-in command: " + trimmed
+			return "⚠ resource type alias conflicts with built-in command: " + trimmed
 		}
 	}
 	// Uniqueness: skip when the alias is unchanged from its current owner.
 	if trimmed != strings.TrimSpace(ownerAlias) {
 		if _, ok := idx.ResourceTypeByAlias(trimmed); ok {
-			return "⚠ alias already exists: " + trimmed
+			return "⚠ resource type alias already exists: " + trimmed
 		}
 	}
 	// Check that the alias does not look like a raw type name (namespace rule

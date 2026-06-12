@@ -1,13 +1,13 @@
 package main
 
 import (
-	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"sort"
 	"strings"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
@@ -187,18 +187,6 @@ func (s *resourceTypeScreen) resolveCreateAliasCommand(m *model, fields []string
 		}
 	}
 	alias := strings.TrimSpace(fields[1])
-	if alias == "" {
-		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ resource type alias is required"}
-	}
-	if _, ok := builtinCommandByAlias(alias); ok {
-		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ resource type alias conflicts with built-in command: " + alias}
-	}
-	if _, ok := m.contexts.Index.ResourceTypeByAlias(alias); ok {
-		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ resource type alias already exists: " + alias}
-	}
-	if _, ok := s.resolveResourceTypeToken(m, alias); ok {
-		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ resource type alias conflicts with resource type: " + alias}
-	}
 	typeName := ""
 	if len(fields) == 2 {
 		var ok bool
@@ -212,6 +200,16 @@ func (s *resourceTypeScreen) resolveCreateAliasCommand(m *model, fields []string
 		if !ok {
 			return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ unknown resource type or alias: " + fields[2]}
 		}
+	}
+	// The shared namespace rules (empty/reserved/duplicate) live in
+	// contexts.ValidateResourceTypeAlias so this path and the aliases-table
+	// editor cannot drift; the alias-shadows-a-type check stays palette-side
+	// because only this screen holds the full type list.
+	if errMsg := contexts.ValidateResourceTypeAlias(alias, typeName, "", builtinCommandAliases(), m.contexts.Index); errMsg != "" {
+		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: errMsg}
+	}
+	if _, ok := s.resolveResourceTypeToken(m, alias); ok {
+		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ resource type alias conflicts with resource type: " + alias}
 	}
 	return commandPaletteIntent{kind: commandPaletteCreateAliasIntent, alias: alias, typeName: typeName}
 }
