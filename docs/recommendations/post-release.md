@@ -69,7 +69,7 @@ Maintainer-approved queue, ordered. Each item names its prerequisite machinery
 14. **Type-picker stale palette text** — cosmetic wart found during demo
    recording: the picker opened by scope activation inherits prior input.
 
-## v1.2 — first designed feature (decisions recorded 2026-06-11)
+## v1.2 — first designed feature (spec session held 2026-06-12)
 
 **Tag-query scopes + global find**: a third scope kind = base (region
 scope/group) + tag filter expression — persisted in the scope table from DAY
@@ -80,5 +80,34 @@ name/ARN/ID search, needs per-region index). Results table is heterogeneous
 and read-mostly (`Type | Identifier | Region | tags`): enter peeks detail,
 `o` related works; marked DELETE later via the existing per-row origin
 routing extended to per-row type; other mutations stay on per-type surfaces.
-`:find <name>` feeds the same surface. Needs a spec conversation before
-implementation (scope model touch).
+`:find <name>` feeds the same surface.
+
+Maintainer decisions (2026-06-12 spec session):
+
+1. **Query model — mirror RGTA exactly.** The scope's filter is a list of
+   `{key, values[]}` entries with the API's native semantics: AND across
+   keys, OR within a key's values, key-with-no-values = "tag exists". No
+   invented DSL; richer name/ARN search arrives with the Resource Explorer
+   backend behind the same query interface.
+2. **Creation — form + command prefill.** A new kind in the scope table's
+   create flow (base picker: region scope or group; tag filter rows;
+   alias/accent — consistent with existing scope creation), plus a
+   `:scope tag env=prod team=x` style command that opens that form
+   PRE-FILLED (one validation path, never headless-create).
+3. **Results v1 — mixed table only.** The heterogeneous table with enter =
+   peek, `o` = related, `/` = client-side filter (including by type).
+   Per-type drill (jump into the normal full-featured per-type list scoped
+   by the tag query) is the designed fast-follow, NOT v1.
+4. **`:find` — ephemeral + explicit save.** `:find <name>` runs an ephemeral
+   query into the same results surface — no scope-table row, nothing
+   persisted (prompt history recalls it). An explicit "save as scope" action
+   on the results promotes a refined query to a persistent tag scope via an
+   alias prompt.
+
+Additional constraints reaffirmed in the session: group bases fan the RGTA
+query out per member region; the scope-watch badge and marked-DELETE are
+deferred for tag scopes; the backend hides behind one query interface so
+Resource Explorer can swap in; the new scope kind is a config-schema touch
+(version/migration care, alias reservations, resume). Spec-first: model the
+new scope kind, surfaces, and rules in specs/a1s.allium before
+implementation.

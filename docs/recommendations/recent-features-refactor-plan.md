@@ -630,3 +630,35 @@ with the two dispatch-order tests — it is one reorder in
 `cmd/a1s/model_keys.go` plus tests, restores SNS publish, and de-risks every
 later produce decision. Validation: `go test ./cmd/a1s/...` plus the keys
 guard tests; help goldens are untouched by the reorder.
+
+## Addendum (2026-06-12): maintainer additions before handoff
+
+Status: R1.1 (produce dispatch order) and R1.2 (SQS read-only gate) SHIPPED
+in d4daedd. The header rewrite (3-column priority grid) landed in 4e6b8f6,
+so R5's "wait for the header to settle" gate is satisfied.
+
+New items joining the worklist:
+
+- **A1. `ctrl+s` is the universal save hotkey (design rule).** Every
+  save-to-file action binds through `km.Save` ("save", default ctrl+s),
+  never a literal: feature (e)'s save-message/record/item for
+  SQS/Kinesis/DynamoDB, and a new "save visible events to file" on the
+  event-stream pane. CONFLICT to resolve: the DynamoDB query form's
+  ctrl+s = scan (cmd `internal/app/svc/dynamodb`) — phase-scoped so it never
+  literally collides, but it violates the rule; move scan to `S` in the
+  query form unless the maintainer objects. Rides feature (e)/R2.
+- **A2. Column picking for trail-shaped event tables.** The `H` history and
+  `:changes` watch tables gain the `c` column picker over a defined catalog
+  of CloudTrail event fields (time, event name, user, source IP, region,
+  resources, error code, …). The logs pane stays two-column. Rides R3
+  (reusable table seam) — add to R3's scope, sized S/M on top of it.
+- **A3. Metrics/dashboard config section.** The embedded metrics catalog
+  becomes a user-extensible `metrics`/`dashboards` config section (own views
+  per type, custom CW metric views, `:metrics <name>`), seeded via the
+  feature-(d) loader. Design doc:
+  docs/recommendations/metrics-config-design.md (Fable sketch, in review).
+  Slots alongside R4/feature (d) — same loader, never a second one.
+
+Tag-query scopes (v1.2): the spec session happened 2026-06-12 — decisions
+recorded in docs/recommendations/post-release.md §v1.2. Still spec-first in
+specs/a1s.allium before any implementation.
