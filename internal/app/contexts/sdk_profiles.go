@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/app/browse"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	loadprogress "github.com/chucklehead-dev/a1s/internal/app/progress"
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
@@ -216,6 +218,32 @@ func (f *SDKProfileFlow) submit(c *Component, h Host) tea.Cmd {
 	_ = c.open(h, TableCredentials)
 	h.SetStatus(fmt.Sprintf("created %d SDK profile credential(s)", len(toCreate)))
 	return nil
+}
+
+// sdkProfilePickerModeEntry is the picker's modeRegistry entry, defined here
+// with the flow it routes to (modes.go references it from init()).
+func sdkProfilePickerModeEntry() ModeEntry {
+	manualKey := key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "manual"))
+	filterKey := key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))
+	return ModeEntry{
+		Update:     (*Component).updateSDKProfilePicker,
+		PromptView: (*Component).sdkProfilePickerPromptView,
+		SetSize: func(c *Component, w, h int) {
+			c.Table.SDKProfileFlow.Tbl.SetSize(w, h)
+			c.Table.SDKProfileFlow.Tbl.SetColumns(c.Table.sdkProfileColumns())
+		},
+		HelpBindings: func(c *Component, _ Host) []key.Binding {
+			return []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down, c.Session.Keys.Select, manualKey, filterKey, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, c.Session.Keys.Back}
+		},
+		HelpLayout: func(c *Component, _ Host) appkeys.HelpLayout {
+			return appkeys.HelpLayout{
+				Header: []key.Binding{manualKey, filterKey},
+				Footer: tableFooter(c, true, false, true),
+			}
+		},
+		TextEntry:     func(c *Component) bool { return c.Table.SDKProfileFlow.Filter.Active() },
+		LoadingStatus: (*Component).sdkProfilesLoadingStatus,
+	}
 }
 
 func (c *Component) sdkProfilesLoadingStatus() string {

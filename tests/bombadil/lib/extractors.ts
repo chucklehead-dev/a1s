@@ -389,6 +389,9 @@ function inferScreen(frame: string, rows: string[]): ScreenName {
   if (rowIncludes(frame, "YAML(")) return "resource-detail";
   if (
     rowIncludes(frame, "Create SDK Credential") ||
+    rowIncludes(frame, "Create SDK Profile Credentials") ||
+    rowIncludes(frame, "no shared-config profiles found") ||
+    rowIncludes(frame, "discovering shared-config profiles") ||
     rowIncludes(frame, "Create AssumeRole Credential") ||
     rowIncludes(frame, "Create SSO Registration Credential") ||
     rowIncludes(frame, "Create SSO Role Credentials") ||
