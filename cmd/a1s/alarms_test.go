@@ -73,6 +73,22 @@ func TestAlarmsCommandOpensScopeWidePane(t *testing.T) {
 	}
 }
 
+func TestAlarmsCommandIsRegisteredBuiltin(t *testing.T) {
+	if _, ok := builtinCommandByAlias("alarms"); !ok {
+		t.Fatal("alarms is not a registered built-in command")
+	}
+	m := alarmModel(t)
+	if cmd := m.resourceType.runBuiltInCommand(&m, "alarms"); cmd == nil {
+		t.Fatal("palette dispatch of :alarms returned no command")
+	}
+	if m.overlay != overlayEventStream {
+		t.Fatal("palette dispatch did not open the pane")
+	}
+	if m.streams.Pane.Kind != streams.KindAlarms {
+		t.Fatalf("pane kind = %v, want alarms", m.streams.Pane.Kind)
+	}
+}
+
 func TestAlarmsCommandNeedsActiveScope(t *testing.T) {
 	m := newTestModel(t)
 	if cmd := m.openScopeAlarms(); cmd != nil {

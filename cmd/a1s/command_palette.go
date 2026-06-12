@@ -61,6 +61,14 @@ func init() {
 			run:  func(m *model) tea.Cmd { return m.openScopeChanges() },
 		},
 		{
+			// The watch's second companion: the event pane on the active
+			// scope's CloudWatch alarm-state-transition history. Does NOT
+			// clear the "▲ N alarms" badge — that is current state, re-polled
+			// on the watch cadence, and clears itself on recovery.
+			name: "alarms",
+			run:  func(m *model) tea.Cmd { return m.openScopeAlarms() },
+		},
+		{
 			name: "alias",
 			resolve: func(s *resourceTypeScreen, m *model, fields []string) commandPaletteIntent {
 				return s.resolveCreateAliasCommand(m, fields)
