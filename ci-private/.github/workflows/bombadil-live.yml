@@ -5,21 +5,23 @@
 # app is checked out at the target ref and built here; the AWS topology
 # (lane-B OIDC -> readonly/poweruser profiles) is identical to the original.
 #
-# Trigger: manual (workflow_dispatch) or a repository_dispatch [bombadil-live]
-# from the app repo's dispatcher. All A1S_CI_* identifiers are variables of
-# THIS private repo. See ci-private/README.md.
+# Trigger: manual (workflow_dispatch) — run it from the a1s-ci Actions tab.
+# All A1S_CI_* identifiers are variables of THIS private repo. See
+# ci-private/README.md.
 
 name: Live Bombadil (private)
 
 on:
-  repository_dispatch:
-    types: [bombadil-live]
   workflow_dispatch:
     inputs:
       ref:
         description: App-repo ref/SHA to build and test.
         required: true
         default: main
+      app_repo:
+        description: App repo to check out (owner/name).
+        required: false
+        default: chucklehead-dev/a1s
       fixture-role-name:
         description: Read-only role name created by terraform/live-bombadil-fixtures.
         required: true
@@ -43,11 +45,11 @@ permissions:
   actions: write # cache-nix-action saves/purges the /nix/store cache
 
 env:
-  APP_REPO: ${{ github.event.client_payload.repo || vars.A1S_APP_REPO || 'chucklehead-dev/a1s' }}
-  TARGET_REF: ${{ github.event.client_payload.sha || inputs.ref || 'main' }}
-  FIXTURE_ROLE_NAME: ${{ github.event.client_payload.fixture_role_name || inputs.fixture-role-name || 'a1s-bombadil-readonly' }}
-  RESOURCE_TYPE: ${{ github.event.client_payload.resource_type || inputs.resource-type || 'AWS::S3::Bucket' }}
-  TIME_LIMIT: ${{ github.event.client_payload.time_limit || inputs.time-limit || '2m' }}
+  APP_REPO: ${{ inputs.app_repo || 'chucklehead-dev/a1s' }}
+  TARGET_REF: ${{ inputs.ref || 'main' }}
+  FIXTURE_ROLE_NAME: ${{ inputs.fixture-role-name || 'a1s-bombadil-readonly' }}
+  RESOURCE_TYPE: ${{ inputs.resource-type || 'AWS::S3::Bucket' }}
+  TIME_LIMIT: ${{ inputs.time-limit || '2m' }}
   # See ci-private/README.md: pinned to the last bombadil main rev before #190
   # reworked the terminal State into a styled cell grid; that change is
   # incompatible with the @antithesishq/bombadil@0.5.0 npm runtime the specs
@@ -61,12 +63,21 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      - name: Mint App token (app repo)
+        uses: actions/create-github-app-token@v1
+        id: app-token
+        with:
+          app-id: ${{ vars.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.A1S_APP_REPO_NAME || 'a1s' }}
+
       - name: Check out app repo at target ref
         uses: actions/checkout@v6
         with:
           repository: ${{ env.APP_REPO }}
           ref: ${{ env.TARGET_REF }}
-          token: ${{ secrets.A1S_REPO_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Go
         uses: actions/setup-go@v6

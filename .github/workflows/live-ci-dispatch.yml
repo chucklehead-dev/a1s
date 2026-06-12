@@ -3,9 +3,10 @@
 # Why: once this repo is public, Actions logs are public too, and the live
 # terraform/bombadil runs print resource ARNs that embed account IDs. So the
 # AWS-touching jobs run in a PRIVATE repo (chucklehead-dev/a1s-ci) whose logs
-# stay private. This workflow is the only public-side piece: it forwards a
-# repository_dispatch carrying the target SHA; the private repo checks this
-# repo out at that SHA, runs tofu, and reports a commit status back.
+# stay private. This workflow is the only public-side piece: it triggers the
+# private OpenTofu workflow via workflow_dispatch (passing the target SHA); the
+# private repo checks this repo out at that SHA, runs tofu, and reports a
+# commit status back. Auth is a short-lived GitHub App token (no PATs).
 #
 # INERT until configured: every job is gated on the A1S_CI_PRIVATE_REPO repo
 # variable. Until you set it (to e.g. "chucklehead-dev/a1s-ci"), this workflow
@@ -14,8 +15,8 @@
 # this dispatcher takes over. See ci-private/README.md.
 #
 # NOT a reusable workflow on purpose: `uses:` runs in the CALLER's context, so
-# the private workflow's logs would render HERE (public). A repository_dispatch
-# runs in the private repo's own context — that is what keeps logs private.
+# the private workflow's logs would render HERE (public). A separately
+# triggered run in the private repo keeps logs private.
 
 name: Dispatch live CI
 
@@ -44,24 +45,30 @@ jobs:
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
     steps:
-      - name: Send repository_dispatch
+      # Mint a short-lived installation token for the shared GitHub App (no
+      # long-lived PATs). Scoped to the private repo so this public-side job can
+      # only trigger its workflows, nothing else.
+      - name: Mint App token (private repo)
+        uses: actions/create-github-app-token@v1
+        id: app-token
+        with:
+          app-id: ${{ vars.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.A1S_CI_PRIVATE_REPO_NAME }}
+
+      - name: Trigger private workflow (workflow_dispatch)
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.CI_DISPATCH_TOKEN }} # actions:write on the private repo
+          GH_TOKEN: ${{ steps.app-token.outputs.token }} # Actions:write on the private repo
           PRIVATE_REPO: ${{ vars.A1S_CI_PRIVATE_REPO }}
-          EVENT_TYPE: ${{ github.event_name == 'pull_request' && 'terraform-plan' || 'terraform-apply' }}
+          MODE: ${{ github.event_name == 'pull_request' && 'plan' || 'apply' }}
           APP_REPO: ${{ github.repository }}
           TARGET_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
         run: |
           set -euo pipefail
-          if [[ -z "${GH_TOKEN:-}" ]]; then
-            echo "::error::CI_DISPATCH_TOKEN is not set; cannot reach the private CI repo." >&2
-            exit 1
-          fi
-          echo "Dispatching ${EVENT_TYPE} for ${APP_REPO}@${TARGET_SHA} -> ${PRIVATE_REPO}"
-          gh api -X POST "repos/${PRIVATE_REPO}/dispatches" \
-            -f event_type="${EVENT_TYPE}" \
-            -F client_payload[repo]="${APP_REPO}" \
-            -F client_payload[sha]="${TARGET_SHA}" \
-            -F client_payload[pr]="${PR_NUMBER}"
+          echo "Dispatching ${MODE} for ${APP_REPO}@${TARGET_SHA} -> ${PRIVATE_REPO}"
+          gh workflow run terraform-ci.yml --repo "${PRIVATE_REPO}" \
+            -f ref="${TARGET_SHA}" \
+            -f mode="${MODE}" \
+            -f app_repo="${APP_REPO}"

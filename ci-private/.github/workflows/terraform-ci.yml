@@ -4,7 +4,7 @@
 # logs (tofu plan/apply output, which prints resource ARNs that embed account
 # IDs) are never public. It does NOT live in the app repo.
 #
-# It is driven by a repository_dispatch from the app repo's dispatcher
+# It is driven by a workflow_dispatch from the app repo's dispatcher
 # (.github/workflows/live-ci-dispatch.yml there), which passes the target SHA
 # and whether to plan (PR) or apply (main push). It can also be run manually.
 #
@@ -16,8 +16,6 @@
 name: OpenTofu (private)
 
 on:
-  repository_dispatch:
-    types: [terraform-plan, terraform-apply]
   workflow_dispatch:
     inputs:
       ref:
@@ -28,22 +26,26 @@ on:
         description: plan or apply.
         required: true
         default: plan
+      app_repo:
+        description: App repo to check out (owner/name).
+        required: false
+        default: chucklehead-dev/a1s
 
 permissions:
   contents: read
   id-token: write # OIDC: aws-actions/configure-aws-credentials
-  # NB: the commit status posted back to the APP repo uses A1S_STATUS_TOKEN
-  # (statuses:write on the app repo), not this run's GITHUB_TOKEN.
+  # NB: the commit status posted back to the APP repo uses the GitHub App
+  # token (statuses:write on the app repo), not this run's GITHUB_TOKEN.
 
 env:
   TF_IN_AUTOMATION: "1"
   STACK_PATH: terraform/live-bombadil-fixtures
   STACK_STATE_KEY: stacks/live-bombadil-fixtures/terraform.tfstate
-  # The app repo to check out and the resolved target ref/mode. The
-  # repository_dispatch payload wins; the manual inputs are the fallback.
-  APP_REPO: ${{ github.event.client_payload.repo || vars.A1S_APP_REPO || 'chucklehead-dev/a1s' }}
-  TARGET_REF: ${{ github.event.client_payload.sha || inputs.ref || 'main' }}
-  RUN_MODE: ${{ github.event.action == 'terraform-apply' && 'apply' || (github.event.action == 'terraform-plan' && 'plan' || inputs.mode) }}
+  # Resolved target from the workflow_dispatch inputs (how the public dispatcher
+  # and manual runs drive this).
+  APP_REPO: ${{ inputs.app_repo || 'chucklehead-dev/a1s' }}
+  TARGET_REF: ${{ inputs.ref || 'main' }}
+  RUN_MODE: ${{ inputs.mode || 'plan' }}
 
 concurrency:
   # Shared with the live bombadil + cleanup lanes in THIS repo: one AWS-touching
@@ -53,19 +55,28 @@ concurrency:
 
 jobs:
   tofu:
-    name: OpenTofu ${{ github.event.client_payload.sha || inputs.ref || 'main' }}
+    name: OpenTofu ${{ inputs.mode }} ${{ inputs.ref }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # Short-lived App installation token scoped to the APP repo, for the
+      # private checkout (contents:read) and the commit-status report
+      # (statuses:write). No long-lived PATs.
+      - name: Mint App token (app repo)
+        uses: actions/create-github-app-token@v1
+        id: app-token
+        with:
+          app-id: ${{ vars.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.A1S_APP_REPO_NAME || 'a1s' }}
+
       - name: Check out app repo at target ref
         uses: actions/checkout@v6
         with:
           repository: ${{ env.APP_REPO }}
           ref: ${{ env.TARGET_REF }}
-          # Needed while the app repo is private; once it is public this can be
-          # an empty/omitted token. A1S_REPO_TOKEN: read-only contents on the
-          # app repo (fine-grained PAT or GitHub App installation token).
-          token: ${{ secrets.A1S_REPO_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Report pending status to app repo
         if: env.RUN_MODE == 'plan'
@@ -75,7 +86,7 @@ jobs:
           sha: ${{ env.TARGET_REF }}
           state: pending
           context: ci-private/terraform-plan
-          token: ${{ secrets.A1S_STATUS_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@v1
@@ -156,4 +167,4 @@ jobs:
           sha: ${{ env.TARGET_REF }}
           state: ${{ job.status == 'success' && 'success' || 'failure' }}
           context: ci-private/terraform-plan
-          token: ${{ secrets.A1S_STATUS_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}

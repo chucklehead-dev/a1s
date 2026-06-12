@@ -60,12 +60,21 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      - name: Mint App token (app repo)
+        uses: actions/create-github-app-token@v1
+        id: app-token
+        with:
+          app-id: ${{ vars.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.A1S_APP_REPO_NAME || 'a1s' }}
+
       - name: Check out app repo (terraform stacks + scripts)
         uses: actions/checkout@v6
         with:
           repository: ${{ env.APP_REPO }}
           ref: main
-          token: ${{ secrets.A1S_REPO_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@v1
