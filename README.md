@@ -15,6 +15,9 @@
 - **Scopes**: one credential in one region, or a named group of region scopes.
 - **Related-resource jump**: press `o` on any row to see jumpable references;
   `enter` on a reference peeks that resource read-only, and peeks chain.
+  References that use a secondary key (one that is not the target type's primary
+  identifier) are resolved on demand by a bounded, cancellable scan of the
+  target type before the peek opens.
 - **Write resources**: `+` creates from a schema-derived YAML skeleton, `e` edits
   the live YAML with a diff/confirm step, bulk-delete via marked rows.
 - **Read-only mode**: `--readonly` (or `readOnly: true`) disables all mutations;
@@ -28,7 +31,8 @@
 - **Scope change watch**: background CloudTrail polling raises a `● N changes`
   badge; `:changes` opens the scope-wide feed; stale rows are marked `·`.
 - **Service-specific surfaces**: S3 object browser, DynamoDB query-first viewer,
-  Kinesis shard tailer, SQS poll modal, Lambda invoke, SSM sessions.
+  Kinesis shard tailer, SQS poll modal, SNS publish, Step Functions executions,
+  Secrets Manager reveal, ECS exec, Lambda invoke, SSM sessions.
 
 ## Contents
 
@@ -117,7 +121,7 @@ Browse resources:
 
 - Open the command palette with `:`.
 - Enter a resource type such as `AWS::S3::Bucket`, or use an alias such as `s3`.
-- Use arrows or `h`/`j`/`k`/`l` to move through rows.
+- Move with the arrows or `j`/`k`; `h`/`l` pan wide tables horizontally.
 - Press `y` to open the selected resource as YAML; `/` inside the detail view
   searches the YAML (`n`/`N` jump between matches).
 - Press `Y` to copy the selected row's identifier to the clipboard.
@@ -129,7 +133,8 @@ Browse resources:
   persists per resource type.
 - Press `c` to choose columns, including `tag:Key` tag columns.
 - Press `shift+p` to prefetch resource details.
-- Press `ctrl+s` to save or export.
+- Press `ctrl+s` to export the table to JSONL (visible columns or full
+  properties).
 - Recall earlier palette commands and filter queries with up/down — both
   prompts keep a per-session history.
 - Press `?` to open the fullscreen help screen (grouped by General, Resource
@@ -160,6 +165,7 @@ that bucket. The browser is prefix-aware: `CommonPrefixes` render as folder rows
 | `y` | Object metadata detail (`HeadObject`) |
 | `o` | Open object for viewing — text verbatim, JSON pretty-printed, binary as hex |
 | `Y` | Copy a presigned GET URL to the clipboard |
+| `/` | Filter objects and prefixes in the current listing |
 | `ctrl+s` | Export the selected object to a local path |
 | `+` | New object via `$EDITOR` then a key prompt |
 | `U` | Upload a local file (multipart for large files) |
@@ -182,18 +188,20 @@ The **query form** shows: PK value (required), optional SK condition (`=`,
 by name). Submitting runs a `Query`; results render in a table with PK and SK
 pinned as the first columns.
 
-**Scan** is the explicit fallback: `ctrl+s` on the form shows a cost warning.
-Confirming runs a `Scan` with a 1-page cap; `m` loads the next page.
+**Scan** is the explicit fallback: `shift+s` shows a cost warning. Confirming
+runs a `Scan` with a 1-page cap; `m` loads the next page.
 
 | Key | Phase | Action |
 |-----|-------|--------|
 | `enter` | Resource list | Open viewer |
 | `tab` | Query form | Cycle field focus |
 | `enter` | Query form | Run query |
-| `ctrl+s` | Query form | Show scan cost warning → scan |
+| `shift+s` | Viewer | Scan (cost-gated); `m` loads the next page |
 | `y` | Results | Item JSON detail |
 | `e` | Results | Edit item in `$EDITOR` → diff → PutItem |
 | `+` | Results | Create item via `$EDITOR` |
+| `ctrl+s` | Results | Save selected item JSON to a file |
+| `U` | Results | Create item from a file |
 | `esc` | Results / detail | Back to query form / results |
 
 ![DynamoDB query form, results, and item JSON detail](docs/demo/dynamodb.gif)
@@ -217,10 +225,9 @@ TRIM_HORIZON (all seeded records from the beginning).
 | `d` | Stream pane | Decode record body (JSON pretty-print or plaintext) |
 | `f` | Stream pane | Toggle live follow (poll-based, 2s–30s backoff) |
 | `+` | Stream pane | Produce a record via `$EDITOR` + partition key prompt |
+| `ctrl+s` | Stream pane | Save record body to a file |
+| `U` | Stream pane | Produce a record from a file |
 | `esc` | Any | Back / close |
-
-`+` (produce) is the unified add-an-item hotkey across streams and queues; it is
-blocked in read-only mode.
 
 ![Kinesis shard table, TRIM_HORIZON tail, and record decode](docs/demo/kinesis.gif)
 
@@ -242,22 +249,26 @@ warns of this prominently in the results header.
 | `enter` | Poll form | Submit poll |
 | `x` | Results | Consume (delete) selected message — confirm-gated |
 | `+` | Results | Produce a message via `$EDITOR` |
+| `ctrl+s` | Results | Save message body to a file |
+| `U` | Results | Send a message from a file |
 | `r` | Results | Redrive DLQ messages to source (`StartMessageMoveTask`) |
 | `esc` | Any | Close modal |
 
-`x`, `+`, and `r` are blocked in read-only mode. (`p` opens the poll modal;
-`+` produces — the same produce hotkey used for Kinesis, SNS, and Step Functions.)
+Polling is allowed in read-only mode; consume (`x`), produce (`+`), and redrive
+(`r`) are blocked.
 
 ![SQS poll form, results, and receiveCount warning](docs/demo/sqs.gif)
 
 ### SNS
 
-Press `+` on an `AWS::SNS::Topic` row to **publish**. a1s opens `$EDITOR` for the
-message body, then a confirm step; FIFO topics require a message group ID.
+Press `+` on an `AWS::SNS::Topic` row to **publish**. a1s opens a parameter form
+(subject; FIFO topics also require a message group ID), then `$EDITOR` for the
+message body, then a confirm step that shows the topic's subscriber count before
+sending.
 
 | Key | Context | Action |
 |-----|---------|--------|
-| `+` | Resource list | Publish to topic via `$EDITOR` (subject + body) |
+| `+` | Resource list | Publish to topic (form → `$EDITOR` body → confirm) |
 
 `+` (publish) is blocked in read-only mode.
 
@@ -408,8 +419,10 @@ Use the command palette to add an alias:
 alias buckets AWS::S3::Bucket
 ```
 
-Use `aliases` to open the read-only alias table. Aliases are also stored in
-`config.yaml` under `resourceTypeAliases`, where they can be edited directly.
+Run `aliases` from the command palette to open the alias table: `+` adds an
+alias, `enter` edits the selected one, and `ctrl+d` deletes it (with
+confirmation). Aliases are also stored in `config.yaml` under
+`resourceTypeAliases`, where they can be edited directly.
 
 ## SSO Credentials
 
