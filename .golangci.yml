@@ -36,7 +36,9 @@ linters:
           - gocognit
           - revive
       # Test-support world builder; not production structure.
-      - path: ^internal/testworld/
+      # Pattern is non-anchored so it matches both direct runs (internal/testworld/...)
+      # and linked git worktrees where the path is relative (../../../internal/testworld/...).
+      - path: internal/testworld/
         linters:
           - funlen
           - gocognit
