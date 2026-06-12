@@ -77,6 +77,15 @@ type SSOAccountRolesLoadErrMsg struct {
 	Err               error
 }
 
+// SDKProfilesLoadedMsg carries the discovered shared-config profiles for the
+// SDK profile picker. Gen is the picker's stale-guard discriminator; there is
+// no error counterpart because discovery never hard-fails (missing files mean
+// zero profiles, and the picker's empty state points at manual entry).
+type SDKProfilesLoadedMsg struct {
+	Gen   int
+	Items []SDKProfileItem
+}
+
 type CredentialRegionsLoadedMsg struct {
 	CredentialContextID config.CredentialID
 	Fingerprint         string

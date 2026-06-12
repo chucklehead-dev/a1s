@@ -125,6 +125,18 @@ value AccountRoleChoice {
     existing_credential: Credential?
 }
 
+-- One discovered shared-config profile row in the SDK profile picker. kind
+-- and region are best-effort enrichment from the SDK's shared-config loader
+-- and stay null when the profile fails to load.
+value SdkProfileChoice {
+    profile_name: String
+    kind: String?
+    region: String?
+    alias: String
+    selected: Boolean
+    existing_credential: Credential?
+}
+
 -- One time-ordered event row in the event-stream pane, source-agnostic.
 -- detail carries the raw document (CloudTrailEvent JSON or the full log
 -- message); resources carries CloudTrail's typed resource references so a
@@ -920,6 +932,57 @@ rule CreateSdkCredential {
     @guidance
         -- With a profile, the SDK provider resolves through that profile.
         -- Without one, it uses the normal SDK/AWS_PROFILE/environment chain.
+        -- This manual two-field form is the fallback path, reached from the
+        -- SDK profile picker ('m') — e.g. when discovery finds no profiles or
+        -- the wanted profile is not in the shared config files yet.
+        -- Cancelling the form returns to the picker, not the base table.
+}
+
+rule OpenSdkProfilePicker {
+    when: OpenSdkProfilePicker(operator)
+    ensures: SdkProfileTableOpened(
+        operator: operator,
+        choices: sdk_profile_choices()
+    )
+
+    @guidance
+        -- Creating an SDK credential starts from discovery, not free text.
+        -- The Go SDK has no ListProfiles API (that helper is JS-SDK-only), so
+        -- a1s scans the section headers of the shared config file ([default]
+        -- and [profile NAME] declare profiles; [sso-session NAME] and
+        -- [services NAME] never do) and the shared credentials file (every
+        -- [NAME] section), honouring AWS_CONFIG_FILE and
+        -- AWS_SHARED_CREDENTIALS_FILE over the platform default paths.
+        -- Profiles merge config-file order first, then credentials-only
+        -- profiles in credentials-file order, deduplicated to first
+        -- appearance. Each discovered profile is enriched best-effort through
+        -- the SDK's shared-config loader into a credential-source kind (sso /
+        -- assume-role / web-identity / process / static) and a region; a
+        -- profile that fails to load still appears with blank enrichment.
+        -- Discovery never hard-fails the picker: missing or unreadable files
+        -- contribute zero choices, and the empty state points the operator at
+        -- manual entry (CreateSdkCredential).
+}
+
+rule CreateMarkedSdkProfileCredentials {
+    when: CreateMarkedSdkProfileCredentials(operator, choices)
+    requires: choices.any(choice => choice.selected)
+    ensures:
+        for choice in choices where choice.selected and choice.existing_credential = null:
+            Credential.created(
+                id: generated_id(),
+                alias: choice.alias,
+                provider_kind: sdk,
+                shared_config_profile: choice.profile_name
+            )
+
+    @guidance
+        -- Marked (or cursor-selected) profile rows become SDK credentials.
+        -- The default alias is the profile name, slugged with a numeric
+        -- suffix added when needed for uniqueness against every existing
+        -- credential alias and id — and against aliases generated earlier in
+        -- the same batch. Rows whose profile already backs an SDK credential
+        -- are visible but are not recreated.
 }
 
 rule CreateSsoRoleCredential {
@@ -2879,7 +2942,7 @@ surface CredentialTable {
             credential.sso_registration
 
     provides:
-        CreateSdkCredential(operator, alias, shared_config_profile)
+        OpenSdkProfilePicker(operator)
         CreateSsoRegistrationCredential(operator, alias, portal_url, portal_region)
         CreateSsoRoleCredential(operator, alias, registration_credential, account, role)
         StartSsoAuthorization(operator, sso_registration)
@@ -2922,6 +2985,37 @@ surface SsoAccountRoleTable {
         -- Marks survive filtering: they are stored against full-row keys and
         -- remain when the filter is cleared. The filter resets when the picker
         -- is opened. The active filter query is shown in the title as [/<query>].
+}
+
+surface SdkProfileTable {
+    facing operator: Operator
+
+    exposes:
+        for choice in sdk_profile_choices():
+            choice.profile_name
+            choice.kind
+            choice.region
+            choice.alias
+            choice.selected
+            choice.existing_credential
+
+    provides:
+        CreateMarkedSdkProfileCredentials(operator, choices)
+        CreateSdkCredential(operator, alias, shared_config_profile)
+
+    @guidance
+        -- Discovered shared-config profiles can be marked in bulk; enter
+        -- creates credentials for the marked rows (or the cursor row when
+        -- nothing is marked). Profiles that already back an SDK credential
+        -- are shown with their credential's alias but are not selectable for
+        -- duplicate creation. CreateSdkCredential is the manual fallback
+        -- ('m'): the original two-field form, for profiles discovery cannot
+        -- see; cancelling it returns to this picker.
+        --
+        -- `/` opens the same inline filter prompt as the SSO role picker
+        -- (substring, `re:` regex, `~` fuzzy, `!` inversion; enter commits,
+        -- esc clears then closes; marks survive filtering; the committed
+        -- query shows in the title as [/<query>]).
 }
 
 surface RegionScopeTable {

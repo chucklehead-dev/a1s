@@ -32,6 +32,14 @@ surface after the initial component extraction.
 - The alias table is read-only and renders persisted `resourceTypeAliases`,
   including the common aliases seeded into new/reset config files.
 - Creates SDK, assumed-role, SSO registration, and SSO role credentials.
+- Creates SDK credentials through a profile picker: `s` discovers the shared
+  config/credentials files' profiles (section-header scan in
+  `internal/awsclient/sdkprofiles.go` — the Go SDK has no ListProfiles API),
+  enriched best-effort with a credential-source kind and region. Marked rows
+  become `sdkProfile` credentials with the profile name as the default alias;
+  profiles that already back a credential render as `exists` and are not
+  re-creatable. `m` falls through to the original manual two-field form, whose
+  esc returns to the picker.
 - Creates region scopes and group scopes.
 - Opens an SSO registration modal from the selected credential row. The modal
   shows client ID, registration and authorization status/expirations, Register

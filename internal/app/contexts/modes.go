@@ -77,6 +77,9 @@ func init() {
 			},
 			TextEntry: func(c *Component) bool { return c.Table.Forms.SDK.AnyFocused() },
 		},
+		// The picker's entry lives with its flow (sdk_profiles.go) to keep
+		// this registry table inside its length budget.
+		TableModeSDKProfilePicker: sdkProfilePickerModeEntry(),
 		TableModeAssumeRolePrompt: {
 			Update: (*Component).updateAssumeRolePrompt,
 			PromptView: func(c *Component, _ Host) string {

@@ -77,6 +77,16 @@ func DefaultSSORoleCredentialAlias(item AccountRoleItem) string {
 	return base
 }
 
+// DefaultSDKProfileCredentialAlias is the picker's default alias for a
+// discovered profile: the profile name, slugged like every generated alias.
+func DefaultSDKProfileCredentialAlias(profile string) string {
+	base := mutate.ExportSlug(profile)
+	if base == "resources" {
+		return "credential"
+	}
+	return base
+}
+
 func UniqueCredentialAlias(base string, used map[string]struct{}) string {
 	if strings.TrimSpace(base) == "" {
 		base = "credential"
@@ -102,6 +112,21 @@ func ExistingSSORoleCredentialAlias(cfg config.Config, registrationID config.Cre
 		if credential.SSORole.RegistrationCredentialID == registrationID &&
 			credential.SSORole.AccountID == accountID &&
 			credential.SSORole.RoleName == roleName {
+			return firstNonEmpty(credential.Alias, string(credential.ID)), true
+		}
+	}
+	return "", false
+}
+
+// ExistingSDKProfileCredentialAlias reports the alias of an existing SDK
+// credential bound to the given shared-config profile, if any (the picker's
+// "exists" detection).
+func ExistingSDKProfileCredentialAlias(cfg config.Config, profile string) (string, bool) {
+	for _, credential := range cfg.Credentials {
+		if credential.Provider != config.CredentialProviderSDKProfile || credential.SDKProfile == nil {
+			continue
+		}
+		if strings.TrimSpace(credential.SDKProfile.Profile) == strings.TrimSpace(profile) {
 			return firstNonEmpty(credential.Alias, string(credential.ID)), true
 		}
 	}

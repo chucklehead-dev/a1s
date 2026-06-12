@@ -16,6 +16,9 @@ func (c *Component) sdkPromptSpec() formPrompt {
 		title:        "Create SDK Credential",
 		footer:       "enter create | tab switch | esc cancel",
 		cancelStatus: "SDK credential creation cancelled",
+		// Manual entry is reached from the profile picker ('m'); esc returns
+		// there rather than to the base table.
+		cancelMode: TableModeSDKProfilePicker,
 		fields: []formPromptField{
 			{name: SDKAliasField, label: "Alias"},
 			{name: SDKProfileField, label: "Profile"},

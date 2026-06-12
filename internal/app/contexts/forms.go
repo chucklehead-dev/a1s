@@ -257,6 +257,34 @@ func (c *Component) ssoAccountRolesPromptView(_ Host) string {
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
+func (c *Component) sdkProfilePickerPromptView(_ Host) string {
+	s := &c.Table
+	_ = s
+	f := &s.SDKProfileFlow
+	if f.Load.Active() && len(f.Rows) == 0 {
+		return c.Session.Styles.Dim.Render("discovering shared-config profiles…")
+	}
+	if len(f.Rows) == 0 {
+		// Discovery found nothing: the manual form is the fallback path.
+		return c.Session.Styles.Dim.Render("no shared-config profiles found\n\npress m to enter a profile manually")
+	}
+	title := "Create SDK Profile Credentials"
+	if q := f.Filter.Query(); q != "" {
+		title += " [/" + q + "]"
+	}
+	lines := []string{
+		c.Session.Styles.Accent.Render(title),
+	}
+	if f.Load.Active() {
+		lines = append(lines, c.Session.Styles.Dim.Render("refreshing shared-config profiles..."))
+	}
+	if f.Filter.Active() {
+		lines = append(lines, c.Session.Styles.Dim.Render(f.Filter.promptLine()))
+	}
+	lines = append(lines, "", f.Tbl.View())
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
 func (c *Component) formPromptView(prompt formPrompt) string {
 	lines := []string{c.Session.Styles.Accent.Render(prompt.title)}
 	for _, field := range prompt.fields {

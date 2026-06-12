@@ -98,6 +98,22 @@ func RegionItemsFromCache(regions []scopecache.Region) []RegionItem {
 	return items
 }
 
+// SDKProfileItem is one discovered shared-config profile in the SDK profile
+// picker. Kind/Region are best-effort enrichment and may be blank.
+type SDKProfileItem struct {
+	Name   string
+	Kind   string
+	Region string
+}
+
+func SDKProfileItems(profiles []awsclient.SDKProfile) []SDKProfileItem {
+	items := make([]SDKProfileItem, 0, len(profiles))
+	for _, p := range profiles {
+		items = append(items, SDKProfileItem{Name: p.Name, Kind: p.Kind, Region: p.Region})
+	}
+	return items
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if strings.TrimSpace(v) != "" {

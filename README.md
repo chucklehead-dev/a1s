@@ -21,6 +21,7 @@ across accounts and regions, powered by the CloudControl API.
 - [Read-Only Mode](#read-only-mode)
 - [Theming](#theming)
 - [Resource Type Aliases](#resource-type-aliases)
+- [SDK Profile Discovery](#sdk-profile-discovery)
 - [SSO Credentials](#sso-credentials)
 - [Configuration](#configuration)
 - [Development](#development)
@@ -100,7 +101,9 @@ global, and CloudControl availability varies by type and region.
 
 Create a credential:
 
-- Press `s` for an SDK profile credential.
+- Press `s` for an SDK profile credential — a picker lists the profiles
+  discovered in your AWS config/credentials files (see
+  [SDK Profile Discovery](#sdk-profile-discovery)).
 - Press `a` for an assume-role credential.
 - Press `r` for an SSO registration.
 - Mark one or more SSO registrations and press `o` to create SSO role
@@ -549,6 +552,39 @@ Run `aliases` from the command palette to open the alias table: `+` adds an
 alias, `enter` edits the selected one, and `ctrl+d` deletes it (with
 confirmation). Aliases are also stored in `config.yaml` under
 `resourceTypeAliases`, where they can be edited directly.
+
+## SDK Profile Discovery
+
+Press `s` on the credentials table to open the SDK profile picker. The AWS SDK
+for Go has no ListProfiles API, so a1s discovers profiles by scanning the
+section headers of the shared config file (`[default]`, `[profile NAME]` —
+`[sso-session ...]` and `[services ...]` sections are excluded) and the shared
+credentials file (`[NAME]`), merged config-file order first and deduplicated.
+`AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` override the default
+`~/.aws/config` / `~/.aws/credentials` paths. Each profile is enriched
+best-effort with its credential-source type (sso / assume-role / web-identity /
+process / static) and region; a profile that fails to load still appears with
+blank columns.
+
+Selecting rows creates `sdkProfile` credentials with the profile name as the
+default alias (suffixed for uniqueness). Profiles that already back a
+credential show as `exists` and cannot be re-created. If discovery finds
+nothing — or the profile you want is not in the files — press `m` for the
+original manual two-field form; esc there returns to the picker.
+
+<!-- key source: internal/awsclient/sdkprofiles.go (DiscoverSDKProfiles, SharedConfigFilePaths), internal/app/contexts/sdk_profiles.go (SDKProfileFlow), internal/app/contexts/prompt_sdk.go (manual fallback) -->
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `s` | Credentials table | Open the profile picker (starts discovery) |
+| `enter` | Picker | Create credentials for marked rows (or the cursor row) |
+| `space` / `ctrl+space` / `ctrl+\` | Picker | Mark / range-mark / clear marks |
+| `/` | Picker | Filter rows live (same grammar as the table filter) |
+| `m` | Picker | Manual entry (the original alias + profile form) |
+| `esc` | Picker | Cancel back to the credentials table |
+| `esc` | Manual form | Return to the picker |
+
+<!-- TODO: tape — profile picker clip (s → discovered rows → mark + enter → new credentials) -->
 
 ## SSO Credentials
 

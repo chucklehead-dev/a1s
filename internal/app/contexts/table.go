@@ -31,6 +31,7 @@ const (
 	TableModeTable TableMode = iota
 	TableModeGroupPrompt
 	TableModeSDKPrompt
+	TableModeSDKProfilePicker
 	TableModeAssumeRolePrompt
 	TableModeSSOPrompt
 	TableModeA1SSSOAccountRoles
@@ -67,6 +68,7 @@ type TableScreen struct {
 	CredentialIDs     []config.CredentialID
 	CredentialMarks   selection.Model[config.CredentialID]
 	SSORoleFlow       SSORoleFlow
+	SDKProfileFlow    SDKProfileFlow
 	RenameTarget      config.ScopeRef
 	RenameCredID      config.CredentialID
 	SSORegistrationID config.CredentialID
@@ -91,11 +93,12 @@ type TableScreen struct {
 
 func NewTableScreen() TableScreen {
 	return TableScreen{
-		Tbl:         table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles())),
-		SSORoleFlow: newSSORoleFlow(),
-		RegionFlow:  newRegionScopeFlow(),
-		Forms:       newTableForms(),
-		TypeFilter:  newPickerFilter(),
+		Tbl:            table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles())),
+		SSORoleFlow:    newSSORoleFlow(),
+		SDKProfileFlow: newSDKProfileFlow(),
+		RegionFlow:     newRegionScopeFlow(),
+		Forms:          newTableForms(),
+		TypeFilter:     newPickerFilter(),
 	}
 }
 
@@ -114,6 +117,7 @@ func (c *Component) open(h Host, kind TableKind) tea.Cmd {
 	s.CredentialIDs = credentialContextIDs((*h.Config()))
 	s.CredentialMarks = selection.New[config.CredentialID]()
 	s.SSORoleFlow.reset()
+	s.SDKProfileFlow.reset()
 	s.RenameTarget = config.ScopeRef{}
 	s.RenameCredID = ""
 	s.SSORegistrationID = ""
@@ -267,7 +271,7 @@ func (c *Component) handleTableHotkey(h Host, km tea.KeyPressMsg) (tea.Cmd, bool
 		}
 	case "s":
 		if s.Kind == TableCredentials {
-			return c.openSDKPrompt(h), true
+			return c.openSDKProfilePicker(h), true
 		}
 	case "r":
 		if s.Kind == TableCredentials {
