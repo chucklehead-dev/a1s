@@ -124,6 +124,11 @@ func (c *Component) OpenPane(kind Kind, src Source, target string) tea.Cmd {
 		// documented follow-up).
 		s.Columns = DefaultEventColumnIDs()
 	}
+	if kind == KindStack || kind == KindAlarms {
+		// Stack events and alarm transitions are sparse, history-shaped
+		// records like trail events: open at the wider default window.
+		s.Preset = DefaultTrailPreset
+	}
 	s.cols.close()
 	s.Window = WindowEnding(s.now(), WindowPresets[s.Preset])
 	s.rebuildRows()

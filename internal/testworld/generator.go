@@ -38,6 +38,11 @@ type GenerateOptions struct {
 	// scope. Recorded on World.Relation. Independent of the swarm feature
 	// vector so existing swarm seeds keep their worlds.
 	RelationPair bool
+	// Alarms seeds the deterministic CloudWatch alarm fixtures (two alarms in
+	// ALARM state with StateUpdate history, one OK) for the alarm badge and
+	// the :alarms stream source. Opt-in: an always-on ALARM badge would
+	// repaint every existing harness frame.
+	Alarms bool
 }
 
 func Generate(opts GenerateOptions) (World, error) {
@@ -286,6 +291,15 @@ func Generate(opts GenerateOptions) (World, error) {
 	// sns:GetTopicAttributes are served out of the box.
 	addDemoSNSTopics(&world)
 	// --- end SNS ---
+	// --- Stream sources wave: stack events + alarms ---
+	// Stack events ride along for any AWS::CloudFormation::Stack rows the
+	// corpus picked (self-guarding); alarm fixtures are opt-in (see the
+	// GenerateOptions.Alarms comment).
+	addStackEventFixtures(&world)
+	if opts.Alarms {
+		addAlarmFixtures(&world)
+	}
+	// --- end stream sources wave ---
 	world.Config = buildConfig(world)
 	if len(world.Regions) > 1 {
 		world.Oracle.ActiveScope = "mock-group"

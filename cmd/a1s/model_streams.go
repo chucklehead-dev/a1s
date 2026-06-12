@@ -125,6 +125,41 @@ func (m *model) openTrailStream() tea.Cmd {
 	return m.openEventStream(streams.KindTrail, src, ref.Identifier)
 }
 
+// cfnStackTypeName gates the stack-events drill: enter on this type's rows
+// opens the stack's DescribeStackEvents history in the event-stream pane.
+const cfnStackTypeName = "AWS::CloudFormation::Stack"
+
+// dispatchStackEvents adapts openStackEventsStream to the registry Factory
+// shape. The type gate already passed via Applies; a missing selection falls
+// through (handled=false), mirroring the other enter-drill entries.
+func (m *model) dispatchStackEvents() (tea.Cmd, bool) {
+	if m.state != screenResourceList || m.browse.List.SelectedID() == "" {
+		return nil, false
+	}
+	return m.openStackEventsStream(), true
+}
+
+// openStackEventsStream opens the pane on the selected stack's
+// DescribeStackEvents history (timestamp / logical resource id / resource
+// status; the status reason rides the peek detail). The lister resolves
+// through the row's origin scope, like the trail/logs sources.
+func (m *model) openStackEventsStream() tea.Cmd {
+	ref := m.browse.List.SelectedRef(m).WithScopeFallback(m.browseScope())
+	if ref.Identifier == "" {
+		return nil
+	}
+	lister, err := m.stackEventsListerForScope(ref.Scope)
+	if err != nil {
+		m.showErrorModal("Could not open stack events", err, m.resourceErrorFields("DescribeStackEvents", m.aws.typeName, ref.Scope)...)
+		return nil
+	}
+	src := streams.StackEventsSource{
+		Lister:    lister,
+		StackName: ref.Identifier,
+	}
+	return m.openEventStream(streams.KindStack, src, ref.Identifier)
+}
+
 // streamHelpBindings are the list screen's event-stream hotkeys for the
 // help header: history always, logs only for log-capable types.
 func (m *model) streamHelpBindings() []key.Binding {

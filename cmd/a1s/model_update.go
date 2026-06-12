@@ -99,6 +99,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case streams.WatchEventsMsg:
 		return m, m.handleWatchEvents(msg)
 
+	case streams.WatchAlarmsMsg:
+		// The ALARM-count badge's poll result; stale-guarded inside the
+		// component by the watch generation, like WatchEventsMsg.
+		m.streams.HandleWatchAlarms(msg)
+		return m, nil
+
 	case metrics.SeriesMsg:
 		// Handled at the top level like other async results; the pane's own
 		// generation (bumped on open/refresh/range-change/close) is the

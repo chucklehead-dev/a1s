@@ -60,8 +60,9 @@ const (
 
 // columns lays the table out per source kind. Trail-shaped tables (the `H`
 // history pane and the `:changes` watch feed) render the operator-selected
-// catalog columns (column picking, `c`); kinesis carries a fixed
-// Timestamp | Partition Key | Summary; log rows are two-column.
+// catalog columns (column picking, `c`); kinesis, stack events, and alarms
+// carry fixed three-column layouts (Timestamp | <actor> | <summary>); log
+// rows are two-column.
 func (s *PaneScreen) columns() []table.Column {
 	w := s.width
 	if w <= 0 {
@@ -70,15 +71,15 @@ func (s *PaneScreen) columns() []table.Column {
 	if s.trailShaped() {
 		return s.trailColumns(w)
 	}
-	if s.Kind == KindKinesis {
-		summary := w - paneTimeWidth - paneActorWidth - 6
-		if summary < 20 {
-			summary = 20
+	if actor, summary, ok := threeColTitles(s.Kind); ok {
+		summaryW := w - paneTimeWidth - paneActorWidth - 6
+		if summaryW < 20 {
+			summaryW = 20
 		}
 		return []table.Column{
 			{Title: "Timestamp", Width: paneTimeWidth},
-			{Title: "Partition Key", Width: paneActorWidth},
-			{Title: "Summary", Width: summary},
+			{Title: actor, Width: paneActorWidth},
+			{Title: summary, Width: summaryW},
 		}
 	}
 	summary := w - paneTimeWidth - 4
@@ -89,6 +90,23 @@ func (s *PaneScreen) columns() []table.Column {
 		{Title: "Timestamp", Width: paneTimeWidth},
 		{Title: "Summary", Width: summary},
 	}
+}
+
+// threeColTitles names the fixed three-column layouts: the middle (actor)
+// and trailing (summary) column titles per source kind. ok=false for the
+// two-column and trail-shaped kinds.
+func threeColTitles(kind Kind) (actor, summary string, ok bool) {
+	switch kind {
+	case KindKinesis:
+		return "Partition Key", "Summary", true
+	case KindStack:
+		// timestamp / logical resource id / resource status; the status
+		// REASON lives in the peek detail.
+		return "Logical ID", "Status", true
+	case KindAlarms:
+		return "Alarm", "Summary", true
+	}
+	return "", "", false
 }
 
 // trailColumns sizes the selected catalog columns into the pane width: the time
@@ -156,8 +174,9 @@ func (s *PaneScreen) rebuildRows() {
 }
 
 // rowFor projects one event into a table row matching the current column
-// layout. Trail-shaped tables project the selected catalog columns; kinesis is
-// Timestamp | Partition Key | Summary; logs are Timestamp | Summary.
+// layout. Trail-shaped tables project the selected catalog columns; the
+// three-column kinds (kinesis, stack events, alarms) project
+// Timestamp | Actor | Summary; logs are Timestamp | Summary.
 func (s *PaneScreen) rowFor(e StreamEvent) table.Row {
 	ts := e.Timestamp.UTC().Format("2006-01-02 15:04:05")
 	if s.trailShaped() {
@@ -169,7 +188,7 @@ func (s *PaneScreen) rowFor(e StreamEvent) table.Row {
 		}
 		return row
 	}
-	if s.Kind == KindKinesis {
+	if _, _, ok := threeColTitles(s.Kind); ok {
 		return table.Row{ts, e.Actor, e.Summary}
 	}
 	return table.Row{ts, e.Summary}

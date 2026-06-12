@@ -155,6 +155,18 @@ type World struct {
 	// deterministic session payload per (cluster, task, container); the
 	// websocket data channel is NOT modeled (live-tier-only per the design).
 	ECSTaskFixtures []ECSTaskFixture `json:"ecsTaskFixtures,omitempty"`
+	// --- Stream sources wave: alarms + stack events ---
+	// Alarms back the CloudWatch alarm operations: DescribeAlarms
+	// (StateValue-filtered, the ALARM-count badge) and DescribeAlarmHistory
+	// (StateUpdate items, the :alarms stream source). Seeded only for worlds
+	// generated with GenerateOptions.Alarms so existing harness frames keep
+	// a quiet badge.
+	Alarms []AlarmFixture `json:"alarms,omitempty"`
+	// StackEvents back cloudformation:DescribeStackEvents for any
+	// AWS::CloudFormation::Stack rows the world carries (self-guarding:
+	// no stack rows, no fixtures).
+	StackEvents []StackEventFixture `json:"stackEvents,omitempty"`
+	// --- end stream sources wave ---
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -500,6 +512,16 @@ type Oracle struct {
 	// assertions in the DynamoDB viewer tests. Present only in worlds that
 	// carry DynamoTables fixtures.
 	DynamoTables []DynamoTableOracle `json:"dynamoTables,omitempty"`
+	// --- Stream sources wave: alarms + stack events ---
+	// AlarmsInAlarm is the seeded names currently in ALARM state (the badge
+	// count oracle); AlarmHistorySummaries the chronological StateUpdate
+	// summaries per alarm; StackEventRowsByStack the chronological
+	// "logicalId/STATUS" rows per stack. Present only in worlds that carry
+	// the matching fixtures.
+	AlarmsInAlarm         []string            `json:"alarmsInAlarm,omitempty"`
+	AlarmHistorySummaries map[string][]string `json:"alarmHistorySummaries,omitempty"`
+	StackEventRowsByStack map[string][]string `json:"stackEventRowsByStack,omitempty"`
+	// --- end stream sources wave ---
 }
 
 type CallRecord struct {
