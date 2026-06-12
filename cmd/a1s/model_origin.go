@@ -103,6 +103,14 @@ func (m *model) detailGetterForScope(scope browseScope) (fetch.DetailGetter, err
 	return resolveForScope(m, scope, m.providers.detail, (*contexts.RegionRuntime).DetailGetter, m.detailGetter)
 }
 
+// resourceListerForScope resolves the ListResources client for a row's origin
+// scope (group rows list through their member region, never the group itself).
+// The related-overlay list-scan fallback uses it to page the target type in
+// the source row's scope while matching a secondary-key value.
+func (m *model) resourceListerForScope(scope browseScope) (resourceLister, error) {
+	return resolveForScope(m, scope, m.providers.resources, (*contexts.RegionRuntime).ResourceLister, m.resourceLister)
+}
+
 func (m *model) priorityDetailGetterForScope(scope browseScope) (fetch.DetailGetter, error) {
 	return resolveForScope(m, scope, m.providers.detail, (*contexts.RegionRuntime).PriorityDetailGetter, m.priorityDetailGetter)
 }
