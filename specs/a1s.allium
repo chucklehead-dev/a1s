@@ -2041,11 +2041,19 @@ rule OpenResourceLogStream {
     )
 
     @guidance
-        -- `l` on a resource row, available only for log-capable types:
-        -- AWS::Logs::LogGroup rows stream their own group; AWS::Lambda::Function
-        -- rows stream /aws/lambda/<function-name>. On those types `l` no longer
-        -- pans the table right (the right-arrow pan remains); on every other
-        -- type `l` keeps panning. Reads go through the row's origin scope.
+        -- `l` on a resource row, available for log-capable types. A type is
+        -- log-capable either BY CONVENTION — the group is known from the row's
+        -- identifier alone: AWS::Logs::LogGroup rows stream their own group,
+        -- AWS::Lambda::Function rows stream /aws/lambda/<name>, and likewise
+        -- AWS::CodeBuild::Project (/aws/codebuild/<name>), AWS::EKS::Cluster
+        -- (/aws/eks/<name>/cluster), AWS::AppSync::GraphQLApi
+        -- (/aws/appsync/apis/<id>) — OR BY CONFIGURATION: any row whose loaded
+        -- detail properties carry a log-group reference (Step Functions
+        -- LoggingConfiguration, ECS awslogs-group, API Gateway access logs,
+        -- MWAA, and custom Lambda/CodeBuild groups). The configured path needs
+        -- detail to be loaded; off it `l` keeps panning the table. On a
+        -- log-capable row `l` no longer pans right (the right-arrow pan
+        -- remains). Reads go through the row's origin scope.
 }
 
 rule OpenResourceHistory {

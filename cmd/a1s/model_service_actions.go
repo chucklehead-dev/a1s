@@ -42,11 +42,13 @@ import (
 // plan; keep appends small.
 var serviceActions = []ServiceAction{
 	{
-		KeyFor:   func(km keyMap) key.Binding { return km.Logs },
-		Applies:  func(m *model, typeName string) bool { return logCapableType(typeName) },
+		KeyFor: func(km keyMap) key.Binding { return km.Logs },
+		// Convention-log-capable types (resolvable from the identifier), plus any
+		// row whose cached detail properties carry a configured log group.
+		Applies:  func(m *model, _ string) bool { return m.logsReachableForSelected() },
 		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchLogStream() },
 		Section:  "CloudWatch & CloudTrail",
-		HelpNote: "log-capable types only",
+		HelpNote: "log-capable or log-configured rows",
 	},
 	{
 		KeyFor:   func(km keyMap) key.Binding { return km.History },

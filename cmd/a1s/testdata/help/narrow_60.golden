@@ -29,7 +29,7 @@ Region:     us-east-1
 │<shift+t> tags                                            │
 │<E>       errors (group browse listing failures)          │
 │── CloudWatch & CloudTrail ───────────────────────────────│
-│<l>        logs (log-capable types only)                  │
+│<l>        logs (log-capable or log-configured rows)      │
 │<f>        follow (in the logs pane)                      │
 │<shift+h>  history (any row)                              │
 │<:changes> watch feed (scope change events)               │

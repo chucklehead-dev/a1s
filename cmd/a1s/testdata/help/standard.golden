@@ -18,8 +18,8 @@ Region:     us-east-1
 │<ctrl+r>  refresh                                <shift+t> tags                                   │
 │<shift+p> prefetch                               <E>       errors (group browse listing failures) │
 │── CloudWatch & CloudTrail ───────────────────────────────────────────────────────────────────────│
-│<l> logs (log-capable types only)    <shift+h>  history (any row)                                 │
-│<f> follow (in the logs pane)        <:changes> watch feed (scope change events)                  │
+│<l> logs (log-capable or log-configured rows)    <shift+h>  history (any row)                     │
+│<f> follow (in the logs pane)                    <:changes> watch feed (scope change events)      │
 │── EC2 ───────────────────────────────────────────────────────────────────────────────────────────│
 │<!> ssm session (SSM-managed instances only)                                                      │
 │── Lambda ────────────────────────────────────────────────────────────────────────────────────────│

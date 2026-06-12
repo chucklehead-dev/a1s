@@ -49,15 +49,29 @@ func New(o Options) Component {
 	}
 }
 
-// LogGroupForType derives the CloudWatch log group a resource row's logs
-// live in, and whether the row's type is log-capable at all. This is the
-// single source for both the `l` hotkey gate and the group derivation.
+// LogGroupForType derives the CloudWatch log group a resource row's logs live
+// in BY NAMING CONVENTION, and whether the row's type is convention-log-capable
+// at all. These groups follow a fixed `/aws/<service>/<identifier>` shape and
+// are created automatically on first use, so the group is known from the row's
+// primary identifier alone — no detail fetch needed. This is the immediate `l`
+// hotkey gate and group derivation; LogGroupFromProperties handles the
+// config-driven and custom-group cases that need the loaded resource state.
 func LogGroupForType(typeName, identifier string) (string, bool) {
 	switch typeName {
 	case "AWS::Logs::LogGroup":
 		return identifier, true
 	case "AWS::Lambda::Function":
 		return "/aws/lambda/" + identifier, true
+	case "AWS::CodeBuild::Project":
+		// Auto-created on first build; the strongest convention after Lambda.
+		return "/aws/codebuild/" + identifier, true
+	case "AWS::EKS::Cluster":
+		// Control-plane logs (present when cluster logging is enabled).
+		return "/aws/eks/" + identifier + "/cluster", true
+	case "AWS::AppSync::GraphQLApi":
+		// Request/field logs (present when logging is enabled); identifier is
+		// the API ID.
+		return "/aws/appsync/apis/" + identifier, true
 	}
 	return "", false
 }
