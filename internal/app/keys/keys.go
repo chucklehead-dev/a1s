@@ -425,3 +425,25 @@ type HelpLayout struct {
 	Header []key.Binding
 	Footer []key.Binding
 }
+
+// HelpRow is one documented binding line: key hint, description, and an
+// optional dimmed constraint note (e.g. "in the shard table"). It is the
+// shared type service packages return from SurfaceHelpRows so the fullscreen
+// help screen can single-source in-surface key documentation without importing
+// cmd/a1s's private helpRow.
+type HelpRow struct {
+	Key  string
+	Desc string
+	Note string
+}
+
+// BindingHelpRow builds a HelpRow from a key.Binding's Help() text plus an
+// optional note.
+func BindingHelpRow(b key.Binding, note ...string) HelpRow {
+	h := b.Help()
+	r := HelpRow{Key: h.Key, Desc: h.Desc}
+	if len(note) > 0 {
+		r.Note = note[0]
+	}
+	return r
+}
