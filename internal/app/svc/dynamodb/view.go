@@ -172,7 +172,8 @@ func (c *Component) resultsLines(st theme.Styles) []string {
 	if c.HasMore {
 		lines = append(lines, "", st.Dim.Render(fmt.Sprintf("(%d items loaded) m load more", len(c.Items))))
 	}
-	lines = append(lines, "", st.Dim.Render("y detail · e edit · + create · esc back to form"))
+	// The create hint follows the rebindable produce binding (default '+').
+	lines = append(lines, "", st.Dim.Render("y detail · e edit · "+c.Keys.Produce.Help().Key+" create · esc back to form"))
 	return lines
 }
 

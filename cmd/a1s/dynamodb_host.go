@@ -106,28 +106,30 @@ func (m *model) updateDynamoQueryForm(km tea.KeyPressMsg) tea.Cmd {
 
 func (m *model) updateDynamoResults(km tea.KeyPressMsg) tea.Cmd {
 	v := &m.dynamoViewer
-	switch km.String() {
-	case "up", "k":
+	ks := km.String()
+	switch {
+	case ks == "up", ks == "k":
 		v.CursorUp()
-	case "down", "j":
+	case ks == "down", ks == "j":
 		v.CursorDown()
-	case "y":
+	case ks == "y":
 		v.OpenItemDetail()
-	case "e":
+	case ks == "e":
 		if m.readOnly {
 			m.SetStatus("read-only mode — writes disabled")
 			return nil
 		}
 		return v.BeginEdit(m)
-	case "+":
+	case key.Matches(km, v.Keys.Produce):
+		// Create item rides the rebindable produce binding (default '+').
 		if m.readOnly {
 			m.SetStatus("read-only mode — writes disabled")
 			return nil
 		}
 		return v.BeginCreate(m)
-	case "m":
+	case ks == "m":
 		return v.LoadMore(m)
-	case "esc":
+	case ks == "esc":
 		// Back to query form.
 		v.Phase = svcdynamo.PhaseQueryForm
 	}

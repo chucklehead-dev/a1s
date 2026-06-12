@@ -325,7 +325,13 @@ func (c *Component) HelpBindings() []key.Binding {
 			key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 			key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "item detail")),
 			key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
-			key.NewBinding(key.WithKeys("+"), key.WithHelp("+", "create")),
+			// Create rides the rebindable produce binding (default '+'); the
+			// keys and help hint follow a config rebind, the verb stays
+			// "create" (DynamoDB's produce is creating an item).
+			key.NewBinding(
+				key.WithKeys(c.Keys.Produce.Keys()...),
+				key.WithHelp(c.Keys.Produce.Help().Key, "create"),
+			),
 		}
 		if c.HasMore {
 			binds = append(binds, key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "more")))

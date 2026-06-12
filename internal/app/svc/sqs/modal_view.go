@@ -142,7 +142,8 @@ func (c *Component) resultsView() string {
 	}
 
 	b.WriteString("└─────────────────────────────────────────────────\n")
-	b.WriteString("  ↑/↓=select  x=consume  +=produce  r=redrive  esc=close")
+	// The produce hint follows the rebindable binding (default '+').
+	b.WriteString("  ↑/↓=select  x=consume  " + c.Session.Keys.Produce.Help().Key + "=produce  r=redrive  esc=close")
 	return b.String()
 }
 

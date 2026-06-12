@@ -457,3 +457,55 @@ func TestFormValidationBadMessages(t *testing.T) {
 		t.Errorf("invalid messages should stay on PhaseForm, got %v", c.Poll.Phase)
 	}
 }
+
+// TestProduceRebindHonoredInModal verifies the results sub-state dispatches
+// produce through the rebindable binding rather than a literal '+': after a
+// config rebind the new key opens produce, '+' is inert, and the help/footer
+// hints advertise the rebound key (refactor-plan F7 / R1.3).
+func TestProduceRebindHonoredInModal(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir()) // confine the produce temp file
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	c := sqs.New(sqs.Options{
+		Keys:   keys.Default().WithOverrides(map[string][]string{"produce": {"P"}}),
+		Styles: theme.FromPalette(theme.Default),
+	})
+	c.Session.Poller = &fakePoller{messages: msgs}
+	c.Session.Consumer = &fakeConsumer{}
+	c.Session.Sender = &fakeSender{}
+	c.Session.Redriver = &fakeRedriver{}
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+
+	// '+' must be inert once produce is rebound away from it.
+	c.UpdatePoll(h, kp("+"))
+	if c.Poll.Phase != sqs.PhaseResults {
+		t.Fatalf("'+' should be inert after rebinding produce; phase=%v", c.Poll.Phase)
+	}
+
+	// The footer and help advertise the rebound key, not the old literal.
+	if view := c.PollView(); !strings.Contains(view, "P=produce") {
+		t.Errorf("results footer does not advertise the rebound produce key:\n%s", view)
+	}
+	foundHelp := false
+	for _, b := range c.HelpBindings() {
+		if b.Help().Desc == "produce" {
+			foundHelp = true
+			if b.Help().Key != "P" {
+				t.Errorf("help hint = %q, want the rebound key %q", b.Help().Key, "P")
+			}
+		}
+	}
+	if !foundHelp {
+		t.Error("no produce entry in the results help bindings")
+	}
+
+	// The rebound key opens the produce editor.
+	cmd := c.UpdatePoll(h, kp("P"))
+	if c.Poll.Phase != sqs.PhaseProduce {
+		t.Fatalf("rebound produce key did not open produce; phase=%v", c.Poll.Phase)
+	}
+	if cmd == nil {
+		t.Error("produce open should return the editor command")
+	}
+}
