@@ -19,6 +19,9 @@ on:
 
 permissions:
   contents: read
+  # cache-nix-action lists/purges/saves the /nix/store cache through the
+  # Actions cache REST API, which needs the `actions` scope on GITHUB_TOKEN.
+  actions: write
 
 jobs:
   swarm:
@@ -68,7 +71,7 @@ jobs:
             extra-trusted-public-keys = bombadil.cachix.org-1:6L4epM9zwhEcAwouNgBa8ENtsgLNfedtQgqtdnQhZiM=
 
       - name: Cache Nix store
-        uses: nix-community/cache-nix-action@v6
+        uses: nix-community/cache-nix-action@v7
         with:
           primary-key: nix-bombadil-${{ runner.os }}-${{ env.BOMBADIL_REV }}
           restore-prefixes-first-match: nix-bombadil-${{ runner.os }}-
