@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/chucklehead-dev/a1s/internal/tui/filterspec"
 	"github.com/chucklehead-dev/a1s/internal/tui/selection"
 )
 
@@ -273,6 +274,46 @@ func (m *Model[K]) Marks() map[K]struct{} {
 }
 func (m *Model[K]) SetMarks(marks map[K]struct{}) {
 	m.sel.SetMarks(marks)
+}
+
+// Filter is the filtered row projection for tableview consumers: it keeps the
+// rows (and their parallel keys) whose matchable cells satisfy spec, in
+// original order. cells selects which of a row's cells participate in the
+// match — callers exclude non-data columns (a mark column, a cursor column)
+// the same way browse's projection does; a nil cells selector matches against
+// the whole row. An inert spec (empty query or a not-yet-valid `re:` regex)
+// passes every row through, so a filter never hides rows while its pattern is
+// still being typed.
+//
+// The grammar is single-sourced in internal/tui/filterspec; the `/` prompt and
+// focus rules stay screen-owned, so this helper is pure (no state, no UI).
+func Filter[K comparable](rows []table.Row, keys []K, spec filterspec.Spec, cells func(table.Row) []string) ([]table.Row, []K) {
+	if spec.Inert() {
+		return rows, keys
+	}
+	outRows := make([]table.Row, 0, len(rows))
+	outKeys := make([]K, 0, len(keys))
+	for i, row := range rows {
+		matchable := row
+		if cells != nil {
+			matchable = cells(row)
+		}
+		if !spec.Match(matchable) {
+			continue
+		}
+		outRows = append(outRows, row)
+		if i < len(keys) {
+			outKeys = append(outKeys, keys[i])
+		}
+	}
+	return outRows, outKeys
+}
+
+// FilterRows is the keyless variant of Filter for tables that project rows
+// without parallel keys.
+func FilterRows(rows []table.Row, spec filterspec.Spec, cells func(table.Row) []string) []table.Row {
+	out, _ := Filter[struct{}](rows, nil, spec, cells)
+	return out
 }
 
 // ColumnSpec declares one column for FlexColumns: a fixed Width, or FlexMin
