@@ -50,6 +50,10 @@ func newResourceListMachine(t *testing.T) *resourceListMachine {
 	}
 
 	fg := newFakeGetter()
+	// Never closed: background prefetches block rather than racing the
+	// machine's scheduled messages with empty-JSON Stores from their own
+	// goroutines (see newTimingModel for the full rationale).
+	fg.release = make(chan struct{})
 	p := providers{
 		types:     func(*awsSession) typeLister { return &fakeTypeLister{} },
 		resources: func(*awsSession) resourceLister { return &fakeResourceLister{} },

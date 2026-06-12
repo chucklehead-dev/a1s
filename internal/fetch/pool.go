@@ -173,6 +173,25 @@ func (f *Fetcher) admit(req DetailRequest, priority bool) (admission, bool) {
 // into an error result + failed marker. See admit for how `a` was decided.
 func (f *Fetcher) runFetch(a admission) {
 	id := a.key.id
+	// finish clears the in-flight marker (and the priority-lane accounting)
+	// exactly once. Every result-delivery path calls it BEFORE f.send: a
+	// consumer that reacts to a result by invalidating and re-enqueueing the
+	// same id (a detail refresh) would otherwise race the worker's cleanup —
+	// if the re-enqueue wins, admit still sees the stale in-flight marker and
+	// silently swallows the fetch, leaving the caller waiting forever.
+	finished := false
+	finish := func() {
+		f.mu.Lock()
+		if !finished {
+			finished = true
+			delete(a.inflight, a.key)
+			if a.priority {
+				f.prioActive--
+				f.cond.Broadcast() // let yielded background workers resume
+			}
+		}
+		f.mu.Unlock()
+	}
 	defer func() {
 		// This goroutine runs OUTSIDE bubbletea, so its panics are not caught
 		// by the framework's command-goroutine recovery — an unrecovered panic
@@ -189,6 +208,7 @@ func (f *Fetcher) runFetch(a admission) {
 			f.failed[a.key] = struct{}{}
 			hook := f.onPanic
 			f.mu.Unlock()
+			finish()
 			f.send(FetchResult{Gen: a.gen, Scope: a.scope, TypeName: a.typeName, Identifier: id, Err: fmt.Errorf("detail fetch panicked: %v", r)})
 			// Observability hook fires AFTER recovery so it can never preempt
 			// the load-bearing mark-failed + error-result delivery above.
@@ -196,13 +216,7 @@ func (f *Fetcher) runFetch(a admission) {
 				hook(id, r, stack)
 			}
 		}
-		f.mu.Lock()
-		delete(a.inflight, a.key)
-		if a.priority {
-			f.prioActive--
-			f.cond.Broadcast() // let yielded background workers resume
-		}
-		f.mu.Unlock()
+		finish() // no-op when a delivery path already ran it
 	}()
 
 	// Background workers yield to user-initiated (priority) fetches: while any
@@ -254,10 +268,12 @@ func (f *Fetcher) runFetch(a admission) {
 		f.mu.Lock()
 		f.failed[a.key] = struct{}{}
 		f.mu.Unlock()
+		finish()
 		f.send(FetchResult{Gen: a.gen, Scope: a.scope, TypeName: a.typeName, Identifier: id, Err: err})
 		return
 	}
 	f.Store(a.scope, a.typeName, id, raw)
+	finish()
 	f.send(FetchResult{Gen: a.gen, Scope: a.scope, TypeName: a.typeName, Identifier: id, JSON: raw})
 }
 
