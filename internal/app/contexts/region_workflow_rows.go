@@ -12,21 +12,34 @@ import (
 	"charm.land/bubbles/v2/table"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
+	"github.com/chucklehead-dev/a1s/internal/tui/filterspec"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
 func (f *RegionScopeFlow) rebuildCredentialRows(s *TableScreen) {
-	rows := make([]table.Row, 0, len(f.CredentialRows))
-	keys := make([]config.CredentialID, 0, len(f.CredentialRows))
+	allRows := make([]table.Row, 0, len(f.CredentialRows))
+	allKeys := make([]config.CredentialID, 0, len(f.CredentialRows))
 	for i, row := range f.CredentialRows {
 		mark := ""
 		if i < len(f.CredentialIDs) && f.CredentialTbl.Marked(f.CredentialIDs[i]) {
 			mark = "*"
 		}
 		out := append(table.Row{mark}, row...)
-		rows = append(rows, out)
+		allRows = append(allRows, out)
 		if i < len(f.CredentialIDs) {
-			keys = append(keys, f.CredentialIDs[i])
+			allKeys = append(allKeys, f.CredentialIDs[i])
 		}
+	}
+	rows, keys := allRows, allKeys
+	if q := f.CredentialFilter.Query(); q != "" {
+		spec := filterspec.Parse(q)
+		// Match against data columns only (skip the leading mark column at [0]).
+		rows, keys = tableview.Filter(allRows, allKeys, spec, func(r table.Row) []string {
+			if len(r) <= 1 {
+				return nil
+			}
+			return r[1:]
+		})
 	}
 	f.CredentialTbl.SetData(s.resCredentialColumns(), rows, keys)
 }
@@ -106,16 +119,27 @@ func dedupeRegionItems(items []RegionItem) []RegionItem {
 }
 
 func (f *RegionScopeFlow) rebuildRegionRows(s *TableScreen) {
-	rows := make([]table.Row, 0, len(f.Regions))
-	keys := make([]string, 0, len(f.Regions))
+	allRows := make([]table.Row, 0, len(f.Regions))
+	allKeys := make([]string, 0, len(f.Regions))
 	for _, item := range f.Regions {
 		key := strings.TrimSpace(item.Name)
 		mark := ""
 		if f.RegionTbl.Marked(key) {
 			mark = "*"
 		}
-		rows = append(rows, table.Row{mark, item.Name})
-		keys = append(keys, key)
+		allRows = append(allRows, table.Row{mark, item.Name})
+		allKeys = append(allKeys, key)
+	}
+	rows, keys := allRows, allKeys
+	if q := f.RegionFilter.Query(); q != "" {
+		spec := filterspec.Parse(q)
+		// Match against data columns only (skip the leading mark column at [0]).
+		rows, keys = tableview.Filter(allRows, allKeys, spec, func(r table.Row) []string {
+			if len(r) <= 1 {
+				return nil
+			}
+			return r[1:]
+		})
 	}
 	f.RegionTbl.SetData(s.resRegionColumns(), rows, keys)
 }
