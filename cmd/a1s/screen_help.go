@@ -218,6 +218,7 @@ func helpServiceSections(km keyMap) []helpSection {
 				bindingRow(streams.FollowKey, "in the logs pane"),
 				sections[i].rows[1], // history (from the registry)
 				{key: ":changes", desc: "watch feed", note: "scope change events"},
+				{key: ":alarms", desc: "alarm history", note: "state transitions; ▲ badge counts ALARM"},
 				bindingRow(km.Metrics, "2×2 chart grid, catalogued types"),
 			}
 		default:

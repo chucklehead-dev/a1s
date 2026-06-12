@@ -23,8 +23,8 @@ Region:     us-east-1
 │<f>        follow (in the logs pane)                                                              │
 │<shift+h>  history (any row)                                                                      │
 │<:changes> watch feed (scope change events)                                                       │
+│<:alarms>  alarm history (state transitions; ▲ badge counts ALARM)                                │
 │<shift+m>  metrics (2×2 chart grid, catalogued types)                                             │
-│── EC2 ───────────────────────────────────────────────────────────────────────────────────────────│
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  <help>                                                                                             
 ↑/↓/←/→ h/j/k/l scroll • esc back • ? help                                                          

@@ -215,16 +215,16 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 }
 
 // TestHelpServiceSectionsSpliceHelpOnlyRows: helpServiceSections (the help
-// screen's consumer) splices the two help-only rows into the CloudWatch
-// section, so it reads logs, follow, history, :changes — the shipped content.
+// screen's consumer) splices the help-only rows into the CloudWatch section,
+// so it reads logs, follow, history, :changes, :alarms, metrics.
 func TestHelpServiceSectionsSpliceHelpOnlyRows(t *testing.T) {
 	sections := helpServiceSections(appkeysDefault())
 	if sections[0].title != "CloudWatch & CloudTrail" {
 		t.Fatalf("section[0].title = %q, want CloudWatch & CloudTrail", sections[0].title)
 	}
 	rows := sections[0].rows
-	if len(rows) != 5 {
-		t.Fatalf("CloudWatch rows = %d, want 5 (logs, follow, history, :changes, metrics)", len(rows))
+	if len(rows) != 6 {
+		t.Fatalf("CloudWatch rows = %d, want 6 (logs, follow, history, :changes, :alarms, metrics)", len(rows))
 	}
 	if rows[1].desc != "follow" {
 		t.Fatalf("row[1].desc = %q, want follow (spliced after logs)", rows[1].desc)
@@ -232,8 +232,11 @@ func TestHelpServiceSectionsSpliceHelpOnlyRows(t *testing.T) {
 	if rows[3].key != ":changes" {
 		t.Fatalf("row[3].key = %q, want :changes (spliced after history)", rows[3].key)
 	}
-	if rows[4].desc != "metrics" {
-		t.Fatalf("row[4].desc = %q, want metrics (spliced after :changes)", rows[4].desc)
+	if rows[4].key != ":alarms" {
+		t.Fatalf("row[4].key = %q, want :alarms (spliced beside :changes)", rows[4].key)
+	}
+	if rows[5].desc != "metrics" {
+		t.Fatalf("row[5].desc = %q, want metrics (spliced after :alarms)", rows[5].desc)
 	}
 }
 

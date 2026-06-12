@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <r>      refresh                                
+Credential: sdk                                     <ctrl+s> save                                   
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌───────────────────────────────────────────── events ─────────────────────────────────────────────┐
+│alarms(east)[1d] 3 events                                                                         │
+│ Timestamp            Alarm               Summary                                                 │
+│ 2026-06-10 09:30:00  high-cpu-prod       Alarm updated from OK to ALARM                          │
+│ 2026-06-10 09:50:00  high-cpu-prod       Alarm updated from ALARM to OK                          │
+│ 2026-06-10 10:30:00  queue-depth-prod    Alarm updated from OK to ALARM                          │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <AWS::EC2::Instance>    <events>                                                                   
+↑/k up • ↓/j down • enter peek • esc back • ? help                                                  
