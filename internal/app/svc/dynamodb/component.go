@@ -384,6 +384,25 @@ func (c *Component) HelpBindings() []key.Binding {
 	}
 }
 
+// SurfaceHelpRows returns the documented keys for the DynamoDB viewer for
+// the fullscreen help screen. Catalog-style: returns the full in-viewer key
+// set across phases (query form and results) so the help screen documents
+// the whole surface even when the viewer is not open.
+func SurfaceHelpRows(km keys.Map) []keys.HelpRow {
+	return []keys.HelpRow{
+		{Key: "tab", Desc: "cycle query field", Note: "in the viewer"},
+		{Key: "enter", Desc: "run query"},
+		// Scan sits on the literal shift+s: ctrl+s (km.Save) is the universal
+		// save-to-file hotkey, which in the results phase saves the selected item.
+		{Key: "shift+s", Desc: "scan (cost-gated)"},
+		{Key: "y", Desc: "item JSON detail"},
+		keys.BindingHelpRow(km.Edit, "edit item in $EDITOR"),
+		{Key: km.Produce.Help().Key, Desc: "create item"},
+		{Key: km.Save.Help().Key, Desc: "save item JSON to a file"},
+		{Key: "U", Desc: "create item from a file"},
+	}
+}
+
 // rebuildColumns rebuilds AllColumns from the loaded items: PK/SK pinned first,
 // then all other attribute names in alphabetical order.
 func (c *Component) rebuildColumns(schema TableSchema) {

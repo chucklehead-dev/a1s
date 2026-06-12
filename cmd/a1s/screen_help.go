@@ -26,6 +26,9 @@ import (
 
 	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
+	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
+	svckinesis "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
+	svcsqs "github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
 )
 
 // helpScreen is the fullscreen help overlay (overlayHelp). The viewport keeps
@@ -127,6 +130,16 @@ func bindingRow(b key.Binding, note ...string) helpRow {
 	return r
 }
 
+// fromKeyHelpRows converts a []keys.HelpRow (returned by svc package
+// SurfaceHelpRows functions) to the local []helpRow used by the renderer.
+func fromKeyHelpRows(rows []appkeys.HelpRow) []helpRow {
+	out := make([]helpRow, len(rows))
+	for i, r := range rows {
+		out[i] = helpRow{key: r.Key, desc: r.Desc, note: r.Note}
+	}
+	return out
+}
+
 // helpScreenContent assembles the full help text for the current model state.
 func (m *model) helpScreenContent() string {
 	w := m.bodyWidth()
@@ -220,50 +233,30 @@ func helpServiceSections(km keyMap) []helpSection {
 // inSurfaceHelpRows returns the keys that live INSIDE a service's sub-surface —
 // the ones the resource list never sees but the operator needs once drilled in.
 // Documented in the help screen alongside the registry's drill-in row so every
-// service hotkey is discoverable. produce keys track the rebindable Produce
-// binding's hint while keeping a type-appropriate description.
+// service hotkey is discoverable.
+//
+// Single-sourced: each service's rows come from the same binding values that
+// their dispatch actually matches (exported SurfaceHelpRows functions in the
+// svc packages, or local helpers for surfaces hosted in cmd/a1s). Adding or
+// renaming a key in the component automatically reflects here at the next
+// build — no second copy to update.
 func inSurfaceHelpRows(section string, km keyMap) []helpRow {
-	produce := km.Produce.Help().Key // "+" by default; tracks a rebind
 	switch section {
 	case "S3":
-		return []helpRow{
-			{key: "o", desc: "open object", note: "in the object browser"},
-			{key: "y", desc: "object metadata (HeadObject)"},
-			bindingRow(km.Copy, "presigned GET URL"),
-			{key: produce, desc: "new object via $EDITOR"},
-			{key: "U", desc: "upload local file"},
-			bindingRow(km.Save, "download object to a path"),
-			bindingRow(km.Delete, "delete marked objects"),
-		}
+		// S3 browser bindings live in cmd/a1s (model_s3.go) as
+		// package-level vars; sourced by s3SurfaceHelpRows.
+		return s3SurfaceHelpRows(km)
 	case "Kinesis":
-		return []helpRow{
-			{key: "space", desc: "mark shard", note: "in the shard table"},
-			{key: "L", desc: "iterator LATEST (default)"},
-			{key: "t", desc: "iterator TRIM_HORIZON"},
-			bindingRow(streams.FollowKey, "live follow, in the stream pane"),
-			{key: "d", desc: "decode record body"},
-			{key: produce, desc: "produce a record"},
-		}
+		// keyMap is an alias for appkeys.Map — pass directly.
+		return fromKeyHelpRows(svckinesis.SurfaceHelpRows(km))
 	case "DynamoDB":
-		return []helpRow{
-			{key: "tab", desc: "cycle query field", note: "in the viewer"},
-			{key: "enter", desc: "run query"},
-			bindingRow(km.Save, "scan (cost-gated)"),
-			{key: "y", desc: "item JSON detail"},
-			bindingRow(km.Edit, "edit item in $EDITOR"),
-			{key: produce, desc: "create item"},
-		}
+		return fromKeyHelpRows(svcdynamo.SurfaceHelpRows(km))
 	case "SQS":
-		return []helpRow{
-			{key: "enter", desc: "submit poll", note: "in the poll modal"},
-			{key: "x", desc: "consume (delete) message"},
-			{key: produce, desc: "produce a message"},
-			{key: "r", desc: "redrive DLQ to source"},
-		}
+		return fromKeyHelpRows(svcsqs.SurfaceHelpRows(km))
 	case "Step Functions":
-		return []helpRow{
-			{key: produce, desc: "start execution", note: "in the executions pane"},
-		}
+		// SFN has no dedicated svc package; the start-execution key lives
+		// in cmd/a1s (model_sfn.go / streams_host.go).
+		return sfnSurfaceHelpRows(km)
 	}
 	return nil
 }

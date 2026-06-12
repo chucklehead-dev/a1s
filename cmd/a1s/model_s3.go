@@ -185,3 +185,20 @@ var (
 		key.WithHelp("y", "props"),
 	)
 )
+
+// s3SurfaceHelpRows returns the documented in-surface keys for the S3 object
+// browser. Single-sourced from the same bindings handleS3BrowserKeys matches
+// so the fullscreen help screen never drifts from the real dispatch.
+func s3SurfaceHelpRows(km keyMap) []helpRow {
+	return []helpRow{
+		bindingRow(s3OpenBinding, "in the object browser"),
+		// s3PropsBinding's Help().Desc is "props" (terse, for the footer);
+		// the fullscreen help uses a more descriptive label per convention.
+		{key: s3PropsBinding.Help().Key, desc: "object metadata (HeadObject)"},
+		bindingRow(km.Copy, "presigned GET URL"),
+		{key: km.Produce.Help().Key, desc: "new object via $EDITOR"},
+		bindingRow(s3UploadBinding, "upload local file"),
+		bindingRow(km.Save, "download object to a path"),
+		bindingRow(km.Delete, "delete marked objects"),
+	}
+}

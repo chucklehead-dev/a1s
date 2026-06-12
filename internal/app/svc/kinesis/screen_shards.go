@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/app/awserror"
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
 )
@@ -167,6 +168,30 @@ func (c *Component) ShardTableView() string {
 func (c *Component) ShardTableHelpBindings() []key.Binding {
 	km := c.Session.Keys
 	return []key.Binding{km.Up, km.Down, ShardMarkKey, ShardTailKey, km.Back}
+}
+
+// SurfaceHelpRows returns the documented keys for the Kinesis in-surface
+// experience: shard table overlay keys and stream-pane keys (follow, decode).
+// These are sourced from the same bindings the dispatch actually matches, so
+// the fullscreen help screen never drifts from the real keys. Catalog-style:
+// returns the full documented set regardless of current phase (both shard-table
+// and pane keys are always documented).
+func SurfaceHelpRows(km appkeys.Map) []appkeys.HelpRow {
+	produce := km.Produce.Help().Key // tracks a rebind
+	return []appkeys.HelpRow{
+		appkeys.BindingHelpRow(ShardMarkKey, "in the shard table"),
+		appkeys.BindingHelpRow(ShardLatestKey),
+		appkeys.BindingHelpRow(ShardTrimKey),
+		// FollowKey is defined in internal/app/streams; document it here by
+		// value so kinesis does not import streams (that package imports
+		// source_kinesis.go which imports the kinesis svc — a cycle).
+		// The follow binding is fixed ("f") and stream-pane global.
+		{Key: "f", Desc: "follow", Note: "live follow, in the stream pane"},
+		{Key: "d", Desc: "decode record body"},
+		{Key: produce, Desc: "produce a record"},
+		{Key: km.Save.Help().Key, Desc: "save record body to a file"},
+		{Key: "U", Desc: "produce a record from a file"},
+	}
 }
 
 // ApplyStyles propagates updated Styles into the session (called by the root

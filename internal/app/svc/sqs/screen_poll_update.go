@@ -14,6 +14,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/tui/form"
 )
 
@@ -180,6 +181,22 @@ func saveHelpBinding(save key.Binding) key.Binding {
 		key.WithKeys(save.Keys()...),
 		key.WithHelp(save.Help().Key, "save body"),
 	)
+}
+
+// SurfaceHelpRows returns the documented keys for the SQS poll surface for
+// the fullscreen help screen. Catalog-style: returns the full in-modal key
+// set regardless of current phase so the help screen documents the whole
+// surface even when the modal is not open.
+func SurfaceHelpRows(km appkeys.Map) []appkeys.HelpRow {
+	produce := km.Produce.Help().Key // tracks a rebind
+	return []appkeys.HelpRow{
+		{Key: "enter", Desc: "submit poll", Note: "in the poll modal"},
+		{Key: "x", Desc: "consume (delete) message"},
+		{Key: produce, Desc: "produce a message"},
+		{Key: km.Save.Help().Key, Desc: "save message body to a file"},
+		{Key: "U", Desc: "send message from a file"},
+		{Key: "r", Desc: "redrive DLQ to source"},
+	}
 }
 
 // SetFormValue sets a form field value by name. Used in tests to pre-fill
