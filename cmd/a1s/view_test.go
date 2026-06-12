@@ -143,6 +143,30 @@ var viewCases = []viewCase{
 		_ = m.openContextTable(contexts.TableResources)
 		return m
 	}},
+	{"context", "sso_role_picker_filtered", func(t *testing.T) model {
+		// The SSO account-role picker with a COMMITTED '/' filter: asserts the
+		// picker-filter chrome — the narrowed candidate rows and the [/admin]
+		// title badge — that the package-level filter tests don't render.
+		m := commandPaletteTargetModel(t)
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		_ = m.openContextTable(contexts.TableCredentials)
+		m.contexts.Table.SSORoleFlow.Rows = []contexts.AccountRoleRow{
+			{RegistrationID: "reg1", RegistrationAlias: "myorg", Item: contexts.AccountRoleItem{AccountID: "111111111111", AccountName: "Prod", RoleName: "Admin"}, Alias: "prod-admin"},
+			{RegistrationID: "reg1", RegistrationAlias: "myorg", Item: contexts.AccountRoleItem{AccountID: "222222222222", AccountName: "Dev", RoleName: "ReadOnly"}, Alias: "dev-readonly"},
+			{RegistrationID: "reg1", RegistrationAlias: "myorg", Item: contexts.AccountRoleItem{AccountID: "333333333333", AccountName: "Staging", RoleName: "Admin"}, Alias: "staging-admin"},
+		}
+		m.contexts.Table.Mode = contexts.TableModeA1SSSOAccountRoles
+		m.contexts.Table.SSORoleFlow.RebuildRows(&m.contexts.Table)
+		// Re-propagate the window size: the synthetic mode flip above skips the
+		// real transition's sizing pass for the picker's inner table.
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		m = step(m, hotkey('/'))
+		for _, ch := range "admin" {
+			m = step(m, hotkey(ch))
+		}
+		m = step(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // commit: rows narrowed, [/admin] badge
+		return m
+	}},
 
 	// ---- device auth ----
 

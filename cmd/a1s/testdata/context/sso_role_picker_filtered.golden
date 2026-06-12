@@ -1,0 +1,30 @@
+Scope:      n/a                                     <shift+r> rename                                
+Credential: n/a                                                                                     
+Account:    n/a                                                                                     
+Region:     n/a                                                                                     
+┌───────────────────────────────────────── credentials[1] ─────────────────────────────────────────┐
+│       ┌────────────────────── Create SSO Role Credentials [/admin] ──────────────────────┐       │
+│       │    Alias           Registration        Account               Account ID      Role│       │
+│       │    prod-admin      myorg               Prod                  111111111111    Admi│       │
+│       │    staging-admin   myorg               Staging               333333333333    Admi│       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <credentials>                                                                                      
+↑/k up • ↓/j down • enter select • esc back • space mark • ctrl+space range • ctrl+\ clear marks …  
