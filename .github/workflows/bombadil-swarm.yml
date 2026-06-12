@@ -26,6 +26,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
+    # Pinned upstream main commit that carries the unreleased
+    # `terminal test --specification` interface our specs require. Bump to pick
+    # up upstream terminal fixes; keep it a commit present in bombadil.cachix.org.
+    env:
+      BOMBADIL_REV: 7f565809d0760fdae427a5570ee45e6bdbf22896
+
     steps:
       - name: Check out
         uses: actions/checkout@v6
@@ -41,19 +47,40 @@ jobs:
           node-version: 24
           cache: npm
 
+      # Bombadil's `terminal test --specification` interface is UNRELEASED: it
+      # lives only on upstream main, so no tagged release asset can run our
+      # specs (v0.5.0's `terminal test` has no --specification). We build the
+      # pinned main rev from the flake, but pull prebuilt store paths from
+      # upstream's PUBLIC cachix cache, turning a ~30-min boa/oxc/libghostty
+      # compile into a ~1-2 min download. A local /nix/store cache backstops
+      # any cachix eviction of the pinned rev.
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+            extra-substituters = https://bombadil.cachix.org
+            extra-trusted-public-keys = bombadil.cachix.org-1:6L4epM9zwhEcAwouNgBa8ENtsgLNfedtQgqtdnQhZiM=
+
+      - name: Cache Nix store
+        uses: nix-community/cache-nix-action@v6
+        with:
+          primary-key: nix-bombadil-${{ runner.os }}-${{ env.BOMBADIL_REV }}
+          restore-prefixes-first-match: nix-bombadil-${{ runner.os }}-
+          gc-max-store-size-linux: 5G
+          purge: true
+          purge-prefixes: nix-bombadil-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+
       - name: Install Bombadil
-        env:
-          BOMBADIL_VERSION: v0.5.0 # prebuilt release binary; far faster than the nix build
         run: |
-          curl -fsSL -o "$HOME/.local/bin/bombadil" \
-            "https://github.com/antithesishq/bombadil/releases/download/${BOMBADIL_VERSION}/bombadil-x86_64-linux" \
-            || (mkdir -p "$HOME/.local/bin" && curl -fsSL -o "$HOME/.local/bin/bombadil" \
-            "https://github.com/antithesishq/bombadil/releases/download/${BOMBADIL_VERSION}/bombadil-x86_64-linux")
-          chmod +x "$HOME/.local/bin/bombadil"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          # Verify it is the real CLI (supports `terminal test --specification`),
-          # not the flag-less npm wrapper.
-          "$HOME/.local/bin/bombadil" --help
+          nix profile install "github:antithesishq/bombadil/${BOMBADIL_REV}"
+          # Fail loudly if the binary lacks the spec-file interface our specs
+          # use, instead of letting a later run step fail cryptically.
+          bombadil terminal test --help | grep -q -- '--specification' \
+            || { echo "::error::bombadil lacks 'terminal test --specification' (got a release-style binary)"; exit 1; }
 
       - name: Install npm dependencies
         run: npm ci
