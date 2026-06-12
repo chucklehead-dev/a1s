@@ -2163,6 +2163,19 @@ rule PeekEventDetail {
         -- the pane.
 }
 
+rule SaveEventStream {
+    when: SaveEventStream(operator)
+    ensures: EventStreamSaved()
+
+    @guidance
+        -- ctrl+s saves the pane to an operator-chosen path (the universal save
+        -- hotkey). On a Kinesis pane it saves the selected record body; on the
+        -- event-stream pane proper (history / :changes / logs / executions) it
+        -- saves the visible events as JSONL, one event per line. A read action:
+        -- not read-only-gated, no AWS call. The write refuses to overwrite an
+        -- existing file.
+}
+
 rule OpenResourceMetrics {
     when: OpenResourceMetrics(operator, resource)
     requires: metrics_catalogued_type(resource.resource_type)
@@ -3190,6 +3203,7 @@ surface EventStreamPane {
         FilterEventStream(operator, pattern)
         ChooseEventColumns(operator, columns)
         PeekEventDetail(operator, event)
+        SaveEventStream(operator)
 
     @guidance
         -- One overlay (k9s logs-style) shared by both sources: a time-ordered
@@ -3766,6 +3780,36 @@ rule BeginKinesisProduce {
         -- a partition-key prompt.
 }
 
+rule BeginKinesisProduceFromFile {
+    when: BeginKinesisProduceFromFile(operator, stream, partition_key, local_path)
+    requires: not stream.origin_scope.read_only
+    ensures:
+        KinesisProduceRequest.created(
+            operator: operator,
+            stream: stream,
+            partition_key: partition_key,
+            status: confirming
+        )
+
+    @guidance
+        -- Produce a record whose body is the bytes of a file chosen via the
+        -- file-mode filepicker, bound to the shared upload hotkey U, then the
+        -- same partition-key prompt. The body is capped at the 1 MiB Kinesis
+        -- record limit before the call. Mirrors BeginKinesisProduce's read-only
+        -- gate.
+}
+
+rule SaveKinesisRecord {
+    when: SaveKinesisRecord(operator, tail, record)
+    requires: tail.status = tailing
+    ensures: KinesisRecordSaved(operator)
+
+    @guidance
+        -- ctrl+s saves the selected record body to an operator-chosen path. A
+        -- read action: not read-only-gated, no AWS call. The write refuses to
+        -- overwrite an existing file.
+}
+
 -- DynamoDB API integration contract.
 contract DynamoApiContract {
     describe_table: (table: Resource) -> List<DynamoKeySchema>
@@ -3958,6 +4002,36 @@ rule BeginDynamoCreate {
         -- with an empty skeleton; key attributes are prompted.
 }
 
+rule BeginDynamoCreateFromFile {
+    when: BeginDynamoCreateFromFile(operator, table, local_path)
+    requires: not config.read_only
+    ensures:
+        DynamoWriteRequest.created(
+            operator: operator,
+            table: table,
+            operation: create_item,
+            status: confirming
+        )
+
+    @guidance
+        -- Item create from a JSON file chosen via the file-mode filepicker,
+        -- bound to the shared upload hotkey U. The file is validated as item
+        -- JSON before the confirm; an invalid or empty file surfaces as a status
+        -- error rather than the annotate-and-reopen editor path. On success it
+        -- routes through the same confirm->PutItem path as BeginDynamoCreate, and
+        -- mirrors its read-only gate.
+}
+
+rule SaveDynamoItem {
+    when: SaveDynamoItem(operator, item)
+    ensures: DynamoItemSaved(operator)
+
+    @guidance
+        -- ctrl+s saves the selected item's JSON to an operator-chosen path. A
+        -- read action: not read-only-gated, no AWS call. The write refuses to
+        -- overwrite an existing file.
+}
+
 rule BeginSqsSend {
     when: BeginSqsSend(operator, queue)
     requires: not queue.origin_scope.read_only
@@ -3972,6 +4046,36 @@ rule BeginSqsSend {
     @guidance
         -- SendMessage via $EDITOR or form. For FIFO queues a MessageGroupId is
         -- prompted (optional dedup id).
+}
+
+rule BeginSqsSendFromFile {
+    when: BeginSqsSendFromFile(operator, queue, local_path)
+    requires: not queue.origin_scope.read_only
+    ensures:
+        SqsRequest.created(
+            operator: operator,
+            queue: queue,
+            operation: send,
+            status: confirming
+        )
+
+    @guidance
+        -- SendMessage whose body is the bytes of a file chosen via the file-mode
+        -- filepicker, bound to the shared upload hotkey U. The body is capped at
+        -- the SQS 256 KiB message limit before the call. For FIFO queues a
+        -- MessageGroupId is prompted inline (the file body carries no metadata
+        -- comments). Mirrors BeginSqsSend's read-only gate.
+}
+
+rule SaveSqsMessage {
+    when: SaveSqsMessage(operator, poll, message)
+    requires: poll.status = sp_displaying
+    ensures: SqsMessageSaved(operator)
+
+    @guidance
+        -- ctrl+s saves the selected message body to an operator-chosen path. A
+        -- read action: not read-only-gated, no AWS call. The write refuses to
+        -- overwrite an existing file.
 }
 
 rule ConfirmDynamoWrite {
@@ -4111,8 +4215,14 @@ surface KinesisTailPane {
         DecodeKinesisRecordBody(operator, record)
         OpenKinesisRecordInEditor(operator, record)
         BeginKinesisProduce(operator, tail.stream, partition_key) when not tail.stream.origin_scope.read_only
+        BeginKinesisProduceFromFile(operator, tail.stream, partition_key, local_path) when not tail.stream.origin_scope.read_only
+        SaveKinesisRecord(operator, tail, record)
         ConfirmKinesisProduce(operator, request)
         CloseKinesisShardTail(operator, tail)
+
+    @guidance
+        -- ctrl+s saves the selected record body to a file (a read action); U
+        -- produces a record whose body is a picked local file.
 }
 
 surface KinesisIntegration {
@@ -4192,6 +4302,8 @@ surface DynamoResults {
         ViewDynamoItem(operator, item)
         BeginDynamoEdit(operator, query.table, item) when not config.read_only
         BeginDynamoCreate(operator, query.table) when not config.read_only
+        BeginDynamoCreateFromFile(operator, query.table, local_path) when not config.read_only
+        SaveDynamoItem(operator, item)
         ConfirmDynamoWrite(operator, request)
         DynamoScanPageLoaded(scan, items)
         FinishDynamoScan(operator, scan)
@@ -4199,7 +4311,9 @@ surface DynamoResults {
     @guidance
         -- PK/SK columns are pinned; remaining attributes fill picker-selectable
         -- columns from the union seen across loaded items. The table comes from
-        -- the active query so edit/create carry the row's origin scope.
+        -- the active query so edit/create carry the row's origin scope. ctrl+s
+        -- saves the selected item JSON to a file (a read action); U creates an
+        -- item from a picked JSON file.
 }
 
 surface DynamoIntegration {
@@ -4264,12 +4378,16 @@ surface SqsPollSurface {
 
     provides:
         BeginConsumeMessage(operator, poll, message) when not poll.queue.origin_scope.read_only
+        BeginSqsSendFromFile(operator, poll.queue, local_path) when not poll.queue.origin_scope.read_only
+        SaveSqsMessage(operator, poll, message)
         ConfirmSqsRequest(operator, request)
         CloseSqsPoll(operator, poll)
 
     @guidance
         -- Bounded polling only; no tailing. The surface states the
         -- visibility-timeout side effect of peeking and that consume deletes.
+        -- ctrl+s saves the selected message body to a file (a read action); U
+        -- sends a message whose body is a picked local file.
 }
 
 surface SqsIntegration {
