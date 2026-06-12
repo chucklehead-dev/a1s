@@ -30,6 +30,13 @@ func DefaultConfig() Config {
 			InitialThreshold:    bulkDefaults.InitialThreshold,
 			ThresholdMultiplier: bulkDefaults.ThresholdMultiplier,
 		},
+		// Seed the full built-in metrics catalog into new/reset configs so the
+		// catalog the user actually runs is visible and editable on disk. After
+		// seeding the persisted section is authoritative (seed-only-on-create):
+		// runtime resolution is always built-ins <- this section, so an absent
+		// section — or an absent type within it — still gets full built-in
+		// behavior. --reset-config is the re-sync path for built-in changes.
+		Metrics: DefaultMetrics(),
 	}
 }
 
