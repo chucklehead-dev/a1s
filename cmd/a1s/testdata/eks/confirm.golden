@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <y> launch k9s                                  
+Credential: sdk                                     <n> cancel                                      
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌────────────────────────────────────────── k9s handoff ───────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌─────────────────────────────────── Launch k9s ───────────────────────────────────┐       │
+│       │cluster: bucket-alpha                                                             │       │
+│       │scope: east us-east-1                                                             │       │
+│       │role: AdministratorAccess @ Production (111111111111)                             │       │
+│       │                                                                                  │       │
+│       │Hand the terminal to k9s?                                                         │       │
+│       │ephemeral kubeconfig · aws eks get-token credentials · k9s can mutate the cluster │       │
+│       │                                                                                  │       │
+│       │y/enter launch · n/esc cancel                                                     │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│3 loaded                                                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <AWS::EKS::Cluster>    <k9s handoff>                                                               
+y launch k9s • n cancel • ? help                                                                    

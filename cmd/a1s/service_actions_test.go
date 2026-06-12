@@ -180,6 +180,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"SNS", 1},                     // publish
 		{"ECS", 1},                     // exec (ECS exec extra)
 		{"CloudFormation", 1},          // stack-events stream source (enter on stack row)
+		{"EKS", 1},                     // kubeconfig + k9s handoff (enter on cluster row)
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)
@@ -211,6 +212,12 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 	}
 	if note := sections[10].rows[0].note; note != "ECS service rows only" {
 		t.Fatalf("ECS note = %q, want the ECS constraint", note)
+	}
+	if note := sections[11].rows[0].note; note != "stack rows: event history" {
+		t.Fatalf("CloudFormation note = %q, want the stack-events constraint", note)
+	}
+	if note := sections[12].rows[0].note; note != "EKS cluster rows only" {
+		t.Fatalf("EKS note = %q, want the EKS constraint", note)
 	}
 }
 

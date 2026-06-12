@@ -24,6 +24,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svcecs "github.com/chucklehead-dev/a1s/internal/app/svc/ecs"
+	svceks "github.com/chucklehead-dev/a1s/internal/app/svc/eks"
 	svckinesis "github.com/chucklehead-dev/a1s/internal/app/svc/kinesis"
 	svcs3 "github.com/chucklehead-dev/a1s/internal/app/svc/s3"
 	svcsecrets "github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
@@ -229,6 +230,26 @@ var serviceActions = []ServiceAction{
 		HelpNote: "stack rows: event history",
 	},
 	// --- end CloudFormation stack events ---
+	// --- EKS (service wave slice 6: kubeconfig + k9s handoff) ---
+	{
+		// enter on an AWS::EKS::Cluster row opens the k9s handoff confirm —
+		// the §5 spine: enter drills into the type's primary surface, and a
+		// cluster's primary surface is k9s. NOT an override; it refines select
+		// for the EKS type, gated by Applies. ReadOnly is true (§5 marks the
+		// row "read*"): the only AWS call is a read, but k9s holds a live
+		// mutation-capable channel into the cluster — the ssm:StartSession
+		// class. In read-only mode the Factory returns handled=false so enter
+		// falls through to its non-mutating open-detail meaning (§2.3).
+		KeyFor: func(km keyMap) key.Binding { return km.Select },
+		Applies: func(m *model, typeName string) bool {
+			return typeName == svceks.TargetTypeName && m.state == screenResourceList
+		},
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchEKSHandoff() },
+		Section:  "EKS",
+		HelpNote: "EKS cluster rows only",
+		ReadOnly: true,
+	},
+	// --- end EKS ---
 }
 
 // dispatchDynamoViewer opens the DynamoDB table viewer for the selected row.

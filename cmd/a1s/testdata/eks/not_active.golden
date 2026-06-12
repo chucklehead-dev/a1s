@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <esc> close                                     
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌────────────────────────────────────────── k9s handoff ───────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌──────────────────────────── k9s handoff unavailable ─────────────────────────────┐       │
+│       │cluster: bucket-alpha                                                             │       │
+│       │scope: east us-east-1                                                             │       │
+│       │role: AdministratorAccess @ Production (111111111111)                             │       │
+│       │                                                                                  │       │
+│       │⚠ cluster status is CREATING — only ACTIVE clusters accept API traffic            │       │
+│       │                                                                                  │       │
+│       │esc close                                                                         │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│3 loaded                                                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <AWS::EKS::Cluster>    <k9s handoff>                                                               
+esc close • ? help                                                                                  

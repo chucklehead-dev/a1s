@@ -10,6 +10,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/streams"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	svcecs "github.com/chucklehead-dev/a1s/internal/app/svc/ecs"
+	svceks "github.com/chucklehead-dev/a1s/internal/app/svc/eks"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/secrets"
 	svcsns "github.com/chucklehead-dev/a1s/internal/app/svc/sns"
 	"github.com/chucklehead-dev/a1s/internal/app/svc/sqs"
@@ -248,6 +249,14 @@ func (m *model) handleServiceMessages(msg tea.Msg) (tea.Cmd, bool) {
 		// the terminal handoff, exactly as sessions.PluginExitedMsg documents).
 		return m.ecsExec.HandlePluginExited(m, msg), true
 		// --- end ECS exec ---
+	// --- EKS handoff (service wave slice 6) ---
+	case svceks.ClusterDescribedMsg:
+		return m.eksHandoff.HandleClusterDescribed(m, msg), true
+	case svceks.K9sExitedMsg:
+		// Matched by the live handoff's kubeconfig path (the modal closes
+		// before the terminal handoff); the handler deletes the temp file.
+		return m.eksHandoff.HandleK9sExited(m, msg), true
+		// --- end EKS handoff ---
 	}
 	return nil, false
 }
