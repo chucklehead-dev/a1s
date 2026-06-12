@@ -40,6 +40,10 @@
   - [DynamoDB](#dynamodb)
   - [Kinesis](#kinesis)
   - [SQS](#sqs)
+  - [SNS](#sns)
+  - [Step Functions](#step-functions)
+  - [Secrets Manager](#secrets-manager)
+  - [ECS](#ecs)
   - [Lambda Invoke](#lambda-invoke)
   - [EC2 / SSM Sessions](#ec2--ssm-sessions)
   - [CloudWatch Metrics](#cloudwatch-metrics)
@@ -212,10 +216,11 @@ TRIM_HORIZON (all seeded records from the beginning).
 | `enter` | Shard table | Start tail on marked (or cursor) shard(s) |
 | `d` | Stream pane | Decode record body (JSON pretty-print or plaintext) |
 | `f` | Stream pane | Toggle live follow (poll-based, 2s–30s backoff) |
-| `p` | Stream pane | Produce a record via `$EDITOR` + partition key prompt |
+| `+` | Stream pane | Produce a record via `$EDITOR` + partition key prompt |
 | `esc` | Any | Back / close |
 
-`p` (produce) is blocked in read-only mode.
+`+` (produce) is the unified add-an-item hotkey across streams and queues; it is
+blocked in read-only mode.
 
 ![Kinesis shard table, TRIM_HORIZON tail, and record decode](docs/demo/kinesis.gif)
 
@@ -236,13 +241,59 @@ warns of this prominently in the results header.
 | `p` | Resource list | Open poll modal |
 | `enter` | Poll form | Submit poll |
 | `x` | Results | Consume (delete) selected message — confirm-gated |
-| `p` | Results | Produce a message via `$EDITOR` |
+| `+` | Results | Produce a message via `$EDITOR` |
 | `r` | Results | Redrive DLQ messages to source (`StartMessageMoveTask`) |
 | `esc` | Any | Close modal |
 
-`x`, `p`, and `r` are blocked in read-only mode.
+`x`, `+`, and `r` are blocked in read-only mode. (`p` opens the poll modal;
+`+` produces — the same produce hotkey used for Kinesis, SNS, and Step Functions.)
 
 ![SQS poll form, results, and receiveCount warning](docs/demo/sqs.gif)
+
+### SNS
+
+Press `+` on an `AWS::SNS::Topic` row to **publish**. a1s opens `$EDITOR` for the
+message body, then a confirm step; FIFO topics require a message group ID.
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `+` | Resource list | Publish to topic via `$EDITOR` (subject + body) |
+
+`+` (publish) is blocked in read-only mode.
+
+### Step Functions
+
+Press `enter` on an `AWS::StepFunctions::StateMachine` row to open its
+**executions** in the event-stream pane; press `+` to start a new execution
+(input JSON via `$EDITOR`).
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `enter` | Resource list | Open executions stream |
+| `+` | Executions pane | Start execution via `$EDITOR` |
+
+`+` (start execution) is blocked in read-only mode.
+
+### Secrets Manager
+
+Press `enter` on an `AWS::SecretsManager::Secret` row to **reveal** its value
+behind a confirm gate. Revealed values are never logged, cached, or written to
+disk.
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `enter` | Resource list | Reveal secret value (confirm-gated) |
+
+### ECS
+
+Press `x` on an `AWS::ECS::Service` row to **exec** into a running container
+(confirm-gated; hands off to the session-manager plugin like SSM sessions).
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `x` | Resource list | Exec into a container (confirm-gated) |
+
+`x` (exec) is blocked in read-only mode.
 
 ### Lambda Invoke
 
@@ -282,9 +333,18 @@ on) loaded in one batched call. Use `[` to widen the time window (1h → 3h →
 
 ### Logs and CloudTrail
 
-Press `l` on a log-capable resource (log groups, Lambda functions) to tail its
-CloudWatch logs — `f` follows live; press `H` on any resource for its CloudTrail
-event history. `[`/`]` widen and narrow the time window.
+Press `l` on a log-capable resource to tail its CloudWatch logs — `f` follows
+live; press `H` on any resource for its CloudTrail event history. `[`/`]` widen
+and narrow the time window.
+
+A resource is log-capable either **by convention** — the group is derived from
+the row's identifier: log groups, Lambda functions (`/aws/lambda/<name>`),
+CodeBuild projects (`/aws/codebuild/<name>`), EKS clusters
+(`/aws/eks/<name>/cluster`), AppSync APIs — or **by configuration**: any
+resource whose loaded detail carries a log-group reference (Step Functions
+logging, ECS task `awslogs-group`, API Gateway access logs, custom Lambda/
+CodeBuild groups). The configured path resolves once the row's detail is
+loaded.
 
 ![CloudWatch Logs and CloudTrail history panes](docs/demo/streams.gif)
 

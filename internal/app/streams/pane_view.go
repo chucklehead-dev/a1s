@@ -166,10 +166,21 @@ func (c *Component) PaneHelpBindings() []key.Binding {
 	if c.Pane.Source != nil && c.Pane.Source.CanFollow() {
 		bindings = append(bindings, FollowKey)
 	}
+	if paneCanProduce(c.Pane.Kind) {
+		bindings = append(bindings, km.Produce)
+	}
 	if _, ok := c.Pane.Source.(Filterable); ok {
 		bindings = append(bindings, FilterKey)
 	}
 	return bindings
+}
+
+// paneCanProduce reports whether the pane's source accepts a produce ('+')
+// action — a Kinesis stream (PutRecord) or a Step Functions executions stream
+// (StartExecution). Drives the pane's produce help binding so the action is
+// discoverable while tailing.
+func paneCanProduce(kind Kind) bool {
+	return kind == KindKinesis || kind == KindSFN
 }
 
 // PaneHelpLayout splits pane help into header actions and footer navigation.
@@ -178,6 +189,9 @@ func (c *Component) PaneHelpLayout() keys.HelpLayout {
 	header := []key.Binding{RefreshKey, RangeKey}
 	if c.Pane.Source != nil && c.Pane.Source.CanFollow() {
 		header = append(header, FollowKey)
+	}
+	if paneCanProduce(c.Pane.Kind) {
+		header = append(header, km.Produce)
 	}
 	if _, ok := c.Pane.Source.(Filterable); ok {
 		header = append(header, FilterKey)

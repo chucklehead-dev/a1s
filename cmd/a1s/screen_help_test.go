@@ -26,9 +26,18 @@ func TestHelpOpensFromResourceList(t *testing.T) {
 		t.Fatalf("state = %v, want screenResourceList beneath help", m.state)
 	}
 	out := frame(m)
-	for _, want := range []string{"Help", "General", "Resource Table", "CloudWatch & CloudTrail", "EC2", "Lambda"} {
+	// The top sections render above the fold in the viewport.
+	for _, want := range []string{"Help", "General", "Resource Table", "CloudWatch & CloudTrail"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("help frame missing %q:\n%s", want, out)
+		}
+	}
+	// The full (scrollable) content carries every service section, including the
+	// ones now below the fold after the in-surface keys were documented.
+	content := m.helpScreenContent()
+	for _, want := range []string{"EC2", "Lambda", "S3", "DynamoDB", "SQS"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("help content missing %q section", want)
 		}
 	}
 }

@@ -194,19 +194,78 @@ func resourceTableHelpRows(km keyMap) []helpRow {
 func helpServiceSections(km keyMap) []helpSection {
 	sections := serviceHelpSections(km)
 	for i := range sections {
-		if sections[i].title != "CloudWatch & CloudTrail" {
-			continue
-		}
-		// Registry order within the section is logs, history; splice the two
-		// help-only rows so the section reads logs, follow, history, :changes.
-		sections[i].rows = []helpRow{
-			sections[i].rows[0], // logs (from the registry)
-			bindingRow(streams.FollowKey, "in the logs pane"),
-			sections[i].rows[1], // history (from the registry)
-			{key: ":changes", desc: "watch feed", note: "scope change events"},
+		switch sections[i].title {
+		case "CloudWatch & CloudTrail":
+			// Registry order within the section is logs, history; splice the
+			// help-only rows so the section reads logs, follow, history,
+			// :changes, metrics (metrics carries no registry Section — it only
+			// ever appeared in the header — so it is documented here).
+			sections[i].rows = []helpRow{
+				sections[i].rows[0], // logs (from the registry)
+				bindingRow(streams.FollowKey, "in the logs pane"),
+				sections[i].rows[1], // history (from the registry)
+				{key: ":changes", desc: "watch feed", note: "scope change events"},
+				bindingRow(km.Metrics, "2×2 chart grid, catalogued types"),
+			}
+		default:
+			// Splice each service's IN-SURFACE keys (inside the object browser,
+			// shard table, query viewer, poll modal) so the help screen
+			// documents the whole service, not just its drill-in key.
+			sections[i].rows = append(sections[i].rows, inSurfaceHelpRows(sections[i].title, km)...)
 		}
 	}
 	return sections
+}
+
+// inSurfaceHelpRows returns the keys that live INSIDE a service's sub-surface —
+// the ones the resource list never sees but the operator needs once drilled in.
+// Documented in the help screen alongside the registry's drill-in row so every
+// service hotkey is discoverable. produce keys track the rebindable Produce
+// binding's hint while keeping a type-appropriate description.
+func inSurfaceHelpRows(section string, km keyMap) []helpRow {
+	produce := km.Produce.Help().Key // "+" by default; tracks a rebind
+	switch section {
+	case "S3":
+		return []helpRow{
+			{key: "o", desc: "open object", note: "in the object browser"},
+			{key: "y", desc: "object metadata (HeadObject)"},
+			bindingRow(km.Copy, "presigned GET URL"),
+			{key: produce, desc: "new object via $EDITOR"},
+			{key: "U", desc: "upload local file"},
+			bindingRow(km.Save, "download object to a path"),
+			bindingRow(km.Delete, "delete marked objects"),
+		}
+	case "Kinesis":
+		return []helpRow{
+			{key: "space", desc: "mark shard", note: "in the shard table"},
+			{key: "L", desc: "iterator LATEST (default)"},
+			{key: "t", desc: "iterator TRIM_HORIZON"},
+			bindingRow(streams.FollowKey, "live follow, in the stream pane"),
+			{key: "d", desc: "decode record body"},
+			{key: produce, desc: "produce a record"},
+		}
+	case "DynamoDB":
+		return []helpRow{
+			{key: "tab", desc: "cycle query field", note: "in the viewer"},
+			{key: "enter", desc: "run query"},
+			bindingRow(km.Save, "scan (cost-gated)"),
+			{key: "y", desc: "item JSON detail"},
+			bindingRow(km.Edit, "edit item in $EDITOR"),
+			{key: produce, desc: "create item"},
+		}
+	case "SQS":
+		return []helpRow{
+			{key: "enter", desc: "submit poll", note: "in the poll modal"},
+			{key: "x", desc: "consume (delete) message"},
+			{key: produce, desc: "produce a message"},
+			{key: "r", desc: "redrive DLQ to source"},
+		}
+	case "Step Functions":
+		return []helpRow{
+			{key: produce, desc: "start execution", note: "in the executions pane"},
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

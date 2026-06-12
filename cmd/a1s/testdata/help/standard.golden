@@ -18,13 +18,13 @@ Region:     us-east-1
 │<ctrl+r>  refresh                                <shift+t> tags                                   │
 │<shift+p> prefetch                               <E>       errors (group browse listing failures) │
 │── CloudWatch & CloudTrail ───────────────────────────────────────────────────────────────────────│
-│<l> logs (log-capable or log-configured rows)    <shift+h>  history (any row)                     │
-│<f> follow (in the logs pane)                    <:changes> watch feed (scope change events)      │
+│<l>        logs (log-capable or log-configured rows)                                              │
+│<f>        follow (in the logs pane)                                                              │
+│<shift+h>  history (any row)                                                                      │
+│<:changes> watch feed (scope change events)                                                       │
+│<shift+m>  metrics (2×2 chart grid, catalogued types)                                             │
 │── EC2 ───────────────────────────────────────────────────────────────────────────────────────────│
 │<!> ssm session (SSM-managed instances only)                                                      │
-│── Lambda ────────────────────────────────────────────────────────────────────────────────────────│
-│<i> invoke (Lambda function rows only)                                                            │
-│── S3 ────────────────────────────────────────────────────────────────────────────────────────────│
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  <help>                                                                                             
 ↑/↓/←/→ h/j/k/l scroll • esc back • ? help                                                          

@@ -33,12 +33,12 @@ Region:     us-east-1
 │<f>        follow (in the logs pane)                      │
 │<shift+h>  history (any row)                              │
 │<:changes> watch feed (scope change events)               │
+│<shift+m>  metrics (2×2 chart grid, catalogued types)     │
 │── EC2 ───────────────────────────────────────────────────│
 │<!> ssm session (SSM-managed instances only)              │
 │── Lambda ────────────────────────────────────────────────│
 │<i> invoke (Lambda function rows only)                    │
 │── S3 ────────────────────────────────────────────────────│
-│<enter> select (drill into bucket objects)                │
 └──────────────────────────────────────────────────────────┘
  <help>                                                     
 ↑/↓/←/→ h/j/k/l scroll • esc back • ? help                  

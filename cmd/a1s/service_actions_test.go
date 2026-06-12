@@ -222,14 +222,17 @@ func TestHelpServiceSectionsSpliceHelpOnlyRows(t *testing.T) {
 		t.Fatalf("section[0].title = %q, want CloudWatch & CloudTrail", sections[0].title)
 	}
 	rows := sections[0].rows
-	if len(rows) != 4 {
-		t.Fatalf("CloudWatch rows = %d, want 4 (logs, follow, history, :changes)", len(rows))
+	if len(rows) != 5 {
+		t.Fatalf("CloudWatch rows = %d, want 5 (logs, follow, history, :changes, metrics)", len(rows))
 	}
 	if rows[1].desc != "follow" {
 		t.Fatalf("row[1].desc = %q, want follow (spliced after logs)", rows[1].desc)
 	}
 	if rows[3].key != ":changes" {
 		t.Fatalf("row[3].key = %q, want :changes (spliced after history)", rows[3].key)
+	}
+	if rows[4].desc != "metrics" {
+		t.Fatalf("row[4].desc = %q, want metrics (spliced after :changes)", rows[4].desc)
 	}
 }
 
