@@ -3194,6 +3194,7 @@ surface ResourceBrowser {
         OpenResourceHistory(operator, resource)
         OpenResourceMetrics(operator, resource) when metrics_catalogued_type(resource.resource_type)
         BeginInstanceSession(operator, resource) when session_capable_type(resource.resource_type)
+        BeginEKSHandoff(operator, resource) when resource.resource_type.name = "AWS::EKS::Cluster"
         BeginLambdaInvocation(operator, resource) when resource.resource_type.name = "AWS::Lambda::Function"
         OpenScopeChanges(operator)
         BeginPrefetchAll(operator, app.active_region_scope, app.active_group_scope, resource.resource_type)
@@ -6822,3 +6823,297 @@ open question "Global find without an active target: should `:find` accept an ex
 -- ephemeral find. The Resource Explorer backend makes server-side name/ARN/ID
 -- search possible behind the same contract.
 open question "When the Resource Explorer backend lands, should TagScope grow a persistable name_query so refined finds can be saved without restating them as tag filters?"
+-- ==== EKS ====
+-- EKS kubeconfig + k9s handoff (service wave §4.5): `enter` on an
+-- AWS::EKS::Cluster row confirms against the cluster and role, resolves the
+-- cluster endpoint + CA via eks:DescribeCluster through the row's origin
+-- scope, writes an EPHEMERAL kubeconfig to a 0600 temp file (never the
+-- operator's ~/.kube/config), and hands the terminal to the external k9s
+-- binary via tea.ExecProcess with KUBECONFIG pointed at the temp file — the
+-- sessions handoff pattern. On k9s exit the temp kubeconfig is deleted.
+--
+-- The Kubernetes API channel is delegated entirely to k9s; a1s issues exactly
+-- one AWS read (DescribeCluster) per handoff. Credentials reach k9s through
+-- the kubeconfig's exec credential plugin (`aws eks get-token`, the
+-- update-kubeconfig mechanism) — never an embedded token, which would expire
+-- mid-session.
+-- READ-ONLY GATE: k9s holds a live, mutation-capable channel into the
+-- cluster — write-in-spirit, exactly like ssm:StartSession and
+-- ecs:ExecuteCommand.
+------------------------------------------------------------
+-- EKS Externals
+------------------------------------------------------------
+
+-- The AWS EKS service integration boundary.
+external entity EKS {}
+
+-- The k9s executable on the operator's machine. It owns the Kubernetes API
+-- channel end to end: a1s prepares the kubeconfig and observes only the exit
+-- (the SessionManagerPlugin precedent).
+external entity K9s {}
+
+-- One EKS cluster observed through a RegionScope. The cluster name IS the
+-- AWS::EKS::Cluster identifier (origin-scope discipline, like
+-- Resource.origin_scope).
+external entity EKSCluster {
+    name: String
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- EKS value types
+------------------------------------------------------------
+
+-- The slice of eks:DescribeCluster a kubeconfig embeds: exactly what
+-- `aws eks update-kubeconfig` reads to write a cluster entry.
+value EKSClusterInfo {
+    name: String
+    arn: String
+    endpoint: String
+    certificate_authority_data: String  -- base64 CA bundle, verbatim
+    status: String                      -- generated ClusterStatus enum string
+    version: String
+}
+
+------------------------------------------------------------
+-- EKS contract
+------------------------------------------------------------
+
+contract EKSApi {
+    describe_cluster: (cluster: EKSCluster) -> EKSClusterInfo
+
+    @invariant HandoffIsGated
+        -- The handoff only proceeds when config.read_only = false AND the
+        -- operator confirms against the named cluster and role; the action is
+        -- read-only-gated at the entry point even though describe_cluster is
+        -- a read, because k9s holds a live mutation-capable channel (same
+        -- class as start_session / execute_command).
+
+    @invariant KubeconfigIsEphemeral
+        -- The kubeconfig is written to a fresh temp path with 0600
+        -- permissions, never the operator's ~/.kube/config, and is deleted on
+        -- every k9s exit path (success and failure alike). It embeds no
+        -- credentials: authentication is the exec credential plugin
+        -- (`aws eks get-token`), region- and cluster-pinned, with AWS_PROFILE
+        -- exported when the origin credential is an SDK profile.
+
+    @invariant ClusterChannelIsDelegated
+        -- a1s never speaks the Kubernetes API; the cluster channel belongs
+        -- entirely to k9s between the handoff and the exit (write-in-spirit,
+        -- same as the SSM data-channel delegation).
+}
+
+------------------------------------------------------------
+-- EKS entity
+------------------------------------------------------------
+
+-- One in-flight k9s handoff, from the row action through confirmation,
+-- DescribeCluster + kubeconfig preparation, and the terminal handoff to k9s.
+-- While delegated, the cluster channel belongs entirely to k9s; a1s observes
+-- only the start and the exit.
+entity EKSHandoffRequest {
+    operator: Operator
+    cluster: EKSCluster
+    info: EKSClusterInfo?
+    kubeconfig_path: String?
+    generation: Integer
+    status: confirming | eks_preparing | eks_delegated | eks_ended | eks_failed | eks_cancelled
+
+    transitions status {
+        confirming -> eks_preparing
+        confirming -> eks_cancelled
+        eks_preparing -> eks_delegated
+        eks_preparing -> eks_failed
+        eks_preparing -> eks_cancelled
+        eks_delegated -> eks_ended
+        eks_delegated -> eks_failed
+        terminal: eks_ended, eks_failed, eks_cancelled
+    }
+}
+
+------------------------------------------------------------
+-- EKS rules
+------------------------------------------------------------
+
+rule BeginEKSHandoff {
+    when: BeginEKSHandoff(operator, resource)
+    requires: not config.read_only
+    requires: resource.resource_type.name = "AWS::EKS::Cluster"
+    ensures:
+        if k9s_installed() and aws_cli_installed():
+            EKSHandoffRequest.created(
+                operator: operator,
+                cluster: EKSCluster{
+                    name: resource.identifier,
+                    origin_scope: resource.origin_scope
+                },
+                status: confirming
+            )
+        else:
+            K9sInstallHintShown()
+
+    @guidance
+        -- `enter` on an AWS::EKS::Cluster row (the §5 spine: enter drills
+        -- into the type's primary surface, which for a cluster IS k9s). In
+        -- read-only mode the entry is SKIPPED silently (handled=false) so
+        -- enter keeps its non-mutating open-detail meaning on the row —
+        -- unlike `!`/`x`, whose keys have no fallback meaning. A missing k9s
+        -- degrades to a status install hint before any AWS call (the
+        -- session-manager-plugin precedent); a missing aws CLI degrades the
+        -- same way because the kubeconfig's exec credential plugin runs
+        -- `aws eks get-token`. No AWS call fires until the operator confirms.
+}
+
+rule ConfirmEKSHandoff {
+    when: ConfirmEKSHandoff(operator, request)
+    requires: request.status = confirming
+    ensures: request.status = eks_preparing
+
+    @guidance
+        -- The confirmation names the cluster, the origin scope, and the
+        -- credential identity (role), and warns that k9s gets a live
+        -- mutation-capable channel through an ephemeral kubeconfig.
+        -- y/Enter confirms and issues describe_cluster through the row's
+        -- origin scope; n/Esc cancels.
+}
+
+rule EKSClusterDescribed {
+    when: EKSClusterDescribed(request, info)
+    requires: request.status = eks_preparing
+    requires: info.status = "ACTIVE"
+    ensures:
+        request.info = info
+        request.status = eks_delegated
+
+    @guidance
+        -- The result is stale-guarded by the request generation: a result for
+        -- a dismissed or superseded modal is dropped (and writes nothing).
+        -- The ephemeral kubeconfig is written (0600, fresh temp path, never
+        -- ~/.kube/config; see KubeconfigIsEphemeral), the modal closes, and
+        -- the terminal is handed to k9s via ExecProcess with KUBECONFIG
+        -- pointed at the temp file. The handoff is matched to its exit by the
+        -- kubeconfig path (the documented exception to generation-based
+        -- staleness, kin to SessionPluginExited's session-id match).
+        -- A kubeconfig build/write failure parks the modal on the failure
+        -- step instead, with no handoff and no leftover file.
+}
+
+rule EKSClusterNotReady {
+    when: EKSClusterDescribed(request, info)
+    requires: request.status = eks_preparing
+    requires: info.status != "ACTIVE"
+    ensures: request.status = eks_failed
+
+    @guidance
+        -- A CREATING/UPDATING/DELETING/FAILED cluster cannot accept API
+        -- traffic; the modal parks on the failure step naming the status
+        -- until dismissed. No kubeconfig is written.
+}
+
+rule EKSDescribeFails {
+    when: EKSDescribeFailed(request, reason)
+    requires: request.status = eks_preparing
+    ensures: request.status = eks_failed
+
+    @guidance
+        -- A describe_cluster failure (denied, throttled, missing cluster)
+        -- closes the handoff modal and routes the full formatted error to
+        -- the shared read-only error modal, showing operation, cluster,
+        -- region, and identity. The operator dismisses back to the resource
+        -- table. No kubeconfig is written.
+}
+
+rule EKSHandoffEnds {
+    when: K9sExited(request, reason)
+    requires: request.status = eks_delegated
+    requires: not exists reason
+    ensures: request.status = eks_ended
+
+    @guidance
+        -- k9s exit returns the operator to a1s with a status line naming the
+        -- cluster, and the ephemeral kubeconfig is deleted — cleanup runs on
+        -- every exit path. The exit is matched to the live handoff by
+        -- kubeconfig path (same exception as InstanceSessionEnds).
+}
+
+rule EKSHandoffFails {
+    when: K9sExited(request, reason)
+    requires: request.status = eks_delegated
+    requires: exists reason
+    ensures: request.status = eks_failed
+
+    @guidance
+        -- A non-zero k9s exit surfaces as a warning status line; the
+        -- ephemeral kubeconfig is STILL deleted (cleanup is unconditional).
+}
+
+rule CancelEKSHandoff {
+    when: CancelEKSHandoff(operator, request)
+    requires: request.status in {confirming, eks_preparing}
+    ensures: request.status = eks_cancelled
+
+    @guidance
+        -- Esc cancels from any pre-handoff step. A late EKSClusterDescribed
+        -- after cancellation is dropped by the generation guard and writes
+        -- no kubeconfig.
+}
+
+------------------------------------------------------------
+-- EKS surfaces
+------------------------------------------------------------
+
+surface EKSHandoffModal {
+    facing operator: Operator
+    context request: EKSHandoffRequest where status in {confirming, eks_preparing, eks_failed}
+
+    exposes:
+        request.cluster.name
+        request.cluster.origin_scope.alias
+        request.cluster.origin_scope.credential_identity
+        request.cluster.origin_scope.region
+
+    provides:
+        ConfirmEKSHandoff(operator, request) when request.status = confirming
+        CancelEKSHandoff(operator, request) when request.status in {confirming, eks_preparing, eks_failed}
+
+    @guidance
+        -- confirming: names cluster, scope, and role; warns "ephemeral
+        --   kubeconfig · aws eks get-token credentials · k9s can mutate the
+        --   cluster"; y/enter launches; n/esc cancels.
+        -- eks_preparing: spinner ("describing cluster + writing
+        --   kubeconfig…"), esc cancels.
+        -- eks_failed: the not-ready status or kubeconfig failure shown until
+        --   esc/enter/n dismisses.
+}
+
+-- The terminal handoff boundary with the external k9s binary.
+surface K9sIntegration {
+    facing _: K9s
+
+    provides:
+        K9sExited(request, reason)
+
+    @guarantee TerminalHandoffIsExclusive
+        -- While a handoff is delegated k9s owns the terminal entirely
+        -- ($EDITOR-style suspend/resume); a1s resumes rendering only when
+        -- k9s exits, surfaces the exit as a status line, and deletes the
+        -- ephemeral kubeconfig before repainting.
+}
+
+-- The AWS-side integration boundary for the handoff's single read.
+surface EKSIntegration {
+    facing _: EKS
+
+    contracts:
+        demands EKSApi
+
+    provides:
+        EKSClusterDescribed(request, info)
+        EKSDescribeFailed(request, reason)
+
+    @guidance
+        -- eks:DescribeCluster is the only AWS operation this surface issues,
+        -- through the row's origin-scope client. The kubeconfig writing and
+        -- the k9s handoff are local effects; the Kubernetes API is never
+        -- spoken by a1s (see ClusterChannelIsDelegated).
+}
