@@ -32,7 +32,7 @@ func (a streamsPaneAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 	// Kinesis-specific key interception: `d` (decode/peek) and '+' (produce).
 	// These are checked before UpdatePane so they can short-circuit or delegate.
 	if pane.Kind == streams.KindKinesis {
-		if km, ok := msg.(tea.KeyPressMsg); ok && !pane.FilterFocused() {
+		if km, ok := msg.(tea.KeyPressMsg); ok && !pane.FilterFocused() && !pane.SaveFocused() {
 			// Route partition-key prompt keystrokes when the produce prompt is open.
 			if m.kinesisProduce.promptFocused {
 				return m.handleKinesisProducePromptKey(km)
@@ -42,6 +42,15 @@ func (a streamsPaneAdapter) update(m *model, msg tea.Msg) tea.Cmd {
 			// Sourced from the rebindable Produce binding (default '+').
 			if key.Matches(km, m.browse.Session.Keys.Produce) {
 				return m.openKinesisProduce()
+			}
+			// U = produce a record from a picked local file (cross-mode upload
+			// key), then the same partition-key prompt. A MUTATION, read-only-
+			// gated app-side before the shared filepicker opens.
+			if km.String() == "U" {
+				if m.readOnlyGate() {
+					return nil
+				}
+				return m.openFilePicker(filePickerKinesis)
 			}
 			if km.String() == "d" {
 				// `d` = decode: opens the peek viewport (same as enter) which

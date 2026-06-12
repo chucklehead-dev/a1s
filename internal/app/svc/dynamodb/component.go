@@ -13,6 +13,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
+	tuiprompt "github.com/chucklehead-dev/a1s/internal/tui/prompt"
 )
 
 // Phase is the viewer's interaction step.
@@ -35,6 +36,9 @@ const (
 	PhaseConfirmWrite
 	// PhaseWriting: waiting on PutItem.
 	PhaseWriting
+	// PhaseSavePath: an inline path prompt is open to save the selected item
+	// JSON to a local file (ctrl+s, a read action).
+	PhaseSavePath
 )
 
 // ItemRow is one loaded DynamoDB item for display.
@@ -125,6 +129,11 @@ type Component struct {
 	// stale guard, strip, cleanup — see editbuf.Flow).
 	editor editbuf.Flow
 
+	// savePrompt is the inline path prompt for saving the selected item JSON to
+	// a local file (PhaseSavePath); saveBody is the JSON captured when it opened.
+	savePrompt tuiprompt.Model
+	saveBody   string
+
 	// DiffBefore / DiffAfter are the pre-confirm diff text for the write
 	// confirm phase.
 	DiffBefore string
@@ -146,8 +155,9 @@ type Options struct {
 // New constructs a Component with zero-value state.
 func New(o Options) Component {
 	return Component{
-		Keys:   o.Keys,
-		Styles: o.Styles,
+		Keys:       o.Keys,
+		Styles:     o.Styles,
+		savePrompt: tuiprompt.New(),
 	}
 }
 
@@ -166,6 +176,8 @@ func (c *Component) Open(h Host, sess Session) tea.Cmd {
 	c.DetailItem = nil
 	c.QueryForm = QueryForm{FocusedField: "pk"}
 	c.StatusNote = ""
+	c.saveBody = ""
+	c.savePrompt.Blur()
 
 	// Check schema cache first.
 	if schema, ok := sess.SchemaCache[sess.TableName]; ok {
@@ -292,9 +304,9 @@ func (c *Component) Activity() string {
 }
 
 // TextEntryFocused reports whether a text entry is focused (suppresses global
-// hotkeys while typing in the query form).
+// hotkeys while typing in the query form or the save-path prompt).
 func (c *Component) TextEntryFocused() bool {
-	return c.Phase == PhaseQueryForm
+	return c.Phase == PhaseQueryForm || c.Phase == PhaseSavePath
 }
 
 // UpdateForm handles a message for the query form (text-input routing).
@@ -316,7 +328,8 @@ func (c *Component) HelpBindings() []key.Binding {
 		return []key.Binding{
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "next field")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "query")),
-			key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "scan")),
+			// Scan moved to S (shift+s) so ctrl+s is the universal save hotkey.
+			key.NewBinding(key.WithKeys("S"), key.WithHelp("shift+s", "scan")),
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "close")),
 		}
 	case PhaseScanWarning:
@@ -337,12 +350,24 @@ func (c *Component) HelpBindings() []key.Binding {
 				key.WithKeys(c.Keys.Produce.Keys()...),
 				key.WithHelp(c.Keys.Produce.Help().Key, "create"),
 			),
+			// U creates an item from a picked JSON file; the rebindable save
+			// binding saves the selected item JSON to a file.
+			key.NewBinding(key.WithKeys("U"), key.WithHelp("shift+u", "from file")),
+			key.NewBinding(
+				key.WithKeys(c.Keys.Save.Keys()...),
+				key.WithHelp(c.Keys.Save.Help().Key, "save"),
+			),
 		}
 		if c.HasMore {
 			binds = append(binds, key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "more")))
 		}
 		binds = append(binds, key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back to form")))
 		return binds
+	case PhaseSavePath:
+		return []key.Binding{
+			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "save")),
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		}
 	case PhaseItemDetail:
 		return []key.Binding{
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),

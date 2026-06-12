@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
@@ -13,6 +15,20 @@ import (
 var _ svcdynamo.Host = (*model)(nil)
 
 func (m *model) CloseDynamoOverlay() { m.closeOverlay() }
+
+// produceDynamoFromFile reads the picked JSON file and routes it through the
+// create→confirm→PutItem path. The read-only gate already fired before the
+// picker opened (updateDynamoResults). A read error surfaces as status; an
+// invalid-JSON file surfaces as a status error too — no editor to reopen in
+// this arm. The overlay was restored to the DynamoDB viewer before this runs.
+func (m *model) produceDynamoFromFile(path string) tea.Cmd {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		m.status = "⚠ could not read file: " + err.Error()
+		return nil
+	}
+	return m.dynamoViewer.CreateFromFile(m, body)
+}
 
 // dynamoAdapter binds the DynamoDB viewer (which takes svcdynamo.Host) onto
 // the registry's screenController contract, constructed per-lookup from the
@@ -53,6 +69,8 @@ func (m *model) updateDynamoViewer(msg tea.Msg) tea.Cmd {
 		}
 	case svcdynamo.PhaseResults:
 		return m.updateDynamoResults(km)
+	case svcdynamo.PhaseSavePath:
+		return v.UpdateSavePath(m, km)
 	case svcdynamo.PhaseItemDetail:
 		switch km.String() {
 		case "esc":
@@ -85,7 +103,11 @@ func (m *model) updateDynamoQueryForm(km tea.KeyPressMsg) tea.Cmd {
 		v.Close(m)
 	case "enter":
 		return v.RunQuery(m)
-	case "ctrl+s":
+	case "S":
+		// Scan (cost-gated). Moved off ctrl+s to S (shift+s) so ctrl+s is free
+		// for the universal save hotkey (design rule A1); S is not a value
+		// character a query-form field expects (PK/SK values are typed as the
+		// lowercase form), so intercepting the shifted key is safe here.
 		return v.StartScan(m)
 	case "tab":
 		// Cycle focus: pk -> sk_op (if SK) -> sk_val (if SK) -> pk.
@@ -112,6 +134,18 @@ func (m *model) updateDynamoResults(km tea.KeyPressMsg) tea.Cmd {
 		v.CursorUp()
 	case ks == "down", ks == "j":
 		v.CursorDown()
+	case key.Matches(km, v.Keys.Save):
+		// Save the selected item JSON to a local file (ctrl+s). A read action —
+		// no read-only gate.
+		return v.BeginSaveItem(m)
+	case ks == "U":
+		// Create an item from a picked JSON file (cross-mode upload key). A
+		// MUTATION, read-only-gated before the shared filepicker opens.
+		if m.readOnly {
+			m.SetStatus("read-only mode — writes disabled")
+			return nil
+		}
+		return m.openFilePicker(filePickerDynamo)
 	case ks == "y":
 		v.OpenItemDetail()
 	case ks == "e":

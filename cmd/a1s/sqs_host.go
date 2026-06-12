@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
@@ -16,6 +18,20 @@ var _ sqs.Host = (*model)(nil)
 // same model methods).
 
 func (m *model) CloseSQSOverlay() { m.closeOverlay() }
+
+// produceSQSFromFile reads the picked file and sends its bytes as a message.
+// The read-only gate already fired before the picker opened (sqsPollModalAdapter).
+// A read error surfaces as status — no editor, no reopen. The overlay was
+// closed by the picker flow before this runs, so the SQS poll modal is visible
+// again (and may open the inline FIFO group-id prompt).
+func (m *model) produceSQSFromFile(path string) tea.Cmd {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		m.status = "⚠ could not read file: " + err.Error()
+		return nil
+	}
+	return m.sqsPoll.SendFromFile(m, body)
+}
 
 // ReadOnly reports --read-only mode, gating the SQS modal's consume/produce/
 // redrive mutations (sqs.Host); the poll form itself stays available.
@@ -47,6 +63,17 @@ type sqsPollModalAdapter struct{ m *model }
 var _ screenController = sqsPollModalAdapter{}
 
 func (a sqsPollModalAdapter) update(m *model, msg tea.Msg) tea.Cmd {
+	// U = send from a picked local file: a MUTATION, read-only-gated app-side
+	// before the shared filepicker opens. Only meaningful in the results phase
+	// (a message list is shown); the cluster owns ctrl+s save and '+' produce.
+	if km, ok := msg.(tea.KeyPressMsg); ok && km.String() == "U" {
+		if m.sqsPoll.Poll.Phase == sqs.PhaseResults {
+			if m.readOnlyGate() {
+				return nil
+			}
+			return m.openFilePicker(filePickerSQS)
+		}
+	}
 	return m.sqsPoll.UpdatePoll(m, msg)
 }
 

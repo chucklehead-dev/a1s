@@ -28,8 +28,31 @@ func (c *Component) PollView() string {
 		return c.resultsView()
 	case PhaseProduce:
 		return c.produceView()
+	case PhaseSavePath:
+		return c.savePathView()
+	case PhaseFIFOGroup:
+		return c.fifoGroupView()
 	}
 	return ""
+}
+
+func (c *Component) savePathView() string {
+	s := &c.Poll
+	return "┌── SQS Save Message ─────────────────────────────\n" +
+		"│ Save the selected message body to a local file.\n" +
+		"│\n│ Path: " + s.savePrompt.Value() + "▌\n" +
+		"└─────────────────────────────────────────────────\n" +
+		"  enter=save  esc=cancel"
+}
+
+func (c *Component) fifoGroupView() string {
+	s := &c.Poll
+	return "┌── SQS Produce (FIFO) ───────────────────────────\n" +
+		"│ FIFO queue: a MessageGroupId is required for the\n" +
+		"│ file body you picked.\n" +
+		"│\n│ GroupID: " + s.savePrompt.Value() + "▌\n" +
+		"└─────────────────────────────────────────────────\n" +
+		"  enter=send  esc=cancel"
 }
 
 func (c *Component) formView() string {
@@ -142,8 +165,10 @@ func (c *Component) resultsView() string {
 	}
 
 	b.WriteString("└─────────────────────────────────────────────────\n")
-	// The produce hint follows the rebindable binding (default '+').
-	b.WriteString("  ↑/↓=select  x=consume  " + c.Session.Keys.Produce.Help().Key + "=produce  r=redrive  esc=close")
+	// The produce/save hints follow the rebindable bindings (produce default
+	// '+', save default ctrl+s); U is the cross-mode from-file upload key.
+	b.WriteString("  ↑/↓=select  x=consume  " + c.Session.Keys.Produce.Help().Key + "=produce  U=from file  " +
+		c.Session.Keys.Save.Help().Key + "=save body  r=redrive  esc=close")
 	return b.String()
 }
 

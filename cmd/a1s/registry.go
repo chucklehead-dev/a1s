@@ -252,9 +252,11 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		},
 	},
 	overlayEventStream: {
-		get:          func(m *model) screenController { return streamsPaneAdapter{m} },
-		label:        "events",
-		filterActive: func(m *model) bool { return m.streams.Pane.FilterFocused() },
+		get:   func(m *model) screenController { return streamsPaneAdapter{m} },
+		label: "events",
+		filterActive: func(m *model) bool {
+			return m.streams.Pane.FilterFocused() || m.streams.Pane.SaveFocused()
+		},
 	},
 	overlayMetrics: {
 		get:   func(m *model) screenController { return metricsPaneAdapter{m} },
@@ -345,6 +347,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// filterActive nil: no text-entry inputs in the ECS exec modal.
 	},
 	// --- end ECS exec ---
+	overlayFilePicker: {
+		get:    func(m *model) screenController { return filePickerAdapter{m} },
+		label:  "produce from file",
+		render: overlayRenderCenteredModal,
+		// filterActive: the filepicker navigates with single chars; suppress
+		// global hotkeys while it is open (mirrors overlayS3FilePicker).
+		filterActive: func(m *model) bool { return m.filePicker.picker != nil },
+	},
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

@@ -90,6 +90,11 @@ const (
 	overlaySecretsReveal
 	overlaySNSPublish // SNS publish form + confirm modal
 	overlayECSExec    // ECS exec modal: task/container resolver, confirm, plugin handoff
+	// overlayFilePicker is the shared local-file picker for produce-from-file
+	// (U) on the SQS / Kinesis / DynamoDB surfaces (feature (e)). One picker
+	// flow, routed back to the originating surface by a target tag — the S3
+	// upload picker (overlayS3FilePicker) predates it and keeps its own.
+	overlayFilePicker
 
 	// overlayKindEnd marks the end of the enum for registry-completeness tests;
 	// keep it last when adding overlays.
@@ -131,6 +136,7 @@ type model struct {
 	ecsExec             svcecs.Component         // the ECS exec cluster (internal/app/svc/ecs): task/container picker + exec handoff
 	s3                  svcs3.Component          // the svc/s3 cluster (internal/app/svc/s3): prefix-aware object browser + viewer
 	s3Write             s3WriteFlow              // app-side state for the S3 editor/upload write flows (key prompt, picked path)
+	filePicker          filePickerFlow           // shared produce-from-file picker (U) for SQS/Kinesis/DynamoDB (feature (e))
 	typeStore           *typecache.Cache         // persistent (user cache dir) type-description cache; nil = disabled (tests)
 	scopeStore          *scopecache.Cache        // persistent (user cache dir) types-per-(account,region) cache; nil = disabled (tests)
 	fetch               *fetch.Fetcher
