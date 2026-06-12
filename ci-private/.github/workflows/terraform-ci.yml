@@ -78,15 +78,21 @@ jobs:
           ref: ${{ env.TARGET_REF }}
           token: ${{ steps.app-token.outputs.token }}
 
+      # Status posts inline (not a local composite action): the app-repo
+      # checkout above replaces this repo's workspace, so a local action under
+      # .github/actions would no longer be present. Non-fatal — a status hiccup
+      # must never fail the plan.
       - name: Report pending status to app repo
         if: env.RUN_MODE == 'plan'
-        uses: ./.github/actions/app-status
-        with:
-          repo: ${{ env.APP_REPO }}
-          sha: ${{ env.TARGET_REF }}
-          state: pending
-          context: ci-private/terraform-plan
-          token: ${{ steps.app-token.outputs.token }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh api -X POST "repos/${APP_REPO}/statuses/${TARGET_REF}" \
+            -f state=pending \
+            -f context=ci-private/terraform-plan \
+            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            -f description="private CI: pending"
 
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@v1
@@ -161,10 +167,13 @@ jobs:
 
       - name: Report final status to app repo
         if: always() && env.RUN_MODE == 'plan'
-        uses: ./.github/actions/app-status
-        with:
-          repo: ${{ env.APP_REPO }}
-          sha: ${{ env.TARGET_REF }}
-          state: ${{ job.status == 'success' && 'success' || 'failure' }}
-          context: ci-private/terraform-plan
-          token: ${{ steps.app-token.outputs.token }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api -X POST "repos/${APP_REPO}/statuses/${TARGET_REF}" \
+            -f state="${STATE}" \
+            -f context=ci-private/terraform-plan \
+            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            -f description="private CI: ${STATE}"
