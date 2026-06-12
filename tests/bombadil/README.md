@@ -127,9 +127,13 @@ Common extractor pitfalls:
 
 ## GitHub Actions
 
-`.github/workflows/bombadil-live.yml` runs the live read-only spec manually via
-`workflow_dispatch`. It configures AWS credentials through GitHub OIDC, writes a
-temporary v3 config using one SDK credential plus four assume-role credentials,
-installs Bombadil through Nix, and uploads Bombadil traces. The workflow assumes
-the fixture roles/resources from `terraform/live-bombadil-fixtures/` already
-exist; Terraform is applied separately, not by the Bombadil workflow.
+The **Live Bombadil** workflow in the PRIVATE companion repo
+(`chucklehead-dev/a1s-ci` — relocated so logs with account IDs stay private;
+see `ci-private/README.md`) runs the live read-only spec manually via
+`workflow_dispatch`, checking this repo out at a target ref. It configures AWS
+credentials through GitHub OIDC, writes a temporary v3 config using one SDK
+credential plus four assume-role credentials, installs Bombadil through Nix,
+and uploads Bombadil traces. The workflow assumes the fixture roles/resources
+from `terraform/live-bombadil-fixtures/` already exist; OpenTofu is applied
+separately, not by the Bombadil workflow. The hermetic sdk-mock swarm lane
+(`.github/workflows/bombadil-swarm.yml`) stays in this repo.

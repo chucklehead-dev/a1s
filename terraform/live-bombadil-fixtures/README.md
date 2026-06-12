@@ -19,8 +19,10 @@ Prerequisites:
 - one or more CI principal ARNs allowed to assume the read-only fixture roles
 
 Account-specific values (account IDs, regions, role ARNs) are never
-committed to this repo. In CI, `.github/workflows/terraform-ci.yml` feeds
-them as `TF_VAR_*` environment variables from GitHub repository variables.
+committed to this repo. In CI, the OpenTofu workflow in the PRIVATE companion
+repo (`chucklehead-dev/a1s-ci`, where the AWS-touching lanes live so their
+logs stay private — see `ci-private/README.md`) feeds them as `TF_VAR_*`
+environment variables from that repo's GitHub repository variables.
 For a local run, export the same `TF_VAR_*` variables (or put them in a
 `*.auto.tfvars` file, which `terraform/.gitignore` keeps out of git):
 
@@ -34,5 +36,5 @@ terraform apply
 ```
 
 Use the `fixture_account_ids`, `fixture_regions`, and `fixture_role_name`
-outputs as inputs to `.github/workflows/bombadil-live.yml`.
+outputs as inputs to the Live Bombadil workflow in `chucklehead-dev/a1s-ci`.
 

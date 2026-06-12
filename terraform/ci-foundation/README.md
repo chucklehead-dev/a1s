@@ -52,6 +52,15 @@ role-guard policy is attached there, never the allowlists.
 
 ## GitHub Actions configuration (the complete list)
 
+> **Relocated (2026-06-12):** the AWS-touching workflows (`terraform-ci.yml`,
+> `bombadil-live.yml`, `cleanup.yml`) and the `A1S_CI_*` variables below live
+> in the PRIVATE companion repo `chucklehead-dev/a1s-ci`, so their logs (which
+> print ARNs embedding account IDs) are never public. The OIDC subjects trust
+> only that repo. The public repo keeps a thin dispatcher
+> (`live-ci-dispatch.yml`) authenticated by a shared GitHub App. See
+> `ci-private/README.md` for the full topology. Workflow names in this table
+> refer to the private repo's copies.
+
 Repository **variables** (identifiers, not credentials — OIDC means no AWS
 keys are stored anywhere):
 
