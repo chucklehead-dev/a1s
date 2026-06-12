@@ -24,6 +24,12 @@ const (
 	KindKinesis
 	// KindSFN is the Step Functions execution source (service wave extra).
 	KindSFN
+	// KindStack is the CloudFormation stack-events source (enter on an
+	// AWS::CloudFormation::Stack row).
+	KindStack
+	// KindAlarms is the CloudWatch alarm-history source (the :alarms
+	// scope-wide command).
+	KindAlarms
 )
 
 func (k Kind) String() string {
@@ -34,6 +40,10 @@ func (k Kind) String() string {
 		return "kinesis"
 	case KindSFN:
 		return "executions"
+	case KindStack:
+		return "stack-events"
+	case KindAlarms:
+		return "alarms"
 	default:
 		return "logs"
 	}
