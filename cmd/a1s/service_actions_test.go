@@ -179,6 +179,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"Secrets Manager", 1},         // reveal secret value (confirm-gated)
 		{"SNS", 1},                     // publish
 		{"ECS", 1},                     // exec (ECS exec extra)
+		{"CloudFormation", 1},          // stack-events stream source (enter on stack row)
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)

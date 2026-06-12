@@ -43,6 +43,13 @@ type sqsRedriverAPI = awsclient.SQSRedriver
 type secretsValueFetcherAPI = awsclient.SecretsValueFetcher
 
 // --- end Secrets Manager ---
+
+// --- Stream sources wave: stack events + alarms ---
+type stackEventsLister = awsclient.StackEventsLister
+type alarmHistoryLister = awsclient.AlarmHistoryLister
+type alarmCounterAPI = awsclient.AlarmCounter
+
+// --- end stream sources wave ---
 // --- SNS (service wave: extras) ---
 type snsPublisherAPI = awsclient.SNSPublisher
 type snsTopicAttributerAPI = awsclient.SNSTopicAttributer
@@ -136,6 +143,11 @@ type providers struct {
 	// --- ECS (ECS exec extra) ---
 	ecs func(*awsSession) ecsExecAPI
 	// --- end ECS ---
+	// --- Stream sources wave: stack events + alarms ---
+	stackEvents  func(*awsSession) stackEventsLister
+	alarmHistory func(*awsSession) alarmHistoryLister
+	alarmCounter func(*awsSession) alarmCounterAPI
+	// --- end stream sources wave ---
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
