@@ -35,6 +35,10 @@ type relatedScreen struct {
 	loading       bool
 	errText       string
 	width, height int
+	// scan holds the live state of a secondary-key list-scan fallback (see
+	// screen_related_scan.go), run only on explicit enter of a non-jumpable
+	// row that carries a scannable field.
+	scan relatedScan
 }
 
 func newRelatedScreen() relatedScreen {
@@ -46,6 +50,9 @@ func newRelatedScreen() relatedScreen {
 // to render the loading placeholder until populate is called by the detail
 // handler.
 func (s *relatedScreen) open(m *model, typeName string, ref browse.Ref, detailJSON string, loaded bool) {
+	// Re-opening the overlay (a new resource, or chaining from a peek) is a
+	// newer action that supersedes any in-flight secondary-key scan.
+	s.scan.cancel()
 	s.src = relatedSource{typeName: typeName, ref: ref}
 	s.errText = ""
 	s.loading = !loaded
@@ -157,6 +164,15 @@ func (s *relatedScreen) update(m *model, msg tea.Msg) tea.Cmd {
 	if km, ok := msg.(tea.KeyPressMsg); ok {
 		switch km.String() {
 		case "esc":
+			// A running secondary-key scan is aborted by esc first; the next
+			// esc closes the overlay. This keeps esc a single, predictable
+			// "stop the current thing" gesture.
+			if s.scan.active {
+				s.scan.cancel()
+				m.status = "search cancelled"
+				m.spinnerActive = m.fetch != nil && !m.fetch.Idle()
+				return nil
+			}
 			// Opened from a peek (chaining): esc returns to that peek rather
 			// than tearing the whole chain down.
 			if len(m.peeks) > 0 {

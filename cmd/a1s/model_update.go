@@ -71,6 +71,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handlePeekDetailReady(msg)
 		return m, nil
 
+	case relatedScanPageMsg:
+		// One landed page of a secondary-key list-scan; generation-guarded,
+		// stale pages are dropped inside the handler.
+		return m, m.handleRelatedScanPage(msg)
+
 	case browse.FilterDebouncedMsg:
 		return m, m.handleResourceFilterDebounced(msg)
 

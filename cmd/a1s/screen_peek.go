@@ -53,6 +53,13 @@ func (m *model) openPeekFromRelated() tea.Cmd {
 		return nil
 	}
 	if !row.Jumpable {
+		// A true secondary key cannot be fetched by primary identifier. If the
+		// catalog pinned the target field, fall back to a bounded, cancellable
+		// list-scan that resolves the value to a primary identifier and peeks
+		// it; otherwise it stays a dead-end notice.
+		if cmd, ok := m.beginSecondaryKeyScan(row); ok {
+			return cmd
+		}
 		m.status = "secondary key — not jumpable"
 		return nil
 	}
