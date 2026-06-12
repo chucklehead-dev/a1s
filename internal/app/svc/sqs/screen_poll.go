@@ -295,7 +295,26 @@ func (c *Component) HandleRedriveResult(h Host, msg RedriveResultMsg) tea.Cmd {
 // file is removed on every matched outcome.
 func (c *Component) HandleEditorClosed(h Host, msg EditorClosedMsg) tea.Cmd {
 	s := &c.Poll
-	res := s.editor.Close(msg.Path, msg.Err, editbuf.StripErrorBlock)
+	// For standard queues, compose StripCommentHeader after StripErrorBlock so
+	// the seeded "# SQS message body" stub line is removed before the body
+	// reaches AWS. StripCommentHeader strips the leading run of '#'-prefixed
+	// and blank lines, stopping at the first real content line — any '#' lines
+	// embedded inside the user's message body (not at the top) are preserved.
+	// A buffer containing only the stub becomes empty and falls through to the
+	// existing empty-body cancel path below.
+	//
+	// FIFO queues do NOT use StripCommentHeader here: their stub begins with
+	// plain comment lines too, but ExtractFIFOMeta (called below) is
+	// responsible for stripping the FIFO-specific "# GroupID:" / "# DedupID:"
+	// metadata lines. Stripping the header here would discard that metadata
+	// before extraction.
+	strip := editbuf.StripErrorBlock
+	if !s.IsFIFO {
+		strip = func(body string) string {
+			return editbuf.StripCommentHeader(editbuf.StripErrorBlock(body))
+		}
+	}
+	res := s.editor.Close(msg.Path, msg.Err, strip)
 	if res.Kind == editbuf.ResultStale {
 		return nil
 	}

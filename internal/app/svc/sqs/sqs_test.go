@@ -602,6 +602,72 @@ func TestProduceEmptyBodyCancelsAndCleansUp(t *testing.T) {
 	}
 }
 
+// TestProduceStandardQueueStubNotSent verifies that the seeded "# SQS message
+// body" comment header is stripped before the body reaches the sender: when the
+// operator leaves the stub intact and types content below it, only the real
+// content is sent. FIFO behavior is unchanged.
+func TestProduceStandardQueueStubNotSent(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	sender := &fakeSender{}
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	c := newComponent(&fakePoller{messages: msgs}, &fakeConsumer{}, sender, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/standard-q", "", false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+	c.UpdatePoll(h, kp("+"))
+	path := produceTempFile(t, dir)
+
+	// Simulate an operator who left the stub header in place and typed below it.
+	stub := "# SQS message body\nhello world\n"
+	if err := os.WriteFile(path, []byte(stub), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := c.HandleEditorClosed(h, sqs.EditorClosedMsg{Path: path})
+	if cmd == nil {
+		t.Fatal("editor close with a body should return the send command")
+	}
+	collectMsgs(t, cmd)
+	if len(sender.bodies) != 1 || sender.bodies[0] != "hello world" {
+		t.Errorf("sent bodies = %v, want stub stripped, only real content sent", sender.bodies)
+	}
+}
+
+// TestProduceStandardQueueStubOnlyCancels verifies that a buffer containing only
+// the seeded "# SQS message body" stub (no real body) cancels as empty — the
+// stub is stripped, leaving nothing, and the existing empty-body cancel path fires.
+func TestProduceStandardQueueStubOnlyCancels(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	sender := &fakeSender{}
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	c := newComponent(&fakePoller{messages: msgs}, &fakeConsumer{}, sender, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/standard-q", "", false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+	c.UpdatePoll(h, kp("+"))
+	path := produceTempFile(t, dir)
+
+	// Only the stub — no real content written.
+	if err := os.WriteFile(path, []byte("# SQS message body\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if cmd := c.HandleEditorClosed(h, sqs.EditorClosedMsg{Path: path}); cmd != nil {
+		t.Error("stub-only buffer should not return a send command")
+	}
+	if len(sender.bodies) != 0 {
+		t.Errorf("stub-only buffer sent anyway: %v", sender.bodies)
+	}
+	if !containsAny(h.status, "cancelled") {
+		t.Errorf("status = %q, want an empty-body cancel note", h.status)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("produce temp file %s not cleaned up", path)
+	}
+}
+
 // collectMsgs executes a command tree (batches included) and returns the
 // messages produced.
 func collectMsgs(t *testing.T, cmd tea.Cmd) []tea.Msg {
