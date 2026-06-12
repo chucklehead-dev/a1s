@@ -13,7 +13,11 @@ type DeletePlan struct {
 	ResourceIDs    map[config.RegionScopeID]struct{}
 	GroupIDs       map[config.GroupScopeID]struct{}
 	ModifiedGroups map[config.GroupScopeID][]config.RegionScopeID
-	Lines          []string
+	// TagScopeIDs are dependent tag scopes deleted by the cascade: a tag
+	// scope cannot outlive its base region scope or base group scope. A
+	// group that is merely pruned (ModifiedGroups) keeps its tag scopes.
+	TagScopeIDs map[config.TagScopeID]struct{}
+	Lines       []string
 }
 
 func (c *Component) buildDeletePlan(h Host) DeletePlan {
@@ -41,6 +45,7 @@ func (c *Component) buildDeletePlan(h Host) DeletePlan {
 		}
 	}
 	plan.computeGroupMutations((*h.Config()))
+	plan.computeTagScopeCascade((*h.Config()))
 	return plan
 }
 
@@ -51,6 +56,7 @@ func newDeletePlan(kind TableKind) DeletePlan {
 		ResourceIDs:    map[config.RegionScopeID]struct{}{},
 		GroupIDs:       map[config.GroupScopeID]struct{}{},
 		ModifiedGroups: map[config.GroupScopeID][]config.RegionScopeID{},
+		TagScopeIDs:    map[config.TagScopeID]struct{}{},
 	}
 }
 
@@ -161,6 +167,22 @@ func (p *DeletePlan) computeGroupMutations(cfg config.Config) {
 	}
 }
 
+// computeTagScopeCascade marks every tag scope whose base is deleted by the
+// plan. Derived purely from the final ResourceIDs/GroupIDs sets, so it runs
+// after the group mutations are computed; a pruned group keeps its tag
+// scopes (their queries fan out over the remaining members).
+func (p *DeletePlan) computeTagScopeCascade(cfg config.Config) {
+	for _, ts := range cfg.TagScopes {
+		if _, ok := p.ResourceIDs[ts.BaseRegionScopeID]; ok && ts.BaseRegionScopeID != "" {
+			p.TagScopeIDs[ts.ID] = struct{}{}
+			continue
+		}
+		if _, ok := p.GroupIDs[ts.BaseGroupScopeID]; ok && ts.BaseGroupScopeID != "" {
+			p.TagScopeIDs[ts.ID] = struct{}{}
+		}
+	}
+}
+
 func (p *DeletePlan) finish(c *Component, h Host) {
 	p.Lines = p.previewLines(c, h)
 }
@@ -175,6 +197,9 @@ func (p *DeletePlan) previewLines(c *Component, h Host) []string {
 	}
 	for _, id := range sortedGroupIDs(p.GroupIDs) {
 		lines = append(lines, "Group scope: "+groupContextAlias(c, h, id))
+	}
+	for _, id := range sortedTagScopeIDs(p.TagScopeIDs) {
+		lines = append(lines, "Tag scope: "+tagScopeAlias(c, id))
 	}
 	for _, id := range sortedModifiedGroupIDs(p.ModifiedGroups) {
 		lines = append(lines, fmt.Sprintf("Update group: %s (%d member(s) remain)", groupContextAlias(c, h, id), len(p.ModifiedGroups[id])))
@@ -194,6 +219,7 @@ func applyContextDeletePlan(cfg *config.Config, creds *config.Creds, plan Delete
 	cfg.Credentials = filterCredentials(cfg.Credentials, plan.CredentialIDs)
 	cfg.RegionScopes = filterRegionScopes(cfg.RegionScopes, plan.ResourceIDs)
 	cfg.GroupScopes = rewriteGroupScopes(cfg.GroupScopes, plan)
+	cfg.TagScopes = filterTagScopes(cfg.TagScopes, plan.TagScopeIDs)
 	cfg.ScopeAliasReservations = filterScopeAliasReservations(cfg.ScopeAliasReservations, plan)
 	if creds.SSORegistrations != nil {
 		for id := range plan.CredentialIDs {
@@ -255,6 +281,16 @@ func rewriteGroupScopes(values []config.GroupScope, plan DeletePlan) []config.Gr
 	return out
 }
 
+func filterTagScopes(values []config.TagScope, deleted map[config.TagScopeID]struct{}) []config.TagScope {
+	out := values[:0]
+	for _, value := range values {
+		if _, ok := deleted[value.ID]; !ok {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
 func filterScopeAliasReservations(values []config.ScopeAliasReservation, plan DeletePlan) []config.ScopeAliasReservation {
 	out := values[:0]
 	for _, value := range values {
@@ -265,6 +301,10 @@ func filterScopeAliasReservations(values []config.ScopeAliasReservation, plan De
 			}
 		case config.AliasOwnerGroupScope:
 			if _, ok := plan.GroupIDs[config.GroupScopeID(value.OwnerID)]; ok {
+				continue
+			}
+		case config.AliasOwnerTagScope:
+			if _, ok := plan.TagScopeIDs[config.TagScopeID(value.OwnerID)]; ok {
 				continue
 			}
 		}
@@ -293,6 +333,15 @@ func sortedResourceIDs(values map[config.RegionScopeID]struct{}) []config.Region
 
 func sortedGroupIDs(values map[config.GroupScopeID]struct{}) []config.GroupScopeID {
 	out := make([]config.GroupScopeID, 0, len(values))
+	for id := range values {
+		out = append(out, id)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+func sortedTagScopeIDs(values map[config.TagScopeID]struct{}) []config.TagScopeID {
+	out := make([]config.TagScopeID, 0, len(values))
 	for id := range values {
 		out = append(out, id)
 	}

@@ -7,8 +7,9 @@
 // Source layout: this file owns the persisted type definitions and the small
 // derived predicates on them. Defaults live in defaults.go, settings
 // resolution in settings.go, config.yaml persistence in store.go, the scope
-// index in contexts.go, and the credential value types, store, and
-// encryption in creds.go, credstore.go, and credcrypto.go.
+// index in contexts.go (tag-scope indexing in tag_scope_index.go), and the
+// credential value types, store, and encryption in creds.go, credstore.go,
+// and credcrypto.go.
 package config
 
 import (
@@ -33,8 +34,12 @@ type Config struct {
 	RegionScopes []RegionScope `yaml:"regionScopes,omitempty"`
 	// GroupScopes are named collections of RegionScopes browsed together.
 	GroupScopes []GroupScope `yaml:"groupScopes,omitempty"`
+	// TagScopes are the persisted tag-query scopes (third scope kind, v1.2): a
+	// base (exactly one RegionScope or one GroupScope) plus a tag filter in
+	// the Resource Groups Tagging API's native shape.
+	TagScopes []TagScope `yaml:"tagScopes,omitempty"`
 	// ScopeAliasReservations preserves the first-come-first-served namespace
-	// shared by RegionScope and GroupScope aliases.
+	// shared by RegionScope, GroupScope, and TagScope aliases.
 	ScopeAliasReservations []ScopeAliasReservation `yaml:"scopeAliasReservations,omitempty"`
 	// ActiveScope is the resumable target/type selected by the user.
 	ActiveScope ActiveScope `yaml:"activeScope,omitempty"`
@@ -135,6 +140,7 @@ func (c *Config) SetView(typeName string, v View) {
 type CredentialID string
 type RegionScopeID string
 type GroupScopeID string
+type TagScopeID string
 
 type CredentialProviderKind string
 
@@ -217,11 +223,39 @@ type GroupScope struct {
 	Accent string `yaml:"accent,omitempty"`
 }
 
+// TagFilterEntry is one tag filter in the Resource Groups Tagging API's
+// native shape: a key plus zero or more values. Entries AND together across
+// keys, a key's values OR together, and a key with no values means "the tag
+// exists with any value".
+type TagFilterEntry struct {
+	Key    string   `yaml:"key"`
+	Values []string `yaml:"values,omitempty"`
+}
+
+// TagScope is a persisted tag-query scope. The base is exactly one
+// RegionScope or one GroupScope; a group base fans the query out per member
+// region. Its alias joins the shared browse-target namespace, but tag scopes
+// are not valid `<type> <scope>` palette targets in v1 (per-type drill is a
+// designed fast-follow).
+type TagScope struct {
+	ID                TagScopeID    `yaml:"id"`
+	Alias             string        `yaml:"alias,omitempty"`
+	BaseRegionScopeID RegionScopeID `yaml:"baseRegionScopeId,omitempty"`
+	BaseGroupScopeID  GroupScopeID  `yaml:"baseGroupScopeId,omitempty"`
+	// Filters is the tag query; at least one entry is required.
+	Filters []TagFilterEntry `yaml:"filters"`
+	// Accent optionally overrides the theme accent color while this tag scope
+	// is the active target. Like a group, base scope/credential accents do
+	// not apply. Empty or invalid values are ignored (theme.ValidColor).
+	Accent string `yaml:"accent,omitempty"`
+}
+
 type AliasOwnerKind string
 
 const (
 	AliasOwnerRegionScope AliasOwnerKind = "regionScope"
 	AliasOwnerGroupScope  AliasOwnerKind = "groupScope"
+	AliasOwnerTagScope    AliasOwnerKind = "tagScope"
 )
 
 type ScopeAliasReservation struct {
@@ -235,6 +269,10 @@ type ScopeKind string
 const (
 	ScopeKindRegion ScopeKind = "region"
 	ScopeKindGroup  ScopeKind = "group"
+	// ScopeKindTag names a tag-query scope in the shared alias namespace.
+	// Tag scopes are not resumable ActiveScope kinds yet (activation opens
+	// the mixed results surface, not a per-type table; that work follows).
+	ScopeKindTag ScopeKind = "tag"
 )
 
 type ActiveScope struct {

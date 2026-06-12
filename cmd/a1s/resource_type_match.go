@@ -17,6 +17,9 @@ func (s *resourceTypeScreen) promptCompletions(m *model, text string) []tuipromp
 	if len(fields) > 0 && (fields[0] == "theme" || fields[0] == "skin") {
 		return themeCommandCompletions(m, text, fields)
 	}
+	if len(fields) > 0 && fields[0] == "accent" {
+		return accentCommandCompletions(text, fields)
+	}
 	if len(fields) == 0 || (len(fields) == 1 && !strings.HasSuffix(text, " ")) {
 		prefix := ""
 		if len(fields) == 1 {
@@ -116,6 +119,25 @@ func themeCommandCompletions(m *model, text string, fields []string) []tuiprompt
 		}
 	}
 	return out
+}
+
+// accentCommandCompletions completes the :accent second token. Colors are
+// freeform (ANSI index or hex), so only the "none" clear token completes.
+func accentCommandCompletions(text string, fields []string) []tuiprompt.Completion {
+	if len(fields) > 2 {
+		return nil
+	}
+	if len(fields) == 1 && !strings.HasSuffix(text, " ") {
+		return []tuiprompt.Completion{{Value: fields[0]}}
+	}
+	prefix := ""
+	if len(fields) == 2 {
+		prefix = fields[1]
+	}
+	if completionMatches("none", prefix) {
+		return []tuiprompt.Completion{{Value: fields[0] + " none"}}
+	}
+	return nil
 }
 
 func (s *resourceTypeScreen) firstTokenCompletions(prefix string) []tuiprompt.Completion {

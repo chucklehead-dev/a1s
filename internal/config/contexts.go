@@ -33,6 +33,7 @@ type ScopeIndex struct {
 	Credentials         map[CredentialID]Credential
 	RegionScopes        map[RegionScopeID]RegionScope
 	GroupScopes         map[GroupScopeID]GroupScope
+	TagScopes           map[TagScopeID]TagScope
 	ScopeAliases        map[string]ScopeRef
 	ResourceTypeAliases map[string]string
 }
@@ -42,6 +43,7 @@ func (c Config) ScopeIndex(builtinCommandAliases []string) (ScopeIndex, []string
 		Credentials:         map[CredentialID]Credential{},
 		RegionScopes:        map[RegionScopeID]RegionScope{},
 		GroupScopes:         map[GroupScopeID]GroupScope{},
+		TagScopes:           map[TagScopeID]TagScope{},
 		ScopeAliases:        map[string]ScopeRef{},
 		ResourceTypeAliases: map[string]string{},
 	}
@@ -54,6 +56,7 @@ func (c Config) ScopeIndex(builtinCommandAliases []string) (ScopeIndex, []string
 	c.validateCredentialSourceChains(&issues, idx, credentialFirstUse)
 	c.indexRegionScopes(&issues, &idx)
 	c.indexGroupScopes(&issues, &idx)
+	c.indexTagScopes(&issues, &idx)
 	c.indexScopeAliases(&issues, &idx)
 	c.indexResourceTypeAliases(&issues, &idx, builtinCommandAliases)
 	c.validateActiveScope(&issues, idx)
@@ -278,7 +281,7 @@ func (c Config) indexScopeAliases(issues *[]string, idx *ScopeIndex) {
 			continue
 		}
 		ref := ScopeRef{Kind: scopeKindForAliasOwner(reservation.OwnerKind), ID: reservation.OwnerID}
-		if !ref.Complete() {
+		if ref.Kind == "" || ref.ID == "" {
 			*issues = append(*issues, where+": ownerKind and ownerId are required")
 			continue
 		}
@@ -313,6 +316,14 @@ func (c Config) indexScopeAliases(issues *[]string, idx *ScopeIndex) {
 			continue
 		}
 		recordScopeAlias(issues, idx.ScopeAliases, gc.Alias, where, ref)
+	}
+	for i, ts := range c.TagScopes {
+		where := fmt.Sprintf("tagScopes[%d]", i)
+		ref := ScopeRef{Kind: ScopeKindTag, ID: string(ts.ID)}
+		if _, ok := reservedOwners[ref]; ok {
+			continue
+		}
+		recordScopeAlias(issues, idx.ScopeAliases, ts.Alias, where, ref)
 	}
 }
 
@@ -373,6 +384,8 @@ func scopeKindForAliasOwner(kind AliasOwnerKind) ScopeKind {
 		return ScopeKindRegion
 	case AliasOwnerGroupScope:
 		return ScopeKindGroup
+	case AliasOwnerTagScope:
+		return ScopeKindTag
 	default:
 		return ""
 	}
@@ -385,6 +398,9 @@ func scopeExists(idx ScopeIndex, ref ScopeRef) bool {
 		return ok
 	case ScopeKindGroup:
 		_, ok := idx.GroupScopes[GroupScopeID(ref.ID)]
+		return ok
+	case ScopeKindTag:
+		_, ok := idx.TagScopes[TagScopeID(ref.ID)]
 		return ok
 	default:
 		return false
@@ -399,6 +415,9 @@ func persistedScopeAlias(idx ScopeIndex, ref ScopeRef) (string, bool) {
 	case ScopeKindGroup:
 		gc, ok := idx.GroupScopes[GroupScopeID(ref.ID)]
 		return strings.TrimSpace(gc.Alias), ok
+	case ScopeKindTag:
+		ts, ok := idx.TagScopes[TagScopeID(ref.ID)]
+		return strings.TrimSpace(ts.Alias), ok
 	default:
 		return "", false
 	}
@@ -422,6 +441,8 @@ func describeScope(ref ScopeRef) string {
 		return fmt.Sprintf("regionScopes[%q]", ref.ID)
 	case ScopeKindGroup:
 		return fmt.Sprintf("groupScopes[%q]", ref.ID)
+	case ScopeKindTag:
+		return fmt.Sprintf("tagScopes[%q]", ref.ID)
 	default:
 		return fmt.Sprintf("%s[%q]", ref.Kind, ref.ID)
 	}

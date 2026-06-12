@@ -287,6 +287,13 @@ func groupContextAlias(c *Component, h Host, id config.GroupScopeID) string {
 	return string(id)
 }
 
+func tagScopeAlias(c *Component, id config.TagScopeID) string {
+	if ts, ok := c.Index.TagScopes[id]; ok {
+		return firstNonEmpty(ts.Alias, string(ts.ID))
+	}
+	return string(id)
+}
+
 func groupMemberSummary(c *Component, h Host, group config.GroupScope) string {
 	if len(group.RegionScopeIDs) == 0 {
 		return "0 members"

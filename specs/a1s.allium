@@ -1391,6 +1391,55 @@ rule RunResourceCommandForGroup {
         -- ignored.
 }
 
+rule SetActiveTargetAccent {
+    when: SetActiveTargetAccent(operator, color)
+    requires: app.has_active_scope or app.active_tag_scope != null
+    requires: valid_accent_color(color)
+    ensures:
+        if app.active_region_scope != null:
+            app.active_region_scope.accent = color
+        else if app.active_group_scope != null:
+            app.active_group_scope.accent = color
+        else:
+            app.active_tag_scope.accent = color
+        app.accent_override = color
+
+    @guidance
+        -- `:accent <color>` writes the accent onto the active target's OWN
+        -- definition (region scope, group, or tag scope — never the
+        -- credential) and persists it to config immediately, like alias
+        -- renames. The new accent applies to the live theme at once; for a
+        -- region scope it wins over any credential accent, per the existing
+        -- precedence. Colors take the same forms config accepts (hex such as
+        -- "#d20f39" or an ANSI palette number such as "208"). Unlike config
+        -- entry — where invalid values are silently ignored at activation —
+        -- interactive entry validates upfront: an invalid color rejects the
+        -- command with a status notice and persists nothing.
+}
+
+rule ClearActiveTargetAccent {
+    when: ClearActiveTargetAccent(operator)
+    requires: app.has_active_scope or app.active_tag_scope != null
+    ensures:
+        if app.active_region_scope != null:
+            app.active_region_scope.accent = null
+            app.accent_override = credential_accent_override(app.active_region_scope.credential)
+        else if app.active_group_scope != null:
+            app.active_group_scope.accent = null
+            app.accent_override = null
+        else:
+            app.active_tag_scope.accent = null
+            app.accent_override = null
+
+    @guidance
+        -- `:accent none` removes the active target's own accent from config.
+        -- The live theme falls back along the existing precedence: a region
+        -- scope shows its credential's accent if the credential has a valid
+        -- one, else the theme accent; groups and tag scopes never inherit
+        -- member or credential accents, so clearing restores the theme
+        -- accent directly.
+}
+
 -- ---- Browsing ---------------------------------------------------------------
 
 rule RegionScopePageLoaded {
@@ -3236,6 +3285,28 @@ surface CommandPrompt {
         -- Tag-scope aliases are reserved in the shared target namespace but
         -- are NOT valid targets after a resource command in v1: per-type drill
         -- into a tag scope is a designed fast-follow.
+}
+
+-- The :accent palette command (registered in the built-in command table; the
+-- palette is the providing surface, as for :alarms).
+surface AccentCommand {
+    facing operator: Operator
+
+    provides:
+        SetActiveTargetAccent(operator, color)
+            when app.has_active_scope or app.active_tag_scope != null
+        ClearActiveTargetAccent(operator)
+            when app.has_active_scope or app.active_tag_scope != null
+
+    @guidance
+        -- Grammar: `accent <color>` sets, `accent none` clears, and bare
+        -- `accent` shows the active target's current accent and usage in the
+        -- status line (the bare palette row cannot carry an argument,
+        -- mirroring `theme` and `metrics`). With no active target the
+        -- command is rejected with a status notice naming the prerequisite.
+        -- The `accent` token is reserved in the first-token command
+        -- namespace like other built-ins (builtin_command_alias covers it),
+        -- so it cannot be taken as a resource-type alias.
 }
 
 surface ResourceBrowser {

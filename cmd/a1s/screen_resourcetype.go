@@ -161,6 +161,8 @@ func (s *resourceTypeScreen) confirmCommandText(m *model, text string) (tea.Cmd,
 		return s.applyThemeCommand(m, intent.skin), true
 	case commandPaletteMetricsIntent:
 		return s.openCustomMetricsCommand(m, intent.metricsView), true
+	case commandPaletteAccentIntent:
+		return s.applyAccentCommand(m, intent.accent), true
 	case commandPaletteTargetIntent:
 		cmd, ok := m.activateTarget(intent.target, intent.typeName, true)
 		if !ok {
@@ -196,6 +198,40 @@ func (s *resourceTypeScreen) applyThemeCommand(m *model, name string) tea.Cmd {
 	s.prompt.SetValue("")
 	s.refreshPromptCompletions(m)
 	m.status = "theme set to " + name
+	return nil
+}
+
+// applyAccentCommand sets or clears the active target's own accent
+// (:accent <color> / :accent none, color pre-validated at resolution):
+// write the target's config entry, persist, and re-resolve the live override
+// through the activation precedence — a set wins immediately (a region
+// scope's own accent beats its credential's); a clear falls back to the
+// credential accent for region scopes, else the theme accent. The overlay
+// closes so the recolor is immediately visible, mirroring :theme.
+func (s *resourceTypeScreen) applyAccentCommand(m *model, color string) tea.Cmd {
+	ref, alias, ok := m.activeAccentTarget()
+	if !ok {
+		m.status = "⚠ accent needs an active scope — activate a region or group scope first"
+		return nil
+	}
+	if issues := m.applyConfigMutation(func(cfg *config.Config) {
+		setScopeAccentInConfig(cfg, ref, color)
+	}); len(issues) > 0 {
+		m.status = "⚠ could not update accent: " + strings.Join(issues, "; ")
+		return nil
+	}
+	m.persistConfig()
+	m.setScopeAccent(m.scopeAccentForTarget(ref))
+	if m.overlay != overlayNone {
+		m.closeOverlay()
+	}
+	s.prompt.SetValue("")
+	s.refreshPromptCompletions(m)
+	if color == "" {
+		m.status = "accent cleared for " + alias
+	} else {
+		m.status = "accent set to " + color + " for " + alias
+	}
 	return nil
 }
 

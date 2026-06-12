@@ -386,6 +386,15 @@ regionScopes:
     accent: "208" # ...except this one, which goes orange
 ```
 
+`:accent <color>` sets the active target's own accent from the command
+palette without editing config — the same forms config accepts (an ANSI
+index like `208` or hex like `#d20f39`) — applies it live, and persists it
+to the scope's `accent:` field. `:accent none` clears it, falling back to
+the credential's accent (region scopes) or the theme accent; the bare
+command shows the target's current accent. Unlike config-file entry, an
+invalid color is rejected with a status notice rather than silently
+ignored.
+
 ### Live switching
 
 `:theme <name>` (alias `:skin`) switches the skin live from the command
