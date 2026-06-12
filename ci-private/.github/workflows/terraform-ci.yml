@@ -78,6 +78,11 @@ jobs:
           ref: ${{ env.TARGET_REF }}
           token: ${{ steps.app-token.outputs.token }}
 
+      # The statuses API requires a commit SHA, but TARGET_REF may be a branch
+      # name on manual runs — resolve the checked-out HEAD once for both posts.
+      - name: Resolve target SHA
+        run: echo "TARGET_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
       # Status posts inline (not a local composite action): the app-repo
       # checkout above replaces this repo's workspace, so a local action under
       # .github/actions would no longer be present. Non-fatal — a status hiccup
@@ -88,7 +93,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          gh api -X POST "repos/${APP_REPO}/statuses/${TARGET_REF}" \
+          gh api -X POST "repos/${APP_REPO}/statuses/${TARGET_SHA}" \
             -f state=pending \
             -f context=ci-private/terraform-plan \
             -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
@@ -172,7 +177,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
         run: |
-          gh api -X POST "repos/${APP_REPO}/statuses/${TARGET_REF}" \
+          gh api -X POST "repos/${APP_REPO}/statuses/${TARGET_SHA:-$TARGET_REF}" \
             -f state="${STATE}" \
             -f context=ci-private/terraform-plan \
             -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
