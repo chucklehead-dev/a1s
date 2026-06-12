@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <enter> peek                                    
+Credential: sdk                                                                                     
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌─────────────────────────────────────── instance(east)[3] ────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│       ┌─────────────────────────────── Related references ───────────────────────────────┐       │
+│       │ Field                 Target Type                     Identifier                 │       │
+│       │ HostResourceGroupArn  AWS::ResourceGroups::Group      web-group                  │       │
+│       │ IamInstanceProfile    AWS::IAM::InstanceProfile       web-profile (secondary key)│       │
+│       │ SecurityGroupIds[0]   AWS::EC2::SecurityGroup         sg-1                       │       │
+│       │ SecurityGroupIds[1]   AWS::EC2::SecurityGroup         sg-2                       │       │
+│       │ SubnetId              AWS::EC2::Subnet                subnet-12345               │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│3 loaded                                                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+                            searching AWS::EC2::SecurityGroup… (page 2)                             
+↑/k up • ↓/j down • enter peek • esc back • ? help                                                  

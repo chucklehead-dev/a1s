@@ -546,6 +546,22 @@ var viewCases = []viewCase{
 		m.related.tbl.SetCursor(4) // SubnetId row
 		return drive(m, keyName(tea.KeyEnter))
 	}},
+	{"related", "scanning", func(t *testing.T) model {
+		// A secondary-key list-scan in flight: the toast shows the
+		// "searching <type>… (page N)" progress while the related modal stays
+		// open. State set synthetically (view cases run no command pump); the
+		// live spinner is deliberately left off so the frame is deterministic.
+		m := browsingWithRows(t)
+		m = cacheActiveDetail(m, "bucket-alpha", instanceDetailJSON)
+		m = drive(m, hotkey('o'))
+		m.related.scan = relatedScan{
+			gen: 1, active: true, target: "AWS::EC2::SecurityGroup",
+			value: "sg-secondary-99", field: "GroupId", page: 2,
+			scope: m.browseScope(), srcField: "SecurityGroupRef",
+		}
+		m.status = scanStatus("AWS::EC2::SecurityGroup", 2)
+		return m
+	}},
 }
 
 // TestViews renders every viewCase and asserts its golden under

@@ -1365,8 +1365,52 @@ rule PeekRelatedResource {
         -- resource type, listing) does not change. Esc unwinds one peek
         -- level; peeks chain (a peeked resource's own references can be
         -- shown and peeked in turn). References whose value is not the
-        -- target type's CloudControl primary identifier are not peekable:
-        -- CloudControl reads fetch by primary identifier only.
+        -- target type's CloudControl primary identifier are not peekable by
+        -- this rule: CloudControl reads fetch by primary identifier only.
+        -- A true secondary key whose target field the catalog pinned is
+        -- instead resolved by ScanSecondaryKeyReference.
+}
+
+rule ScanSecondaryKeyReference {
+    when: ScanSecondaryKeyReference(operator, resource, reference)
+    requires: not reference.is_primary_identifier
+    requires: reference.is_secondary_key_scannable
+    ensures:
+        if exists found_by_secondary_key(resource.origin_scope, reference):
+            RelatedResourcePeeked(
+                source: resource,
+                region_scope: resource.origin_scope,
+                resource_type: reference.target_type,
+                identifier: found_by_secondary_key(resource.origin_scope, reference)
+            )
+        else:
+            SecondaryKeyScanExhausted(source: resource, reference: reference)
+
+    @guidance
+        -- The list-scan fallback, run ONLY on explicit enter of a true
+        -- secondary-key reference — a value that is NOT the target type's
+        -- CloudControl primary identifier and that ARN derivation cannot
+        -- recover (e.g. a security-group GroupId where the primary identifier
+        -- is Id) — and only when the embedded catalog pinned the target
+        -- property the value matches (reference.is_secondary_key_scannable).
+        -- It LISTs the reference's target type in the SOURCE row's origin
+        -- scope page by page, matching the secondary value against each
+        -- listed resource's Properties at the pinned field; on the first
+        -- match it peeks the FOUND primary identifier exactly as
+        -- PeekRelatedResource would. The scan is BOUNDED by a hard page cap:
+        -- past the cap, or when the target type has no further pages, it
+        -- stops and reports honestly that the value was not found within the
+        -- searched window (SecondaryKeyScanExhausted), never an open-ended
+        -- sweep. It is CANCELLABLE: esc aborts an in-flight scan (the first
+        -- esc cancels the scan, a second closes the overlay), and any newer
+        -- scan or re-opening the related overlay supersedes it; a superseded
+        -- or cancelled scan's late list page is dropped (generation guard,
+        -- like the peek token). While scanning, the status line shows
+        -- "searching <type>… (page N)" progress. References that are not
+        -- resolvable remain rendered dimmed exactly as before; the scan
+        -- changes nothing until the operator enters such a row. The peeked
+        -- resource is read in the source row's origin scope and reuses the
+        -- shared ListResources paging and per-scope rate limiting.
 }
 
 rule RefreshResourceDetail {
@@ -3018,9 +3062,12 @@ surface RelatedReferences {
             reference.target_type
             reference.value
             reference.is_primary_identifier
+            reference.is_secondary_key_scannable
 
     provides:
         PeekRelatedResource(operator, resource, reference) when reference.is_primary_identifier
+        ScanSecondaryKeyReference(operator, resource, reference)
+            when not reference.is_primary_identifier and reference.is_secondary_key_scannable
 
     @guidance
         -- A centered modal over the surface it was opened from (resource
@@ -3036,11 +3083,16 @@ surface RelatedReferences {
         -- format — see tools/refs/README.md); derived rows show the DERIVED
         -- identifier, not the raw ARN. Everything else — including ARN
         -- values the recipe cannot parse — renders dimmed with a
-        -- "(secondary key)" marker and cannot be peeked (CloudControl
-        -- fetches by primary identifier only). Empty state:
+        -- "(secondary key)" marker and cannot be peeked directly (CloudControl
+        -- fetches by primary identifier only). On enter, a dimmed row whose
+        -- target field the catalog pinned
+        -- (reference.is_secondary_key_scannable) triggers the bounded,
+        -- cancellable list-scan fallback (ScanSecondaryKeyReference) that
+        -- resolves the secondary value to a primary identifier and peeks it;
+        -- a dimmed row with no pinned field stays a dead-end. Empty state:
         -- "no populated references". The catalog is heuristic+LLM derived:
         -- rows are navigation hints, and a wrong hint surfaces as a visible
-        -- failed peek, never a mutation.
+        -- failed peek or a "not found" scan, never a mutation.
 }
 
 surface CreateTargetSelection {
