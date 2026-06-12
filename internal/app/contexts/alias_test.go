@@ -316,7 +316,7 @@ func TestAliasRowsOnePerAlias(t *testing.T) {
 	cfg := config.Config{
 		Version: config.CurrentConfigVersion,
 		ResourceTypeAliases: map[string]string{
-			"buckets":  "AWS::S3::Bucket",
+			"buckets": "AWS::S3::Bucket",
 			"s3":      "AWS::S3::Bucket",
 			"tables":  "AWS::DynamoDB::Table",
 		},
