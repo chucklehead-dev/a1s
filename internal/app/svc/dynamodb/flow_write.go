@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -32,7 +31,7 @@ func (c *Component) BeginEdit(h Host) tea.Cmd {
 	header := "# edit DynamoDB item — " + c.Session.TableName + "\n" +
 		"# save & close to review diff; clear file to cancel\n"
 	body := header + origJSON + "\n"
-	path, err := editbuf.WriteTempFile("dynamo-edit", body)
+	cmd, err := c.editor.Open("dynamo-edit", body, editorClosedMsg)
 	if err != nil {
 		h.SetStatus("⚠ could not create temp file: " + err.Error())
 		return nil
@@ -41,11 +40,10 @@ func (c *Component) BeginEdit(h Host) tea.Cmd {
 		Active:       true,
 		Op:           "edit",
 		OriginalJSON: origJSON,
-		TempPath:     path,
 	}
 	c.Phase = PhaseEditing
 	h.SetStatus("")
-	return EditorCmd(path)
+	return cmd
 }
 
 // BeginCreate starts the create-in-$EDITOR flow.
@@ -55,7 +53,7 @@ func (c *Component) BeginCreate(h Host) tea.Cmd {
 	header := "# create DynamoDB item — " + c.Session.TableName + "\n" +
 		"# fill in key attributes and any additional fields, then save & close\n"
 	body := header + skeleton + "\n"
-	path, err := editbuf.WriteTempFile("dynamo-create", body)
+	cmd, err := c.editor.Open("dynamo-create", body, editorClosedMsg)
 	if err != nil {
 		h.SetStatus("⚠ could not create temp file: " + err.Error())
 		return nil
@@ -64,43 +62,50 @@ func (c *Component) BeginCreate(h Host) tea.Cmd {
 		Active:       true,
 		Op:           "create",
 		OriginalJSON: "",
-		TempPath:     path,
 	}
 	c.Phase = PhaseEditing
 	h.SetStatus("")
-	return EditorCmd(path)
+	return cmd
 }
 
 // HandleEditorClosed processes the editor exit for an edit or create flow.
+// Stale/unrelated closes are dropped by the shared flow's path guard; the
+// temp file is removed on every matched outcome (and recreated by Reopen for
+// the invalid-JSON annotate-and-reopen path).
 func (c *Component) HandleEditorClosed(h Host, msg EditorClosedMsg) tea.Cmd {
-	if !c.Write.Active || msg.Path != c.Write.TempPath {
-		return nil // stale or unrelated close
-	}
-	if msg.Err != nil {
-		h.SetStatus("⚠ editor failed: " + msg.Err.Error())
-		c.cancelWrite(h)
+	if !c.Write.Active {
 		return nil
 	}
-	raw, err := os.ReadFile(msg.Path)
-	if err != nil {
-		h.SetStatus("⚠ could not read edited file: " + err.Error())
+	res := c.editor.Close(msg.Path, msg.Err, stripDynamoBody)
+	switch res.Kind {
+	case editbuf.ResultStale:
+		return nil
+	case editbuf.ResultEditorErr:
+		h.SetStatus("⚠ editor failed: " + res.Err.Error())
 		c.cancelWrite(h)
 		return nil
-	}
-	body := editbuf.StripErrorBlock(string(raw))
-	body = stripCommentLines(body)
-	if strings.TrimSpace(body) == "" {
+	case editbuf.ResultReadErr:
+		h.SetStatus("⚠ could not read edited file: " + res.Err.Error())
+		c.cancelWrite(h)
+		return nil
+	case editbuf.ResultEmpty:
 		c.cancelWrite(h)
 		h.SetStatus("cancelled (empty)")
 		return nil
 	}
+	body := res.Body
 	// Validate JSON.
 	var itemMap map[string]any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &itemMap); err != nil {
 		annotated := editbuf.AnnotateErrors(body, "item must be valid JSON: "+err.Error())
-		_ = os.WriteFile(msg.Path, []byte(annotated), 0o600)
+		cmd, werr := c.editor.Reopen(msg.Path, annotated, editorClosedMsg)
+		if werr != nil {
+			h.SetStatus("⚠ could not write edited file: " + werr.Error())
+			c.cancelWrite(h)
+			return nil
+		}
 		h.SetStatus("invalid JSON — fix and save")
-		return EditorCmd(msg.Path)
+		return cmd
 	}
 	newJSON := strings.TrimSpace(body)
 	c.Write.NewJSON = newJSON
@@ -177,8 +182,12 @@ func (c *Component) cancelWrite(h Host) {
 }
 
 func (c *Component) clearTempFile() {
-	if c.Write.TempPath != "" {
-		_ = os.Remove(c.Write.TempPath)
-		c.Write.TempPath = ""
-	}
+	c.editor.Abort()
+}
+
+// stripDynamoBody is the cluster's strip step for the shared editor flow:
+// drop a validation-error block from a reopen, then every comment line (the
+// item body is JSON, which has no comment syntax of its own).
+func stripDynamoBody(s string) string {
+	return editbuf.StripCommentLines(editbuf.StripErrorBlock(s))
 }

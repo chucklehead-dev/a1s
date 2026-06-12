@@ -16,7 +16,6 @@ package sns
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -62,9 +61,10 @@ type PublishScreen struct {
 	dedupID   string // FIFO: optional MessageDeduplicationId
 	formErr   string // inline validation error
 
-	// Editor state (path-matched for stale-close detection).
-	bodyPath string
-	body     string // trimmed body from the editor
+	// editor is the shared $EDITOR round-trip for the message body (temp
+	// file, path-matched stale-close, strip, cleanup — see editbuf.Flow).
+	editor editbuf.Flow
+	body   string // trimmed body from the editor
 
 	// Confirm state: fetched topic attributes for the subscriber count.
 	topicAttrs   awsclient.SNSTopicAttributes
@@ -105,7 +105,7 @@ func (c *Component) OpenPublish(h Host, topicARN string) tea.Cmd {
 	s.groupID = ""
 	s.dedupID = ""
 	s.formErr = ""
-	s.bodyPath = ""
+	s.editor.Abort()
 	s.body = ""
 	s.attrsFetched = false
 	s.topicAttrs = awsclient.SNSTopicAttributes{}
@@ -116,16 +116,13 @@ func (c *Component) OpenPublish(h Host, topicARN string) tea.Cmd {
 	return nil
 }
 
-// ClosePublish tears down: bumps generation, clears spinner, removes temp
-// file, closes overlay.
+// ClosePublish tears down: bumps generation, clears spinner, removes any
+// parked editor temp file, closes overlay.
 func (c *Component) ClosePublish(h Host) {
 	s := &c.Publish
 	s.Gen++
 	s.Phase = PhaseForm
-	if s.bodyPath != "" {
-		removeSNSTemp(s.bodyPath)
-		s.bodyPath = ""
-	}
+	s.editor.Abort()
 	s.body = ""
 	h.SetBusy(false)
 	h.CloseSNSOverlay()
@@ -164,31 +161,29 @@ func (c *Component) HandlePublishResult(h Host, msg PublishResultMsg) tea.Cmd {
 }
 
 // HandleEditorClosed processes the editor exit for the message body. Stale
-// closes (path mismatch) are dropped. On a valid close, advances to PhaseConfirm
-// (fetching topic attributes in parallel).
+// closes (path mismatch) are dropped by the shared flow's guard; the temp
+// file is removed on every matched outcome. On a valid close, advances to
+// PhaseConfirm (fetching topic attributes in parallel).
 func (c *Component) HandleEditorClosed(h Host, msg EditorClosedMsg) tea.Cmd {
 	s := &c.Publish
-	if s.bodyPath == "" || msg.Path != s.bodyPath {
+	res := s.editor.Close(msg.Path, msg.Err, editbuf.StripErrorBlock)
+	switch res.Kind {
+	case editbuf.ResultStale:
 		return nil
-	}
-	if msg.Err != nil {
-		h.SetStatus("SNS: editor failed — " + msg.Err.Error())
+	case editbuf.ResultEditorErr:
+		h.SetStatus("SNS: editor failed — " + res.Err.Error())
 		c.ClosePublish(h)
 		return nil
-	}
-	raw, err := os.ReadFile(msg.Path)
-	if err != nil {
+	case editbuf.ResultReadErr:
 		h.SetStatus("SNS: could not read body file")
 		c.ClosePublish(h)
 		return nil
-	}
-	body := strings.TrimSpace(editbuf.StripErrorBlock(string(raw)))
-	if body == "" {
+	case editbuf.ResultEmpty:
 		c.ClosePublish(h)
 		h.SetStatus("SNS publish: cancelled (empty body)")
 		return nil
 	}
-	s.body = body
+	s.body = strings.TrimSpace(res.Body)
 	s.Phase = PhaseConfirm
 	// Fetch topic attributes for the subscriber count in the confirm step.
 	return FetchAttrsCmd(c.Session.Attributer, s.Gen, s.TopicARN)
@@ -258,16 +253,16 @@ func (c *Component) submitForm(h Host) tea.Cmd {
 	}
 
 	// Move to the editor phase: write a stub body to a temp file.
-	stub := ""
-	path, err := editbuf.WriteTempFile("sns-publish", stub)
+	cmd, err := s.editor.Open("sns-publish", "", func(path string, execErr error) tea.Msg {
+		return EditorClosedMsg{Path: path, Err: execErr}
+	})
 	if err != nil {
 		h.SetStatus("SNS: could not create body temp file: " + err.Error())
 		c.ClosePublish(h)
 		return nil
 	}
-	s.bodyPath = path
 	s.Phase = PhaseEditor
-	return EditorCmd(path)
+	return cmd
 }
 
 func (c *Component) updateConfirm(h Host, msg tea.Msg) tea.Cmd {
@@ -341,14 +336,6 @@ func buildParamForm(isFIFO bool) form.Model {
 		)
 	}
 	return form.New(specs)
-}
-
-// removeSNSTemp removes the temp file only if it is a known sns-publish temp
-// (prefix "a1s-sns-publish-"). This guards against cleaning up unrelated files.
-func removeSNSTemp(path string) {
-	if strings.Contains(path, "a1s-sns-publish-") {
-		_ = os.Remove(path)
-	}
 }
 
 // PublishView renders the publish modal body. It is consumed by the
