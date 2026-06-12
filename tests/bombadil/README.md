@@ -19,12 +19,23 @@ The project guidance and upstream manual live under `docs/testing/bombadil/`.
 
 ## Current Bombadil Constraint
 
-Terminal specs require a source-built/newer `bombadil` binary with
-`terminal test --specification` support. The npm package is still useful for
+Terminal specs require a source-built `bombadil` binary with
+`terminal test --specification` support — that interface is unreleased and
+exists only on upstream `main`, so no tagged release asset works (v0.5.0's
+`terminal test` has no `--specification`). The npm package is still useful for
 TypeScript definitions, but `npm run` puts `node_modules/.bin` before the normal
 `PATH`, so the wrapper scripts deliberately skip `node_modules/.bin/bombadil`.
 Set `BOMBADIL_BIN=/absolute/path/to/bombadil` if the resolver finds the wrong
 binary.
+
+There is also an **upper bound**: the binary must be built from a commit at or
+before bombadil `#188` (`410f091f`, 2026-06-05). Bombadil `#190` (2026-06-10)
+reworked the terminal `State` from `rows: string[]` into a styled cell grid,
+which the `@antithesishq/bombadil@0.5.0` npm runtime these specs import cannot
+process (it fails with `cannot convert 'null' or 'undefined' to object`). The CI
+lanes pin that rev via `BOMBADIL_REV`. To move past `#190`, bump the npm package
+and update `types/bombadil-terminal.d.ts` + `lib/extractors.ts` to the new model
+together.
 
 The wrappers build `a1s` first and pass Bombadil an absolute executable path.
 Manual testing showed that `go run ./cmd/a1s` and relative executable paths can

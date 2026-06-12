@@ -26,11 +26,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
-    # Pinned upstream main commit that carries the unreleased
-    # `terminal test --specification` interface our specs require. Bump to pick
-    # up upstream terminal fixes; keep it a commit present in bombadil.cachix.org.
+    # Pinned upstream main commit (#188, 2026-06-05): the last main rev before
+    # bombadil #190 reworked the terminal State into a styled cell grid. It
+    # carries the unreleased `terminal test --specification` interface our specs
+    # need while still emitting `rows: string[]` State, matching the
+    # @antithesishq/bombadil@0.5.0 npm runtime the specs import. Do NOT bump past
+    # #190 without also upgrading the npm package + tests/bombadil type shim +
+    # extractors to the new cell-grid model. Keep it a commit in bombadil.cachix.org.
     env:
-      BOMBADIL_REV: 7f565809d0760fdae427a5570ee45e6bdbf22896
+      BOMBADIL_REV: 410f091fadfbb198f78e33bc9028cb870577f275
 
     steps:
       - name: Check out
