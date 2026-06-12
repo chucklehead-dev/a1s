@@ -7,8 +7,9 @@
 // Source layout: this file owns the persisted type definitions and the small
 // derived predicates on them. Defaults live in defaults.go, settings
 // resolution in settings.go, config.yaml persistence in store.go, the scope
-// index in contexts.go, and the credential value types, store, and
-// encryption in creds.go, credstore.go, and credcrypto.go.
+// index in contexts.go (tag-scope indexing in tag_scope_index.go), and the
+// credential value types, store, and encryption in creds.go, credstore.go,
+// and credcrypto.go.
 package config
 
 import (
