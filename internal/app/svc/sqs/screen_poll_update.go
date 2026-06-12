@@ -14,7 +14,6 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"github.com/chucklehead-dev/a1s/internal/tui/form"
 )
 
@@ -114,14 +113,15 @@ func (c *Component) openProduce(h Host) tea.Cmd {
 			"# GroupID: <message-group-id>  (required for FIFO)\n" +
 			"# DedupID: <dedup-id>           (optional; empty = content-based)\n\n"
 	}
-	path, err := editbuf.WriteTempFile("sqs-produce", stub)
+	cmd, err := s.editor.Open("sqs-produce", stub, func(path string, execErr error) tea.Msg {
+		return EditorClosedMsg{Path: path, Err: execErr}
+	})
 	if err != nil {
 		h.SetStatus("SQS produce: could not create temp file — " + err.Error())
 		return nil
 	}
-	s.producePath = path
 	s.Phase = PhaseProduce
-	return EditorCmd(path)
+	return cmd
 }
 
 // HelpBindings reports the surface's live key help for the footer.

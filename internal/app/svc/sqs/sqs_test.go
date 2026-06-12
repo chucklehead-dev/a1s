@@ -7,6 +7,8 @@ package sqs_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -508,4 +510,113 @@ func TestProduceRebindHonoredInModal(t *testing.T) {
 	if cmd == nil {
 		t.Error("produce open should return the editor command")
 	}
+}
+
+// produceTempFile locates the single live sqs-produce temp file under dir.
+func produceTempFile(t *testing.T, dir string) string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, "a1s-sqs-produce-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 1 {
+		t.Fatalf("want exactly 1 produce temp file, found %v", matches)
+	}
+	return matches[0]
+}
+
+// TestProduceRoundTripSendsAndCleansUp drives the full produce leg: '+' seeds
+// the editor temp file, the simulated editor exit sends the saved body, and
+// the temp file is removed (the pre-refactor flow leaked it).
+func TestProduceRoundTripSendsAndCleansUp(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	sender := &fakeSender{}
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	c := newComponent(&fakePoller{messages: msgs}, &fakeConsumer{}, sender, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+
+	if cmd := c.UpdatePoll(h, kp("+")); cmd == nil {
+		t.Fatal("'+' did not return the editor command")
+	}
+	if c.Poll.Phase != sqs.PhaseProduce {
+		t.Fatalf("phase = %v, want PhaseProduce", c.Poll.Phase)
+	}
+	path := produceTempFile(t, dir)
+	if err := os.WriteFile(path, []byte("hello queue\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := c.HandleEditorClosed(h, sqs.EditorClosedMsg{Path: path})
+	if cmd == nil {
+		t.Fatal("editor close with a body should return the send command")
+	}
+	collectMsgs(t, cmd) // run the batched SetBusy + SendCmd
+	if len(sender.bodies) != 1 || sender.bodies[0] != "hello queue" {
+		t.Errorf("sent bodies = %v, want the trimmed editor body", sender.bodies)
+	}
+	if c.Poll.Phase != sqs.PhaseResults {
+		t.Errorf("phase = %v, want PhaseResults after close", c.Poll.Phase)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("produce temp file %s not cleaned up (stat err=%v)", path, err)
+	}
+}
+
+// TestProduceEmptyBodyCancelsAndCleansUp verifies the empty-buffer cancel
+// gesture: status notes the cancel, nothing is sent, the temp file is removed.
+func TestProduceEmptyBodyCancelsAndCleansUp(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	sender := &fakeSender{}
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	c := newComponent(&fakePoller{messages: msgs}, &fakeConsumer{}, sender, &fakeRedriver{})
+	h := &fakeHost{}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+	c.UpdatePoll(h, kp("+"))
+	path := produceTempFile(t, dir)
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if cmd := c.HandleEditorClosed(h, sqs.EditorClosedMsg{Path: path}); cmd != nil {
+		t.Error("empty body should not return a send command")
+	}
+	if len(sender.bodies) != 0 {
+		t.Errorf("empty body sent anyway: %v", sender.bodies)
+	}
+	if !containsAny(h.status, "cancelled") {
+		t.Errorf("status = %q, want an empty-body cancel note", h.status)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("produce temp file %s not cleaned up (stat err=%v)", path, err)
+	}
+
+	// A stale (already-consumed) close is dropped silently.
+	h.status = ""
+	if cmd := c.HandleEditorClosed(h, sqs.EditorClosedMsg{Path: path}); cmd != nil || h.status != "" {
+		t.Error("stale editor close was not dropped")
+	}
+}
+
+// collectMsgs executes a command tree (batches included) and returns the
+// messages produced.
+func collectMsgs(t *testing.T, cmd tea.Cmd) []tea.Msg {
+	t.Helper()
+	if cmd == nil {
+		return nil
+	}
+	var out []tea.Msg
+	switch msg := cmd().(type) {
+	case tea.BatchMsg:
+		for _, sub := range msg {
+			out = append(out, collectMsgs(t, sub)...)
+		}
+	default:
+		out = append(out, msg)
+	}
+	return out
 }
