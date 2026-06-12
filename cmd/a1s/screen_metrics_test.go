@@ -86,7 +86,15 @@ func TestMetricsLoadAppliesSeries(t *testing.T) {
 	m := browsingMetrics(t, "AWS::Lambda::Function", getter)
 	// OpenPane returns the batched load cmd directly (openMetrics wraps it in a
 	// SetBusy batch); run it and feed the result.
-	load := m.metrics.OpenPane(getter, m.metrics.Session.MetricLimiter, m.detailRateKeyForScope(m.browseScope()), "AWS::Lambda::Function", "bucket-alpha")
+	load := m.metrics.OpenPane(metrics.OpenParams{
+		Getter:     getter,
+		Limiter:    m.metrics.Session.MetricLimiter,
+		RateKey:    m.detailRateKeyForScope(m.browseScope()),
+		Views:      m.metricsCatalog().ViewsForType("AWS::Lambda::Function"),
+		Target:     "bucket-alpha",
+		Identifier: "bucket-alpha",
+		TypeName:   "AWS::Lambda::Function",
+	})
 	if load == nil {
 		t.Fatal("OpenPane returned no load command")
 	}

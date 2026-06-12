@@ -78,6 +78,14 @@ type Config struct {
 	// Fetch tunes the paged-prefetch + detail fan-out behaviour of the resource
 	// browser. Zero fields fall back to defaultFetchConfig via FetchConfig().
 	Fetch FetchSettings `yaml:"fetch"`
+	// Metrics is the user-extensible metrics-pane section: per-type named views
+	// that override/extend the built-in catalog, and free-standing custom
+	// CloudWatch views opened with `:metrics <name>`. The zero value means
+	// "built-ins only" — the section never needs to exist, and runtime
+	// resolution is always built-ins ← this section, so an absent key (or an
+	// absent type within it) gets full built-in behavior. yaml.v3 (not viper)
+	// preserves the CloudFormation type-name key case.
+	Metrics MetricsSettings `yaml:"metrics,omitempty"`
 	// ReadOnly gates the AWS-mutating entry points (create/edit/delete) behind
 	// a status notice while leaving browsing, export, and prefetch untouched
 	// (those don't mutate AWS). The --readonly CLI flag overrides this value

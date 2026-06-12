@@ -1,0 +1,202 @@
+# Built-in metrics-pane catalog, the embedded defaults seeded into new configs
+# and merged under any user `metrics:` section at runtime (built-ins <- user).
+# Each type ships exactly one view named "default"; dimension values are
+# literal-with-{token} templates (see docs/CONFIGURATION.md, Metrics).
+#
+# Edit this file to change the shipped catalog; a unit test
+# (TestDefaultMetricsResolveClean) asserts it parses and resolves warning-free.
+metrics:
+  views:
+    AWS::Lambda::Function:
+      - name: default
+        namespace: AWS/Lambda
+        charts:
+          - label: Invocations
+            metric: Invocations
+            stat: Sum
+            dimensions:
+              FunctionName: "{identifier}"
+          - label: Errors
+            metric: Errors
+            stat: Sum
+            dimensions:
+              FunctionName: "{identifier}"
+          - label: Duration
+            metric: Duration
+            stat: Average
+            dimensions:
+              FunctionName: "{identifier}"
+          - label: Throttles
+            metric: Throttles
+            stat: Sum
+            dimensions:
+              FunctionName: "{identifier}"
+    AWS::DynamoDB::Table:
+      - name: default
+        namespace: AWS/DynamoDB
+        charts:
+          - label: Read capacity
+            metric: ConsumedReadCapacityUnits
+            stat: Sum
+            dimensions:
+              TableName: "{identifier}"
+          - label: Write capacity
+            metric: ConsumedWriteCapacityUnits
+            stat: Sum
+            dimensions:
+              TableName: "{identifier}"
+          - label: Throttled requests
+            metric: ThrottledRequests
+            stat: Sum
+            dimensions:
+              TableName: "{identifier}"
+          - label: Conditional check fails
+            metric: ConditionalCheckFailedRequests
+            stat: Sum
+            dimensions:
+              TableName: "{identifier}"
+    AWS::SQS::Queue:
+      - name: default
+        namespace: AWS/SQS
+        charts:
+          - label: Messages sent
+            metric: NumberOfMessagesSent
+            stat: Sum
+            dimensions:
+              QueueName: "{queue-name}"
+          - label: Messages received
+            metric: NumberOfMessagesReceived
+            stat: Sum
+            dimensions:
+              QueueName: "{queue-name}"
+          - label: Visible messages
+            metric: ApproximateNumberOfMessagesVisible
+            stat: Average
+            dimensions:
+              QueueName: "{queue-name}"
+          - label: Oldest message age
+            metric: ApproximateAgeOfOldestMessage
+            stat: Maximum
+            dimensions:
+              QueueName: "{queue-name}"
+    AWS::SNS::Topic:
+      - name: default
+        namespace: AWS/SNS
+        charts:
+          - label: Published
+            metric: NumberOfMessagesPublished
+            stat: Sum
+            dimensions:
+              TopicName: "{arn-final-segment}"
+          - label: Delivered
+            metric: NumberOfNotificationsDelivered
+            stat: Sum
+            dimensions:
+              TopicName: "{arn-final-segment}"
+          - label: Failed
+            metric: NumberOfNotificationsFailed
+            stat: Sum
+            dimensions:
+              TopicName: "{arn-final-segment}"
+    AWS::EC2::Instance:
+      - name: default
+        namespace: AWS/EC2
+        charts:
+          - label: CPU utilization
+            metric: CPUUtilization
+            stat: Average
+            dimensions:
+              InstanceId: "{identifier}"
+          - label: Network in
+            metric: NetworkIn
+            stat: Sum
+            dimensions:
+              InstanceId: "{identifier}"
+          - label: Network out
+            metric: NetworkOut
+            stat: Sum
+            dimensions:
+              InstanceId: "{identifier}"
+          - label: Status check failed
+            metric: StatusCheckFailed
+            stat: Maximum
+            dimensions:
+              InstanceId: "{identifier}"
+    AWS::RDS::DBInstance:
+      - name: default
+        namespace: AWS/RDS
+        charts:
+          - label: CPU utilization
+            metric: CPUUtilization
+            stat: Average
+            dimensions:
+              DBInstanceIdentifier: "{identifier}"
+          - label: Connections
+            metric: DatabaseConnections
+            stat: Average
+            dimensions:
+              DBInstanceIdentifier: "{identifier}"
+          - label: Freeable memory
+            metric: FreeableMemory
+            stat: Average
+            dimensions:
+              DBInstanceIdentifier: "{identifier}"
+          - label: Read IOPS
+            metric: ReadIOPS
+            stat: Average
+            dimensions:
+              DBInstanceIdentifier: "{identifier}"
+    AWS::ECS::Service:
+      - name: default
+        namespace: AWS/ECS
+        charts:
+          - label: CPU utilization
+            metric: CPUUtilization
+            stat: Average
+            dimensions:
+              ClusterName: "{ecs-cluster}"
+              ServiceName: "{ecs-service}"
+          - label: Memory utilization
+            metric: MemoryUtilization
+            stat: Average
+            dimensions:
+              ClusterName: "{ecs-cluster}"
+              ServiceName: "{ecs-service}"
+    AWS::ElasticLoadBalancingV2::LoadBalancer:
+      - name: default
+        namespace: AWS/ApplicationELB
+        charts:
+          - label: Request count
+            metric: RequestCount
+            stat: Sum
+            dimensions:
+              LoadBalancer: "{alb-id}"
+          - label: 5XX (target)
+            metric: HTTPCode_Target_5XX_Count
+            stat: Sum
+            dimensions:
+              LoadBalancer: "{alb-id}"
+          - label: Target response time
+            metric: TargetResponseTime
+            stat: Average
+            dimensions:
+              LoadBalancer: "{alb-id}"
+          - label: Active connections
+            metric: ActiveConnectionCount
+            stat: Sum
+            dimensions:
+              LoadBalancer: "{alb-id}"
+    AWS::Logs::LogGroup:
+      - name: default
+        namespace: AWS/Logs
+        charts:
+          - label: Incoming bytes
+            metric: IncomingBytes
+            stat: Sum
+            dimensions:
+              LogGroupName: "{identifier}"
+          - label: Incoming events
+            metric: IncomingLogEvents
+            stat: Sum
+            dimensions:
+              LogGroupName: "{identifier}"

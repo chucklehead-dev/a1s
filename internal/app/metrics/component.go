@@ -27,16 +27,21 @@ type Component struct {
 // Session carries the cluster's construction-stable dependencies.
 // MetricLimiter is the single GetMetricData pacing source, keyed per
 // credential+region — the pane is handed this pointer, never its own limiter.
+// Catalog is the resolved metrics catalog (built-ins merged with the user's
+// config section); it is construction-stable in v1 (no in-app config mutation
+// re-resolves it yet — cheap to rebuild when that lands).
 type Session struct {
 	Keys          keys.Map
 	Styles        theme.Styles
 	MetricLimiter *fetch.KeyedLimiter
+	Catalog       Catalog
 }
 
 // Options are Component construction inputs; all construction-stable.
 type Options struct {
-	Keys   keys.Map
-	Styles theme.Styles
+	Keys    keys.Map
+	Styles  theme.Styles
+	Catalog Catalog
 }
 
 func New(o Options) Component {
@@ -46,6 +51,7 @@ func New(o Options) Component {
 			Keys:          o.Keys,
 			Styles:        o.Styles,
 			MetricLimiter: fetch.NewKeyedLimiter(MetricRatePerSecond, MetricBurst),
+			Catalog:       o.Catalog,
 		},
 	}
 }
