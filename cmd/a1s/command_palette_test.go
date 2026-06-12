@@ -11,7 +11,7 @@ import (
 // exactly the set config.ScopeIndex has always been given (resource-type
 // aliases must not shadow them).
 func TestBuiltinCommandTableConsistency(t *testing.T) {
-	wantReserved := []string{"credentials", "creds", "scope", "scopes", "aliases", "changes", "alias", "theme", "skin", "q!"}
+	wantReserved := []string{"credentials", "creds", "scope", "scopes", "aliases", "changes", "alias", "theme", "skin", "metrics", "q!"}
 	if got := builtinCommandAliases(); !reflect.DeepEqual(got, wantReserved) {
 		t.Fatalf("builtinCommandAliases() = %v, want %v", got, wantReserved)
 	}

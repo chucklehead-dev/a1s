@@ -159,6 +159,8 @@ func (s *resourceTypeScreen) confirmCommandText(m *model, text string) (tea.Cmd,
 		return s.createResourceTypeAlias(m, intent.alias, intent.typeName), true
 	case commandPaletteThemeIntent:
 		return s.applyThemeCommand(m, intent.skin), true
+	case commandPaletteMetricsIntent:
+		return s.openCustomMetricsCommand(m, intent.metricsView), true
 	case commandPaletteTargetIntent:
 		cmd, ok := m.activateTarget(intent.target, intent.typeName, true)
 		if !ok {
@@ -195,6 +197,18 @@ func (s *resourceTypeScreen) applyThemeCommand(m *model, name string) tea.Cmd {
 	s.refreshPromptCompletions(m)
 	m.status = "theme set to " + name
 	return nil
+}
+
+// openCustomMetricsCommand opens a custom metric view (:metrics <name>): close
+// the prompt overlay so the pane shows, then delegate to the model. The model
+// sets the overlay (or a status hint on refusal/unknown name).
+func (s *resourceTypeScreen) openCustomMetricsCommand(m *model, name string) tea.Cmd {
+	if m.overlay != overlayNone {
+		m.closeOverlay()
+	}
+	s.prompt.SetValue("")
+	s.refreshPromptCompletions(m)
+	return m.openCustomMetrics(name)
 }
 
 func (s *resourceTypeScreen) createResourceTypeAlias(m *model, alias, typeName string) tea.Cmd {

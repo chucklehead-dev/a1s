@@ -228,3 +228,96 @@ func TestMetricsSingleViewTabNoOp(t *testing.T) {
 		t.Fatalf("single-view tab changed the view to %q", m.metrics.Pane.CurrentView().Name)
 	}
 }
+
+// withCustomMetricsView installs a resolved catalog with one custom view
+// "health" that uses a literal dimension (so it resolves against any scope).
+func withCustomMetricsView(t *testing.T, m model, getter awsclient.MetricsGetter) model {
+	t.Helper()
+	user := config.MetricsSettings{
+		Custom: map[string]config.MetricView{
+			"health": {
+				Range: "24h",
+				Charts: []config.MetricChart{
+					{Label: "API 5XX", Namespace: "AWS/ApiGateway", Metric: "5XXError", Stat: "Sum", Dimensions: map[string]string{"ApiName": "payments-api"}},
+				},
+			},
+		},
+	}
+	cat, warnings := metrics.Resolve(config.DefaultMetrics(), user)
+	if len(warnings) != 0 {
+		t.Fatalf("unexpected resolve warnings: %v", warnings)
+	}
+	m.metrics.Session.Catalog = cat
+	m.providers.metrics = func(*awsSession) metricsGetter { return getter }
+	return m
+}
+
+func TestOpenCustomMetricsView(t *testing.T) {
+	m := withCustomMetricsView(t, browsingWithRows(t), &fakeMetricsGetter{})
+	cmd := m.openCustomMetrics("health")
+	if cmd == nil {
+		t.Fatal("openCustomMetrics returned no load command")
+	}
+	if m.overlay != overlayMetrics {
+		t.Fatalf("overlay = %v, want overlayMetrics", m.overlay)
+	}
+	if m.metrics.Pane.Target != "health" {
+		t.Fatalf("pane target = %q, want the view name", m.metrics.Pane.Target)
+	}
+	if m.metrics.Pane.TypeName != "" {
+		t.Fatalf("custom view should carry no type name, got %q", m.metrics.Pane.TypeName)
+	}
+	if got := m.metrics.Pane.Range().Label; got != "24h" {
+		t.Fatalf("custom view opens at %q, want its 24h range", got)
+	}
+	if n := len(m.metrics.Pane.Charts); n != 1 {
+		t.Fatalf("custom view has %d charts, want 1", n)
+	}
+}
+
+func TestOpenCustomMetricsRefusesGroupScope(t *testing.T) {
+	m := withCustomMetricsView(t, browsingWithRows(t), &fakeMetricsGetter{})
+	// Make the active scope a group: custom views need a single region.
+	m.activeGroupScopeID = "all-prod"
+	cmd := m.openCustomMetrics("health")
+	if cmd != nil {
+		t.Fatal("expected no command when refusing a group scope")
+	}
+	if m.overlay == overlayMetrics {
+		t.Fatal("group scope must not open the metrics pane")
+	}
+	if m.status == "" {
+		t.Error("group-scope refusal should set a status hint")
+	}
+}
+
+func TestOpenCustomMetricsUnknownName(t *testing.T) {
+	m := withCustomMetricsView(t, browsingWithRows(t), &fakeMetricsGetter{})
+	cmd := m.openCustomMetrics("nope")
+	if cmd != nil {
+		t.Fatal("unknown view should not load")
+	}
+	if m.overlay == overlayMetrics {
+		t.Fatal("unknown view must not open the pane")
+	}
+	if m.status == "" {
+		t.Error("unknown view should set a status hint")
+	}
+}
+
+func TestResolveMetricsCommandGrammar(t *testing.T) {
+	m := withCustomMetricsView(t, browsingWithRows(t), &fakeMetricsGetter{})
+	// Bare :metrics lists usage (error intent with the listing).
+	if got := resolveMetricsCommand(&m, []string{"metrics"}); got.kind != commandPaletteErrorIntent {
+		t.Errorf("bare :metrics kind = %v, want error/usage", got.kind)
+	}
+	// :metrics health is a metrics intent carrying the name.
+	got := resolveMetricsCommand(&m, []string{"metrics", "health"})
+	if got.kind != commandPaletteMetricsIntent || got.metricsView != "health" {
+		t.Errorf(":metrics health = %#v, want metrics intent for health", got)
+	}
+	// Too many args is an error.
+	if got := resolveMetricsCommand(&m, []string{"metrics", "a", "b"}); got.kind != commandPaletteErrorIntent {
+		t.Errorf(":metrics a b kind = %v, want error", got.kind)
+	}
+}

@@ -87,3 +87,59 @@ func (m *model) metricsHelpBindings() []key.Binding {
 	}
 	return nil
 }
+
+// openCustomMetrics opens a free-standing custom metric view (`:metrics
+// <name>`) against the active REGION scope. A custom view is one batched call
+// for one target, so a group scope is refused with a status hint (fanning one
+// view across members would break the one-batched-call invariant and the
+// single-target pane model). An unknown view name lists the configured set.
+func (m *model) openCustomMetrics(name string) tea.Cmd {
+	view, ok := m.metricsCatalog().Custom(name)
+	if !ok {
+		m.status = "⚠ unknown metric view: " + name + " — " + metricsCommandUsage(m)
+		return nil
+	}
+	scope, ok := m.activeRegionMetricsScope()
+	if !ok {
+		m.status = "⚠ custom metric views need a region scope — switch scope first"
+		return nil
+	}
+	getter, err := m.metricsGetterForScope(scope)
+	if err != nil {
+		m.showErrorModal("Could not open metrics", err, m.resourceErrorFields("GetMetricData", name, scope)...)
+		return nil
+	}
+	load := m.metrics.OpenPane(metrics.OpenParams{
+		Getter:  getter,
+		Limiter: m.metrics.Session.MetricLimiter,
+		RateKey: m.detailRateKeyForScope(scope),
+		Views:   []metrics.ResolvedView{view},
+		Target:  name,
+		// A custom view has no row identifier — only scope tokens resolve.
+		Scope: m.metricsScopeTokens(scope),
+	})
+	m.setOverlay(overlayMetrics)
+	m.status = ""
+	if load == nil {
+		// Every chart's dimensions failed to resolve — pane shows the
+		// explanatory state without a call.
+		return nil
+	}
+	return tea.Batch(m.SetBusy(true), load)
+}
+
+// activeRegionMetricsScope returns the active scope as a region browse scope,
+// reporting ok=false when the active scope is a group (or none) — custom views
+// run against a single region only.
+func (m *model) activeRegionMetricsScope() (browseScope, bool) {
+	if m.activeGroupScopeID != "" {
+		return browseScope{}, false
+	}
+	if m.activeRegionScope != nil {
+		return resourceContextBrowseScope(m.activeRegionScope.ID()), true
+	}
+	if m.browseRegionScopeID != "" {
+		return resourceContextBrowseScope(m.browseRegionScopeID), true
+	}
+	return browseScope{}, false
+}

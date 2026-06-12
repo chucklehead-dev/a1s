@@ -85,6 +85,18 @@ func init() {
 			},
 		},
 		{
+			name: "metrics",
+			resolve: func(s *resourceTypeScreen, m *model, fields []string) commandPaletteIntent {
+				return resolveMetricsCommand(m, fields)
+			},
+			// Selecting the bare palette row can't supply a name; list the
+			// configured custom views instead.
+			run: func(m *model) tea.Cmd {
+				m.status = metricsCommandUsage(m)
+				return nil
+			},
+		},
+		{
 			name: "q!",
 			run:  func(m *model) tea.Cmd { return tea.Quit },
 		},
@@ -126,17 +138,19 @@ const (
 	commandPaletteTargetIntent
 	commandPaletteCreateAliasIntent
 	commandPaletteThemeIntent
+	commandPaletteMetricsIntent
 	commandPaletteErrorIntent
 )
 
 type commandPaletteIntent struct {
-	kind     commandPaletteIntentKind
-	command  string
-	typeName string
-	alias    string
-	skin     string
-	target   config.ScopeRef
-	status   string
+	kind        commandPaletteIntentKind
+	command     string
+	typeName    string
+	alias       string
+	skin        string
+	metricsView string
+	target      config.ScopeRef
+	status      string
 }
 
 func (s *resourceTypeScreen) resolveCommandText(m *model, text string) commandPaletteIntent {
@@ -231,6 +245,30 @@ func resolveThemeCommand(m *model, fields []string) commandPaletteIntent {
 // the built-ins plus the user themes/ directory.
 func themeCommandUsage(m *model) string {
 	return "theme <name> — available: " + strings.Join(availableSkinNames(themesDirForStore(m.store)), ", ")
+}
+
+// resolveMetricsCommand owns the :metrics argument grammar (mirrors :theme):
+// bare lists the configured custom views, one argument opens that view, more is
+// an error.
+func resolveMetricsCommand(m *model, fields []string) commandPaletteIntent {
+	switch len(fields) {
+	case 1:
+		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: metricsCommandUsage(m)}
+	case 2:
+		return commandPaletteIntent{kind: commandPaletteMetricsIntent, metricsView: fields[1]}
+	default:
+		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ metrics command expects: metrics <view-name>"}
+	}
+}
+
+// metricsCommandUsage doubles as the :metrics listing — the configured custom
+// view names. With none configured it says so.
+func metricsCommandUsage(m *model) string {
+	names := m.metricsCatalog().CustomNames()
+	if len(names) == 0 {
+		return "metrics <name> — no custom metric views configured (add metrics.custom in config.yaml)"
+	}
+	return "metrics <name> — available: " + strings.Join(names, ", ")
 }
 
 func currentResourceListType(m *model) (string, bool) {
