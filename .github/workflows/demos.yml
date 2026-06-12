@@ -5,12 +5,20 @@
 # manual dispatch. docs/demo/** is deliberately NOT a trigger path so the
 # rolling PR's own merge never re-triggers a recording.
 #
+# Recording is sharded across parallel runners: each shard starts its own
+# deterministic worlds (they are in-memory and regenerated per run, so
+# per-shard worlds are free) and records a subset of tapes via
+# record-all.sh's tape arguments. Tapes are NOT recorded concurrently on a
+# single runner — vhs rendering (ttyd + headless Chromium + ffmpeg) is
+# wall-clock-timing sensitive and CPU contention produces glitched frames.
+#
 # Publishing is a ROLLING PR, never a direct commit to main: GIFs are the
 # README's hero content and VHS renders via a headless browser — a glitched
-# frame must pass one human glance before it ships. peter-evans/create-pull-
-# request upserts the bot/demos branch + PR idempotently; merging it is the
-# review. (PRs created with GITHUB_TOKEN intentionally don't trigger other
-# workflows — fine for GIF-only diffs.)
+# frame must pass one human glance before it ships. The publish job fans in
+# each shard's GIF artifacts, then peter-evans/create-pull-request upserts
+# the bot/demos branch + PR idempotently; merging it is the review. (PRs
+# created with GITHUB_TOKEN intentionally don't trigger other workflows —
+# fine for GIF-only diffs.)
 #
 # Recording is fully hermetic: the tapes run against the deterministic
 # testworld mock (no AWS, no credentials, no secrets). Fonts: the tapes set
@@ -40,9 +48,31 @@ permissions:
 
 jobs:
   record:
-    name: Re-record demo GIFs
+    name: Record (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each shard records on its own runner against its own worlds, so
+        # only within-shard order matters — record-all.sh replays its
+        # canonical tape order for whatever subset it is given. The tapes
+        # that mutate shared state (aliases persists config edits; mutate
+        # and sqs-produce write into the demo world — see record-all.sh)
+        # stay together in one shard so they still record after that
+        # shard's read-only tapes. Rebalance freely as tapes are added, but
+        # keep those three together and after any read-only shared-world
+        # tapes in their shard.
+        shard:
+          - name: browse
+            tapes: browse theme streams events-columns help
+          - name: services
+            tapes: metrics metrics-custom invoke s3 kinesis
+          - name: pickers
+            tapes: dynamodb sqs scopes sso picker-filter edit-cancel
+          - name: mutating
+            tapes: tags aliases mutate sqs-produce related
 
     steps:
       - name: Check out
@@ -64,19 +94,53 @@ jobs:
           go install github.com/charmbracelet/vhs@latest
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
-      - name: Record all tapes
-        run: tests/vhs/record-all.sh
+      - name: Record shard tapes
+        run: tests/vhs/record-all.sh ${{ matrix.shard.tapes }}
 
       # Recording logs + frames help diagnose a failed or glitched tape.
       - name: Upload recording diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: vhs-diagnostics
+          name: vhs-diagnostics-${{ matrix.shard.name }}
           path: |
             .tmp/vhs-demo/**/*.log
             tests/vhs/.demo-env.sh
           if-no-files-found: ignore
+
+      # Stage only this shard's GIFs: docs/demo also holds the checked-in
+      # GIFs of every other shard's tapes, and uploading those would race
+      # the fresh recordings at download time (merge-multiple last-wins).
+      - name: Stage recorded GIFs
+        run: |
+          mkdir -p .tmp/shard-gifs
+          for tape in ${{ matrix.shard.tapes }}; do
+            cp "docs/demo/$tape.gif" .tmp/shard-gifs/
+          done
+
+      - name: Upload recorded GIFs
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-gifs-${{ matrix.shard.name }}
+          path: .tmp/shard-gifs/*.gif
+          if-no-files-found: error
+
+  publish:
+    name: Open or update the rolling demos PR
+    needs: record
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Collect shard GIFs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: demo-gifs-*
+          path: docs/demo
+          merge-multiple: true
 
       # Upserts bot/demos + the rolling PR only when the GIFs actually
       # changed; no-op (and auto-closes a stale PR) when they didn't.
