@@ -41,6 +41,9 @@ func (m *model) scopeWatchTargets() []streams.WatchTarget {
 				Limiter:  m.streams.Session.TrailLimiter,
 				RateKey:  m.detailRateKeyForScope(resourceContextBrowseScope(rt.ID())),
 			},
+			// The ALARM-count badge rides the same lifecycle: armed with the
+			// watch, re-polled each cycle, cleared on scope switch/teardown.
+			Alarms: m.alarmCounterForRuntime(rt),
 		})
 	}
 	return targets

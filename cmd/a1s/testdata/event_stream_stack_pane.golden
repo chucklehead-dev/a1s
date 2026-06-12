@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <r>      refresh                                
+Credential: sdk                                     <ctrl+s> save                                   
+Account:    Production [111111111111]                                                               
+Region:     us-east-1                                                                               
+┌───────────────────────────────────────────── events ─────────────────────────────────────────────┐
+│stack-events(bucket-alpha)[1d] 4 events                                                           │
+│ Timestamp            Logical ID          Status                                                  │
+│ 2026-06-10 09:30:00  bucket-alpha        CREATE_IN_PROGRESS                                      │
+│ 2026-06-10 09:32:00  AppBucket           CREATE_COMPLETE                                         │
+│ 2026-06-10 09:35:00  AppFunction         CREATE_FAILED                                           │
+│ 2026-06-10 09:36:00  bucket-alpha        ROLLBACK_IN_PROGRESS                                    │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <AWS::CloudFormation::Stack>    <events>                                                           
+↑/k up • ↓/j down • enter peek • esc back • ? help                                                  

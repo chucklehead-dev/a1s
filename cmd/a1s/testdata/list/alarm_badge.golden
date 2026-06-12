@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <shift+h> history       <e>       edit          
+Credential: sdk                                     <shift+m> metrics       <ctrl+d>  delete        
+Account:    Production [111111111111]               <!>       ssm session   <ctrl+r>  refresh       
+Region:     us-east-1                               <+>       create        <c>       columns       
+┌─────────────────────────────────────── instance(east)[3] ────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket-beta     arn:aws:s3:::bucket-beta                                                         │
+│ bucket-gamma                                                                                     │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│3 loaded                                                                                          │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <AWS::EC2::Instance>                                                                     ▲ 2 alarms
+↑/↓/←/→ h/j/k/l scroll • enter select • esc back • : command • / filter • 1-0 sort • space mark …   

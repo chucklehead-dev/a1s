@@ -315,7 +315,7 @@ contract LambdaApi {
 ------------------------------------------------------------
 
 enum AliasOwnerKind { region_scope_alias | group_scope_alias | tag_scope_alias }
-enum BuiltInCommand { credentials | scope | aliases | types | alias | changes | find | quit }
+enum BuiltInCommand { credentials | scope | aliases | types | alias | changes | alarms | find | quit }
 enum ResourceTypeDeprecation { live | deprecated | unknown }
 enum CredentialChallengeKind { mfa | expired_sso | refresh }
 enum CredentialProviderKind { sdk | sso_registration | sso_role | assumed_role }
@@ -325,7 +325,7 @@ enum DeleteFailureDecision { abort | retry | continue }
 enum TagOperation { set_value | remove }
 enum ExportColumnMode { shown_columns | all_properties }
 enum ExportFormat { jsonl | csv | sqlite | duckdb }
-enum EventStreamKind { logs | history }
+enum EventStreamKind { logs | history | stack_events | alarms }
 enum SsmSessionKind { shell | port_forward }
 enum InstanceSessionStatus { choosing | confirming | starting | delegated | ended | failed | cancelled }
 enum LambdaInvocationStatus { editing | confirming | invoking | succeeded | failed | cancelled }
@@ -6072,6 +6072,170 @@ surface ECSIntegration {
         -- (SessionPluginExited). The two handoff types use the same plugin
         -- binary and the same six-element argv shape. The session channel
         -- is delegated; a1s never speaks the ssmmessages websocket protocol.
+}
+
+-- ==== Stream sources wave: CloudFormation stack events & CloudWatch alarms ====
+-- Two further sources through the SAME event-stream pane (zero pane
+-- redesign). Enter on an AWS::CloudFormation::Stack row drills into the
+-- stack's DescribeStackEvents history — the "enter drills into the type's
+-- primary surface" pattern Step Functions executions established. The
+-- :alarms command is the scope change watch's second companion: where
+-- :changes opens the scope's CloudTrail history, :alarms opens the scope's
+-- CloudWatch alarm state-transition history (DescribeAlarmHistory
+-- StateUpdate items, every group member region merged). An ALARM-count
+-- status badge ("▲ N alarms") rides the scope watch's lifecycle and
+-- cadence: armed (with an immediate poll) on scope activation, re-polled
+-- each jittered cycle, stale-guarded by the watch generation, cleared on
+-- scope switch/teardown.
+
+------------------------------------------------------------
+-- Stream Sources Wave Externals
+------------------------------------------------------------
+
+external entity CloudFormation {}
+
+external entity CloudWatch {}
+
+external entity Stack {
+    name: String
+    origin_scope: RegionScope
+}
+
+------------------------------------------------------------
+-- Stream Sources Wave Contracts
+------------------------------------------------------------
+
+-- The CloudFormation stack-events read behind the stack drill.
+contract CloudFormationStackEventsApi {
+    describe_stack_events: (region_scope: RegionScope, stack_name: String, page_token: String?) -> List<StreamEvent>
+
+    @invariant StackEventsArePollOnly
+        -- Stack events record what already happened; there is no follow
+        -- mode, only manual refresh and the pane's bounded windows.
+
+    @invariant StackEventWindowIsClientSide
+        -- describe_stack_events carries NO time parameters — it is
+        -- newest-first and token-paged only — so the pane window applies
+        -- client-side and the page chain stops as soon as a page reaches
+        -- events older than the window start.
+}
+
+-- The CloudWatch alarm reads behind the :alarms pane and the badge.
+contract CloudWatchAlarmsApi {
+    describe_alarm_history: (region_scope: RegionScope, window: EventWindow, page_token: String?) -> List<StreamEvent>
+    count_alarms_in_alarm: (region_scope: RegionScope) -> Integer
+
+    @invariant AlarmHistoryIsWindowBounded
+        -- Every describe_alarm_history call carries an explicit start/end
+        -- window and requests StateUpdate items only; the pane never issues
+        -- an unbounded read.
+
+    @invariant AlarmCountRidesWatchCadence
+        -- count_alarms_in_alarm is called once per member region per scope
+        -- watch cycle (plus one immediate poll when the watch arms) — the
+        -- watch cadence is the pacing; no separate keyed limiter exists or
+        -- is needed at one call per region per 60-120s.
+}
+
+------------------------------------------------------------
+-- Stream Sources Wave Rules
+------------------------------------------------------------
+
+rule OpenStackEvents {
+    when: OpenStackEvents(operator, stack)
+    ensures: EventStreamOpened(
+        kind: stack_events,
+        region_scope: stack.origin_scope,
+        target: stack.name
+    )
+
+    @guidance
+        -- Enter on an AWS::CloudFormation::Stack row feeds the stack's
+        -- DescribeStackEvents history into the shared event-stream pane:
+        -- Timestamp | Logical ID | Status rows, newest history opening at
+        -- the trail default window (1d). The status REASON is too long for
+        -- a cell; it rides the event's detail document, so the in-pane peek
+        -- (enter) shows it through the YAML machinery. The lister resolves
+        -- through the row's origin scope, like the trail/logs sources.
+}
+
+rule OpenScopeAlarms {
+    when: OpenScopeAlarms(operator)
+    requires: app.active_region_scope != null or app.active_group_scope != null
+    ensures: EventStreamOpened(
+        kind: alarms,
+        region_scope: app.active_region_scope,
+        target: active_scope_alias(app)
+    )
+
+    @guidance
+        -- The `alarms` built-in command opens the SAME event pane on the
+        -- active scope's alarm state-transition history: DescribeAlarmHistory
+        -- StateUpdate items, every group member region merged into one
+        -- time-ordered stream (Timestamp | Alarm | Summary; peek shows the
+        -- raw HistoryData JSON). Unlike :changes it does NOT clear its
+        -- badge: the ALARM count is current state, not an unseen-items
+        -- counter, and clears itself when the next poll sees recovery.
+}
+
+rule AlarmStatePolled {
+    when: AlarmStatePolled(region_scope, count)
+    ensures: AlarmBadgeUpdated(count: count)
+
+    @guidance
+        -- The ALARM-count badge rides the scope change watch: each member
+        -- region's count_alarms_in_alarm result lands per region and the
+        -- badge renders the regions' sum beside the change badge
+        -- ("▲ N alarms  ● M changes"). Zero shows nothing; loading text
+        -- always wins the activity slot. Results are stale-guarded by the
+        -- watch generation; a poll error keeps the previous count silently
+        -- (the next cycle retries) so a transient throttle cannot blank a
+        -- real badge. Scope switch and teardown clear the counts with the
+        -- rest of the watch state; re-activating the SAME scope (a type
+        -- switch) keeps them.
+}
+
+------------------------------------------------------------
+-- Stream Sources Wave Surfaces
+------------------------------------------------------------
+
+surface StackRow {
+    facing operator: Operator
+    context stack: Stack
+
+    exposes:
+        stack.name
+        stack.origin_scope.alias
+        stack.origin_scope.region
+
+    provides:
+        OpenStackEvents(operator, stack)
+}
+
+-- The :alarms palette command (registered beside :changes in the built-in
+-- command table; the palette is the providing surface).
+surface AlarmsCommand {
+    facing operator: Operator
+
+    provides:
+        OpenScopeAlarms(operator)
+}
+
+surface StackEventsIntegration {
+    facing _: CloudFormation
+
+    contracts:
+        demands CloudFormationStackEventsApi
+}
+
+surface CloudWatchAlarmsIntegration {
+    facing _: CloudWatch
+
+    contracts:
+        demands CloudWatchAlarmsApi
+
+    provides:
+        AlarmStatePolled(region_scope, count)
 }
 -- ==== Tag-query scopes + global find ====
 -- v1.2 designed feature (spec session 2026-06-12; binding decisions in

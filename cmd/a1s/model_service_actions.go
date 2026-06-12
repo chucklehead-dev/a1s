@@ -212,6 +212,24 @@ var serviceActions = []ServiceAction{
 		ReadOnly: true,
 	},
 	// --- end ECS exec ---
+	// --- CloudFormation stack events (stream sources wave) ---
+	//
+	// enter (km.Select) on AWS::CloudFormation::Stack rows opens the stack's
+	// DescribeStackEvents history in the event-stream pane — the "enter
+	// drills into the type's primary surface" pattern (§5 of
+	// service-wave-design.md), exactly the Step Functions executions shape:
+	// not an override, a refinement of select for the stack type. Third
+	// stream source, zero pane redesign.
+	{
+		KeyFor: func(km keyMap) key.Binding { return km.Select },
+		Applies: func(m *model, typeName string) bool {
+			return typeName == cfnStackTypeName && m.state == screenResourceList
+		},
+		Factory:  func(m *model) (tea.Cmd, bool) { return m.dispatchStackEvents() },
+		Section:  "CloudFormation",
+		HelpNote: "stack rows: event history",
+	},
+	// --- end CloudFormation stack events ---
 	// --- EKS (service wave slice 6: kubeconfig + k9s handoff) ---
 	{
 		// enter on an AWS::EKS::Cluster row opens the k9s handoff confirm —

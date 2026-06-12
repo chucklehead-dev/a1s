@@ -126,9 +126,11 @@ func (m model) breadcrumbBox(label string) string {
 func (m model) shellActivity() string {
 	status := m.loadingStatusText()
 	if status == "" {
-		// Quiet shell: the scope change watch's badge takes the activity
-		// slot ("● N changes" — see :changes). Loading text always wins.
-		if badge := m.streams.WatchBadge(); badge != "" {
+		// Quiet shell: the watch badges take the activity slot — the
+		// ALARM-count state badge ("▲ N alarms" — see :alarms) beside the
+		// scope change badge ("● N changes" — see :changes). Loading text
+		// always wins the slot.
+		if badge := joinBadges(m.streams.AlarmBadge(), m.streams.WatchBadge()); badge != "" {
 			return m.styles.Dim.Render(badge)
 		}
 		return ""
@@ -139,6 +141,18 @@ func (m model) shellActivity() string {
 		}
 	}
 	return m.styles.Dim.Render(status)
+}
+
+// joinBadges renders the activity-slot badges side by side, dropping the
+// quiet ones (a zero ALARM count and a zero change count each show nothing).
+func joinBadges(badges ...string) string {
+	parts := badges[:0]
+	for _, b := range badges {
+		if b != "" {
+			parts = append(parts, b)
+		}
+	}
+	return strings.Join(parts, "  ")
 }
 
 func (m model) loadingStatusText() string {

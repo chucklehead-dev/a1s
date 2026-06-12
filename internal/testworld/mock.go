@@ -228,7 +228,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch operation {
 	case "GetCallerIdentity", "AssumeRole":
 		return "sts", signingName, region
-	case "ListTypes", "DescribeType":
+	case "ListTypes", "DescribeType", "DescribeStackEvents":
 		return "cloudformation", signingName, region
 	case "ListResources", "GetResource",
 		"CreateResource", "UpdateResource", "DeleteResource", "GetResourceRequestStatus":
@@ -237,7 +237,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 		return "logs", signingName, region
 	case "LookupEvents":
 		return "cloudtrail", signingName, region
-	case "GetMetricData":
+	case "GetMetricData", "DescribeAlarms", "DescribeAlarmHistory":
 		return "cloudwatch", signingName, region
 	case "DescribeInstanceInformation", "StartSession":
 		return "ssm", signingName, region
@@ -312,6 +312,12 @@ func (s *MockServer) dispatch(w http.ResponseWriter, world World, service, opera
 		return s.lookupTrailEvents(w, world, region, params)
 	case "cloudwatch.GetMetricData":
 		return s.getMetricData(w, world, region, params)
+	case "cloudwatch.DescribeAlarms":
+		return s.describeAlarms(w, world, region, params)
+	case "cloudwatch.DescribeAlarmHistory":
+		return s.describeAlarmHistory(w, world, region, params)
+	case "cloudformation.DescribeStackEvents":
+		return s.describeStackEvents(w, world, region, params)
 	case "ssm.DescribeInstanceInformation":
 		return s.describeInstanceInformation(w, world, region, params)
 	case "ssm.StartSession":
