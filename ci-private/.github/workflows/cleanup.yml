@@ -1,0 +1,222 @@
+# PRIVATE CI repo (chucklehead-dev/a1s-ci) — scheduled fixture teardown.
+#
+# Relocated from the app repo so its tofu destroy logs (resource ARNs with
+# account IDs) stay private. Identical to the app repo's cleanup.yml EXCEPT the
+# checkout pulls the app repo (for terraform/ stacks + scripts) at main. All
+# A1S_CI_* identifiers are variables of THIS private repo.
+#
+# DEFAULT stacks (cost-bearing, always in scope): live-service-fixtures
+# (Kinesis ~$0.36/mo + EC2 Lambda + SQS/S3/DDB), live-ssm-fixture (t4g.nano
+# ~$7.40/mo). OPT-IN: live-bombadil-fixtures (free-tier; pass via `stacks`).
+# NEVER touched: ci-foundation, ci-foundation/scps (permanent infra).
+#
+# WARNING: destroying live-ssm-fixture terminates any active manual SSM
+# session. Exclude it via `stacks: live-service-fixtures`, or cancel the run.
+#
+# Interval: GitHub cron is STATIC YAML. Edit the cron below AND the
+# A1S_CLEANUP_INTERVAL_HOURS repo var (doc/validation only) together.
+
+name: Cleanup (private)
+
+on:
+  schedule:
+    # Every 4 hours. STATIC — must match A1S_CLEANUP_INTERVAL_HOURS repo var.
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      stacks:
+        description: >
+          Comma-separated stacks to clean up. Default (cost-bearing):
+          live-service-fixtures,live-ssm-fixture. Add live-bombadil-fixtures to
+          include the free-tier stack. NEVER include ci-foundation[/scps].
+        required: false
+        default: "live-service-fixtures,live-ssm-fixture"
+      dry_run:
+        description: If true, print what WOULD run without destroying anything.
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+concurrency:
+  group: aws-live
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TF_IN_AUTOMATION: "1"
+  DEFAULT_STACKS: "live-service-fixtures,live-ssm-fixture"
+  APP_REPO: ${{ vars.A1S_APP_REPO || 'chucklehead-dev/a1s' }}
+
+jobs:
+  teardown:
+    name: Teardown fixture stacks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out app repo (terraform stacks + scripts)
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.APP_REPO }}
+          ref: main
+          token: ${{ secrets.A1S_REPO_TOKEN }}
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: "~> 1.12"
+
+      - name: Configure AWS credentials (lane A via OIDC)
+        uses: aws-actions/configure-aws-credentials@v6.1.0
+        with:
+          role-to-assume: ${{ vars.A1S_CI_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.A1S_CI_REGION }}
+
+      - name: Export TF_VARs from repository variables
+        shell: bash
+        env:
+          ACCOUNT_IDS: ${{ vars.A1S_CI_ACCOUNT_IDS }}
+          FIXTURE_REGIONS: ${{ vars.A1S_CI_FIXTURE_REGIONS }}
+          PROVISIONER_ROLE_ARNS: ${{ vars.A1S_CI_PROVISIONER_ROLE_ARNS }}
+          LIVE_ROLE_ARN: ${{ vars.A1S_CI_LIVE_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          csv_to_json() { local IFS=',' parts out=""; read -r -a parts <<< "$1"; printf -v out '"%s",' "${parts[@]}"; printf '[%s]' "${out%,}"; }
+          csv_first() { local IFS=',' parts; read -r -a parts <<< "$1"; printf '%s' "${parts[0]}"; }
+          require_four() { local IFS=',' parts; read -r -a parts <<< "$2"; if [[ "${#parts[@]}" -ne 4 ]]; then echo "$1 must contain exactly four comma-separated values" >&2; exit 2; fi; }
+          [[ -n "$LIVE_ROLE_ARN" ]] || { echo "A1S_CI_LIVE_ROLE_ARN is required" >&2; exit 2; }
+          require_four A1S_CI_ACCOUNT_IDS "$ACCOUNT_IDS"
+          require_four A1S_CI_FIXTURE_REGIONS "$FIXTURE_REGIONS"
+          require_four A1S_CI_PROVISIONER_ROLE_ARNS "$PROVISIONER_ROLE_ARNS"
+          {
+            echo "TF_VAR_fixture_account_ids=$(csv_to_json "$ACCOUNT_IDS")"
+            echo "TF_VAR_fixture_regions=$(csv_to_json "$FIXTURE_REGIONS")"
+            echo "TF_VAR_terraform_role_arns=$(csv_to_json "$PROVISIONER_ROLE_ARNS")"
+            echo "TF_VAR_ci_principal_arns=$(csv_to_json "$LIVE_ROLE_ARN")"
+            echo "TF_VAR_fixture_account_id=$(csv_first "$ACCOUNT_IDS")"
+            echo "TF_VAR_region=$(csv_first "$FIXTURE_REGIONS")"
+            echo "TF_VAR_terraform_role_arn=$(csv_first "$PROVISIONER_ROLE_ARNS")"
+          } >> "$GITHUB_ENV"
+
+      - name: Resolve target stacks
+        id: targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            stacks="${{ inputs.stacks }}"
+          else
+            stacks="${DEFAULT_STACKS}"
+          fi
+          dry_run="${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}"
+          echo "stacks=${stacks}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${dry_run}" >> "$GITHUB_OUTPUT"
+          echo "Target stacks: ${stacks} (dry_run=${dry_run})"
+
+      # live-service-fixtures — STEP ORDER LOAD-BEARING: init -> sweep -> purge
+      # -> destroy (sweep/purge need live resources). See the app repo's
+      # cleanup.yml for the detailed rationale.
+      - name: "[live-service-fixtures] tofu init"
+        if: contains(steps.targets.outputs.stacks, 'live-service-fixtures')
+        run: |
+          tofu -chdir=terraform/live-service-fixtures init -input=false \
+            -backend-config="bucket=${{ vars.A1S_CI_TFSTATE_BUCKET }}" \
+            -backend-config="key=stacks/live-service-fixtures/terraform.tfstate" \
+            -backend-config="region=${{ vars.A1S_CI_REGION }}" \
+            -backend-config="use_lockfile=true"
+
+      - name: "[live-service-fixtures] sweep mutation orphans"
+        if: contains(steps.targets.outputs.stacks, 'live-service-fixtures')
+        shell: bash
+        run: |
+          set -euo pipefail
+          REGION="${TF_VAR_region}"
+          if [[ "${{ steps.targets.outputs.dry_run }}" == "true" ]]; then
+            echo "[dry-run] would sweep mutation orphans in ${REGION}"
+          else
+            BUCKET=$(tofu -chdir=terraform/live-service-fixtures output -raw bucket_name 2>/dev/null || true)
+            TABLE=$(tofu -chdir=terraform/live-service-fixtures output -raw dynamodb_table_name 2>/dev/null || true)
+            if [[ -n "${BUCKET}" && -n "${TABLE}" ]]; then
+              BUCKET="${BUCKET}" TABLE="${TABLE}" REGION="${REGION}" terraform/live-service-fixtures/scripts/sweep.sh
+            else
+              echo "Stack outputs unavailable; skipping sweep."
+            fi
+          fi
+
+      - name: "[live-service-fixtures] purge SQS queues"
+        if: contains(steps.targets.outputs.stacks, 'live-service-fixtures')
+        shell: bash
+        run: |
+          set -euo pipefail
+          REGION="${TF_VAR_region}"
+          if [[ "${{ steps.targets.outputs.dry_run }}" == "true" ]]; then
+            echo "[dry-run] would purge SQS queues in ${REGION}"
+          else
+            QUEUE_URL=$(tofu -chdir=terraform/live-service-fixtures output -raw sqs_queue_url 2>/dev/null || true)
+            DLQ_URL=$(tofu -chdir=terraform/live-service-fixtures output -raw sqs_dlq_url 2>/dev/null || true)
+            if [[ -n "${QUEUE_URL}" ]]; then
+              QUEUE_URL="${QUEUE_URL}" DLQ_URL="${DLQ_URL}" REGION="${REGION}" terraform/live-service-fixtures/scripts/teardown-sqs.sh
+            else
+              echo "Stack outputs unavailable; skipping SQS purge."
+            fi
+          fi
+
+      - name: "[live-service-fixtures] tofu destroy"
+        if: contains(steps.targets.outputs.stacks, 'live-service-fixtures')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.targets.outputs.dry_run }}" == "true" ]]; then
+            echo "[dry-run] would: tofu -chdir=terraform/live-service-fixtures destroy"
+          else
+            tofu -chdir=terraform/live-service-fixtures destroy -auto-approve -input=false -lock-timeout=60s
+          fi
+
+      # live-ssm-fixture — WARNING: terminates any active manual SSM session.
+      - name: "[live-ssm-fixture] tofu init"
+        if: contains(steps.targets.outputs.stacks, 'live-ssm-fixture')
+        run: |
+          tofu -chdir=terraform/live-ssm-fixture init -input=false \
+            -backend-config="bucket=${{ vars.A1S_CI_TFSTATE_BUCKET }}" \
+            -backend-config="key=stacks/live-ssm-fixture/terraform.tfstate" \
+            -backend-config="region=${{ vars.A1S_CI_REGION }}" \
+            -backend-config="use_lockfile=true"
+
+      - name: "[live-ssm-fixture] tofu destroy"
+        if: contains(steps.targets.outputs.stacks, 'live-ssm-fixture')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.targets.outputs.dry_run }}" == "true" ]]; then
+            echo "[dry-run] would: tofu -chdir=terraform/live-ssm-fixture destroy"
+          else
+            tofu -chdir=terraform/live-ssm-fixture destroy -auto-approve -input=false -lock-timeout=60s
+          fi
+
+      # live-bombadil-fixtures — OPT-IN; terraform-ci re-applies it each main
+      # push, so destroying is churn unless you need a full reset.
+      - name: "[live-bombadil-fixtures] tofu init"
+        if: contains(steps.targets.outputs.stacks, 'live-bombadil-fixtures')
+        run: |
+          tofu -chdir=terraform/live-bombadil-fixtures init -input=false \
+            -backend-config="bucket=${{ vars.A1S_CI_TFSTATE_BUCKET }}" \
+            -backend-config="key=stacks/live-bombadil-fixtures/terraform.tfstate" \
+            -backend-config="region=${{ vars.A1S_CI_REGION }}" \
+            -backend-config="use_lockfile=true"
+
+      - name: "[live-bombadil-fixtures] tofu destroy"
+        if: contains(steps.targets.outputs.stacks, 'live-bombadil-fixtures')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.targets.outputs.dry_run }}" == "true" ]]; then
+            echo "[dry-run] would: tofu -chdir=terraform/live-bombadil-fixtures destroy"
+          else
+            tofu -chdir=terraform/live-bombadil-fixtures destroy -auto-approve -input=false -lock-timeout=60s
+          fi

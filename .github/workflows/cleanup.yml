@@ -92,6 +92,9 @@ env:
 jobs:
   teardown:
     name: Teardown fixture stacks
+    # Self-disables once the private CI repo is configured (cleanup relocates
+    # there too). See ci-private/README.md.
+    if: vars.A1S_CI_PRIVATE_REPO == ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

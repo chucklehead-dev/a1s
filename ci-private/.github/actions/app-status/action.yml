@@ -1,0 +1,54 @@
+name: App commit status
+description: >
+  Post a commit status to the (public) app repo's SHA from the private CI repo,
+  so a PR shows pass/fail WITHOUT exposing any private CI logs. Uses a token
+  with `statuses: write` (or checks: write) on the app repo — never the private
+  repo's own GITHUB_TOKEN, which cannot write to a different repo.
+
+inputs:
+  repo:
+    description: "owner/name of the app repo to post the status to."
+    required: true
+  sha:
+    description: Commit SHA to attach the status to.
+    required: true
+  state:
+    description: "pending | success | failure | error."
+    required: true
+  context:
+    description: Status context label shown on the commit/PR.
+    required: true
+    default: ci-private
+  token:
+    description: Token with statuses:write on the app repo (A1S_STATUS_TOKEN).
+    required: true
+  target-url:
+    description: Optional URL the status links to (defaults to this run).
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Post commit status
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ inputs.repo }}
+        SHA: ${{ inputs.sha }}
+        STATE: ${{ inputs.state }}
+        CONTEXT: ${{ inputs.context }}
+        TARGET_URL: ${{ inputs.target-url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+      run: |
+        set -euo pipefail
+        # Silently no-op when no token is configured (e.g. status reporting not
+        # set up yet) so the AWS run itself is never failed by a missing token.
+        if [[ -z "${GH_TOKEN:-}" ]]; then
+          echo "A1S_STATUS_TOKEN not set; skipping commit-status report." >&2
+          exit 0
+        fi
+        gh api -X POST "repos/${REPO}/statuses/${SHA}" \
+          -f state="${STATE}" \
+          -f context="${CONTEXT}" \
+          -f target_url="${TARGET_URL}" \
+          -f description="private CI: ${STATE}" >/dev/null

@@ -44,6 +44,10 @@ permissions:
 jobs:
   live-readonly:
     name: Live read-only terminal run
+    # Self-disables once the private CI repo is configured (live bombadil
+    # relocates there too — run it in chucklehead-dev/a1s-ci). See
+    # ci-private/README.md.
+    if: vars.A1S_CI_PRIVATE_REPO == ''
     runs-on: ubuntu-latest
     # Generous enough to absorb a cold bombadil build if the pinned rev ever
     # falls out of cachix; a warm cache run finishes in a couple of minutes.

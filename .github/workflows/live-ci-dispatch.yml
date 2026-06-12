@@ -1,0 +1,67 @@
+# Dispatch AWS-touching CI to the PRIVATE companion repo.
+#
+# Why: once this repo is public, Actions logs are public too, and the live
+# terraform/bombadil runs print resource ARNs that embed account IDs. So the
+# AWS-touching jobs run in a PRIVATE repo (chucklehead-dev/a1s-ci) whose logs
+# stay private. This workflow is the only public-side piece: it forwards a
+# repository_dispatch carrying the target SHA; the private repo checks this
+# repo out at that SHA, runs tofu, and reports a commit status back.
+#
+# INERT until configured: every job is gated on the A1S_CI_PRIVATE_REPO repo
+# variable. Until you set it (to e.g. "chucklehead-dev/a1s-ci"), this workflow
+# no-ops and the in-repo terraform-ci.yml keeps running as before. Setting it
+# flips the cutover: the in-repo AWS workflows self-disable (same guard) and
+# this dispatcher takes over. See ci-private/README.md.
+#
+# NOT a reusable workflow on purpose: `uses:` runs in the CALLER's context, so
+# the private workflow's logs would render HERE (public). A repository_dispatch
+# runs in the private repo's own context — that is what keeps logs private.
+
+name: Dispatch live CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/live-ci-dispatch.yml"
+  pull_request:
+    paths:
+      - "terraform/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    name: Forward to private CI
+    runs-on: ubuntu-latest
+    # Inert until the private repo is configured; fork PRs never dispatch live
+    # infra (and could not — secrets are not exposed to fork PR runs anyway).
+    if: >-
+      vars.A1S_CI_PRIVATE_REPO != '' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - name: Send repository_dispatch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CI_DISPATCH_TOKEN }} # actions:write on the private repo
+          PRIVATE_REPO: ${{ vars.A1S_CI_PRIVATE_REPO }}
+          EVENT_TYPE: ${{ github.event_name == 'pull_request' && 'terraform-plan' || 'terraform-apply' }}
+          APP_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "::error::CI_DISPATCH_TOKEN is not set; cannot reach the private CI repo." >&2
+            exit 1
+          fi
+          echo "Dispatching ${EVENT_TYPE} for ${APP_REPO}@${TARGET_SHA} -> ${PRIVATE_REPO}"
+          gh api -X POST "repos/${PRIVATE_REPO}/dispatches" \
+            -f event_type="${EVENT_TYPE}" \
+            -F client_payload[repo]="${APP_REPO}" \
+            -F client_payload[sha]="${TARGET_SHA}" \
+            -F client_payload[pr]="${PR_NUMBER}"

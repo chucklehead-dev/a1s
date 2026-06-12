@@ -61,6 +61,10 @@ env:
 jobs:
   fmt:
     name: Format and validate
+    # Self-disables once the private CI repo is configured: setting the
+    # A1S_CI_PRIVATE_REPO variable cuts AWS-touching CI over to the private repo
+    # (see .github/workflows/live-ci-dispatch.yml and ci-private/README.md).
+    if: vars.A1S_CI_PRIVATE_REPO == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -88,7 +92,7 @@ jobs:
 
   plan:
     name: Plan (PR)
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.A1S_CI_PRIVATE_REPO == ''
     needs: fmt
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -158,7 +162,7 @@ jobs:
 
   apply:
     name: Apply (main)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.A1S_CI_PRIVATE_REPO == ''
     needs: fmt
     runs-on: ubuntu-latest
     timeout-minutes: 20
