@@ -522,6 +522,90 @@ func TestEventStreamFilterAppliesServerSidePattern(t *testing.T) {
 	}
 }
 
+// ---- pane-local column picking (A2) ------------------------------------------
+
+// trailWithEvents opens the history pane on a non-log type and seeds two trail
+// events with rich CloudTrailEvent detail so the catalog columns have values.
+func trailWithEvents(t *testing.T) model {
+	t.Helper()
+	m := browsingStreams(t, "AWS::EC2::Instance")
+	m = step(m, keyPress('H', "H"))
+	t0 := time.Date(2026, 6, 10, 9, 30, 0, 0, time.UTC)
+	events := []streams.StreamEvent{
+		{ID: "t1", Timestamp: t0, Kind: streams.KindTrail, Actor: "alice", Summary: "RunInstances",
+			Detail: `{"awsRegion":"us-east-1","errorCode":"","sourceIPAddress":"1.2.3.4"}`,
+			Resources: []streams.EventResource{{Type: "AWS::EC2::Instance", Name: "i-abc"}}},
+		{ID: "t2", Timestamp: t0.Add(time.Hour), Kind: streams.KindTrail, Actor: "deploy-bot", Summary: "TerminateInstances",
+			Detail: `{"awsRegion":"us-west-2","errorCode":"Client.Error"}`},
+	}
+	m = step(m, streams.EventsMsg{Gen: m.streams.Pane.Gen, Events: events, Window: m.streams.Pane.Window})
+	return m
+}
+
+func TestEventStreamColumnPickerOpensOnlyForTrail(t *testing.T) {
+	// Trail pane: 'c' opens the pane-local picker.
+	m := trailWithEvents(t)
+	if m.streams.Pane.PickingColumns() {
+		t.Fatal("picker open before 'c'")
+	}
+	m = step(m, hotkey('c'))
+	if !m.streams.Pane.PickingColumns() {
+		t.Fatal("'c' did not open the column picker on the trail pane")
+	}
+	// Esc discards and returns to the table (does not close the pane).
+	m = step(m, keyName(tea.KeyEscape))
+	if m.streams.Pane.PickingColumns() {
+		t.Fatal("esc did not close the picker")
+	}
+	if m.overlay != overlayEventStream {
+		t.Fatal("esc from the picker closed the pane")
+	}
+
+	// Logs pane: 'c' is a no-op (logs stay two-column).
+	m = browsingStreams(t, "AWS::Logs::LogGroup")
+	m = step(m, hotkey('l'))
+	m = step(m, hotkey('c'))
+	if m.streams.Pane.PickingColumns() {
+		t.Fatal("'c' opened a picker on the logs pane")
+	}
+}
+
+func TestEventStreamColumnPickerApplyChangesColumns(t *testing.T) {
+	m := trailWithEvents(t)
+	before := len(m.streams.Pane.Tbl.Columns())
+	m = step(m, hotkey('c'))
+	// Move the cursor onto the first unselected catalog row (region, row 3)
+	// and toggle it on, then apply.
+	m.streams.Pane.Tbl.SetCursor(0) // table cursor is the picker's now
+	for i := 0; i < 3; i++ {
+		m = step(m, keyName(tea.KeyDown))
+	}
+	m = step(m, hotkey(' '))
+	m = step(m, keyName(tea.KeyEnter))
+	if m.streams.Pane.PickingColumns() {
+		t.Fatal("enter did not close the picker")
+	}
+	ids := m.streams.Pane.Columns
+	if len(ids) <= 3 {
+		t.Fatalf("applied columns = %v, want a fourth column added", ids)
+	}
+	if got := len(m.streams.Pane.Tbl.Columns()); got <= before {
+		t.Fatalf("table columns after apply = %d, want > %d", got, before)
+	}
+}
+
+func TestEventStreamColumnSelectionResetsOnReopen(t *testing.T) {
+	// Apply a non-default selection, close the pane, reopen: v1 persistence is
+	// session-scoped per open, so the selection reseeds to the catalog default.
+	m := trailWithEvents(t)
+	m.streams.Pane.Columns = []string{"time", "event", "region"}
+	m = step(m, keyName(tea.KeyEscape)) // close pane
+	m = step(m, keyPress('H', "H"))     // reopen history
+	if got := m.streams.Pane.Columns; len(got) != 3 || got[2] != "user" {
+		t.Fatalf("reopened columns = %v, want the catalog default", got)
+	}
+}
+
 func TestEventStreamFilterUnavailableForTrail(t *testing.T) {
 	m := browsingStreams(t, "AWS::EC2::Instance")
 	m = step(m, keyPress('H', "H"))

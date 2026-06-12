@@ -51,6 +51,14 @@ type PaneScreen struct {
 	// nil while following by poll or not following.
 	Tail awsclient.LiveTailSession
 
+	// Columns is the selected event-column id set for trail-shaped tables,
+	// in display order (catalog default until the operator picks). Session-
+	// scoped: reseeds to DefaultEventColumnIDs on each trail open. Empty for
+	// non-trail kinds (logs stay two-column; kinesis/sfn keep their fixed
+	// layout). Config persistence is a documented follow-up.
+	Columns []string
+	cols    EventColumnPicker
+
 	// Clock is the injected time source for window math; nil = time.Now.
 	Clock func() time.Time
 
@@ -59,8 +67,16 @@ type PaneScreen struct {
 
 func NewPaneScreen() PaneScreen {
 	t := table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles()))
-	return PaneScreen{Tbl: t, PeekIndex: -1, peekVP: viewport.New(), filter: tuiprompt.New()}
+	return PaneScreen{Tbl: t, PeekIndex: -1, peekVP: viewport.New(), filter: tuiprompt.New(), cols: newEventColumnPicker()}
 }
+
+// PickingColumns reports whether the pane-local column picker is open.
+func (s *PaneScreen) PickingColumns() bool { return s.cols.Active() }
+
+// trailShaped reports whether the pane carries a trail-shaped table that the
+// column picker applies to (the `H` history pane and the `:changes` watch
+// feed). Logs, kinesis, and sfn keep their fixed layouts.
+func (s *PaneScreen) trailShaped() bool { return s.Kind == KindTrail }
 
 func (s *PaneScreen) now() time.Time {
 	if s.Clock != nil {
@@ -92,9 +108,15 @@ func (c *Component) OpenPane(kind Kind, src Source, target string) tea.Cmd {
 	s.filter.SetValue("")
 	s.filter.Blur()
 	s.Preset = DefaultLogsPreset
+	s.Columns = nil
 	if kind == KindTrail {
 		s.Preset = DefaultTrailPreset
+		// Seed the trail-shaped table with the catalog default selection.
+		// Session-scoped: reseeds on each open (config persistence is a
+		// documented follow-up).
+		s.Columns = DefaultEventColumnIDs()
 	}
+	s.cols.close()
 	s.Window = WindowEnding(s.now(), WindowPresets[s.Preset])
 	s.rebuildRows()
 	s.Tbl.SetCursor(0)
@@ -325,12 +347,21 @@ var (
 // closes the pane.
 func (c *Component) UpdatePane(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Pane
+	if s.cols.Active() {
+		return c.updateColumnPicker(msg)
+	}
 	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return s.updateBody(msg)
 	}
 	if s.FilterEntry {
 		return c.updateFilterEntry(h, keyMsg)
+	}
+	// `c` opens the pane-local column picker on trail-shaped tables, sourced
+	// from the rebindable Columns binding on the pane's Session.
+	if s.trailShaped() && key.Matches(keyMsg, c.Session.Keys.Columns) {
+		s.cols.Open(s.Columns)
+		return nil
 	}
 	if s.Peeking() {
 		if keyMsg.String() == "esc" {
@@ -409,6 +440,19 @@ func (c *Component) updateFilterEntry(h Host, msg tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	return cmd
+}
+
+// updateColumnPicker drives the pane-local column picker: enter applies the
+// chosen column set (the table re-renders), esc discards. Both dismiss the
+// overlay back to the table.
+func (c *Component) updateColumnPicker(msg tea.Msg) tea.Cmd {
+	s := &c.Pane
+	applied, ids, _ := s.cols.update(msg)
+	if applied {
+		s.Columns = ids
+		s.rebuildRows()
+	}
+	return nil
 }
 
 // FilterFocused reports whether the filter prompt captures text entry (the

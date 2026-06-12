@@ -1,12 +1,12 @@
 Scope:      east [Region]                           <r> refresh                                     
-Credential: sdk                                                                                     
+Credential: sdk                                     <c> columns                                     
 Account:    Production [111111111111]                                                               
 Region:     us-east-1                                                                               
 ┌───────────────────────────────────────────── events ─────────────────────────────────────────────┐
 │history(bucket-alpha)[1d] 2 events                                                                │
-│ Timestamp            Actor               Summary                                                 │
-│ 2026-06-10 09:30:00  alice               RunInstances                                            │
-│ 2026-06-10 11:30:00  deploy-bot          TerminateInstances                                      │
+│ Timestamp            Event Name          Username                                                │
+│ 2026-06-10 09:30:00  RunInstances        alice                                                   │
+│ 2026-06-10 11:30:00  TerminateInstances  deploy-bot                                              │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
