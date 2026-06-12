@@ -49,12 +49,14 @@ type SSORoleFlow struct {
 	Tbl           tableview.Model[string]
 	RenameIndex   int
 	Err           string
+	Filter        pickerFilter
 }
 
 func newSSORoleFlow() SSORoleFlow {
 	return SSORoleFlow{
 		Tbl:         newAppTableView[string](),
 		RenameIndex: -1,
+		Filter:      newPickerFilter(),
 	}
 }
 
@@ -118,6 +120,7 @@ func (f *SSORoleFlow) open(c *Component, h Host, ids []config.CredentialID) tea.
 	f.FreshPrior = make(map[string]AccountRoleRow)
 	f.Rows = nil
 	f.Err = ""
+	f.Filter.Reset()
 	if s.h < 1 {
 		f.Tbl.SetSize(s.w, 1)
 	} else {
@@ -180,6 +183,9 @@ func (f *SSORoleFlow) update(c *Component, h Host, msg tea.Msg) tea.Cmd {
 		f.handleLoadErr(c, h, msg.Err)
 		return nil
 	case tea.KeyPressMsg:
+		if f.Filter.Active() {
+			return f.updateFilterEntry(c, h, s, msg)
+		}
 		switch {
 		case browse.MarkRangeKey(msg):
 			f.markRangeToCursor(s)
@@ -192,6 +198,10 @@ func (f *SSORoleFlow) update(c *Component, h Host, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		switch msg.String() {
+		case "/":
+			f.Filter.Open()
+			f.RebuildRows(s)
+			return nil
 		case "R":
 			return f.openAliasPrompt(c, h)
 		case "enter":
@@ -205,6 +215,35 @@ func (f *SSORoleFlow) update(c *Component, h Host, msg tea.Msg) tea.Cmd {
 	}
 	var cmd tea.Cmd
 	cmd = f.Tbl.Update(msg)
+	return cmd
+}
+
+// updateFilterEntry drives the SSO role picker's inline filter: each typed
+// character narrows the table live; esc first clears a non-empty query
+// (restoring all rows) and on a second esc closes the filter entry.
+func (f *SSORoleFlow) updateFilterEntry(c *Component, h Host, s *TableScreen, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		if f.Filter.input.Value() != "" {
+			// First esc: clear the live query, keep entry open.
+			f.Filter.input.SetValue("")
+			f.Filter.query = ""
+			f.RebuildRows(s)
+			return nil
+		}
+		// Second esc (empty input): close filter entry entirely.
+		f.Filter.Reset()
+		f.RebuildRows(s)
+		return nil
+	case "enter":
+		// Commit the filter: close prompt entry but keep the query active.
+		f.Filter.Commit()
+		f.RebuildRows(s)
+		return nil
+	}
+	ev, cmd := f.Filter.input.Update(msg)
+	_ = ev
+	f.RebuildRows(s)
 	return cmd
 }
 

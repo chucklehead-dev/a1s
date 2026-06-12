@@ -234,11 +234,18 @@ func (c *Component) ssoAccountRolesPromptView(_ Host) string {
 	if len(s.SSORoleFlow.Rows) == 0 {
 		return c.Session.Styles.Dim.Render("no account/role combinations available")
 	}
+	title := "Create SSO Role Credentials"
+	if q := s.SSORoleFlow.Filter.Query(); q != "" {
+		title += " [/" + q + "]"
+	}
 	lines := []string{
-		c.Session.Styles.Accent.Render("Create SSO Role Credentials"),
+		c.Session.Styles.Accent.Render(title),
 	}
 	if s.SSORoleFlow.Load.Active() {
 		lines = append(lines, c.Session.Styles.Dim.Render("refreshing account/role combinations..."))
+	}
+	if s.SSORoleFlow.Filter.Active() {
+		lines = append(lines, c.Session.Styles.Dim.Render(s.SSORoleFlow.Filter.promptLine()))
 	}
 	lines = append(lines, "", s.SSORoleFlow.Tbl.View())
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)

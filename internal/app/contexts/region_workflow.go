@@ -18,25 +18,29 @@ import (
 )
 
 type RegionScopeFlow struct {
-	CredentialIDs   []config.CredentialID
-	CredentialRows  []table.Row
-	CredentialTbl   tableview.Model[config.CredentialID]
-	SelectedCred    config.CredentialID
-	SelectedCreds   []config.CredentialID
-	CredentialAlias string
-	Fingerprint     string
-	Fingerprints    map[config.CredentialID]string
-	RegionSources   map[string][]config.CredentialID
-	Load            loadprogress.Tracker
-	Regions         []RegionItem
-	RegionTbl       tableview.Model[string]
-	Err             string
+	CredentialIDs    []config.CredentialID
+	CredentialRows   []table.Row
+	CredentialTbl    tableview.Model[config.CredentialID]
+	SelectedCred     config.CredentialID
+	SelectedCreds    []config.CredentialID
+	CredentialAlias  string
+	Fingerprint      string
+	Fingerprints     map[config.CredentialID]string
+	RegionSources    map[string][]config.CredentialID
+	Load             loadprogress.Tracker
+	Regions          []RegionItem
+	RegionTbl        tableview.Model[string]
+	Err              string
+	CredentialFilter pickerFilter
+	RegionFilter     pickerFilter
 }
 
 func newRegionScopeFlow() RegionScopeFlow {
 	return RegionScopeFlow{
-		CredentialTbl: newAppTableView[config.CredentialID](),
-		RegionTbl:     newAppTableView[string](),
+		CredentialTbl:    newAppTableView[config.CredentialID](),
+		RegionTbl:        newAppTableView[string](),
+		CredentialFilter: newPickerFilter(),
+		RegionFilter:     newPickerFilter(),
 	}
 }
 
@@ -93,6 +97,8 @@ func (f *RegionScopeFlow) openCredentialSelect(c *Component, h Host) tea.Cmd {
 	f.Regions = nil
 	f.RegionTbl = newAppTableView[string]()
 	f.Err = ""
+	f.CredentialFilter.Reset()
+	f.RegionFilter.Reset()
 	f.rebuildCredentialRows(s)
 	f.CredentialTbl.SetCursor(0)
 	h.SetStatus("")
@@ -121,34 +127,67 @@ func (f *RegionScopeFlow) update(c *Component, h Host, msg tea.Msg) tea.Cmd {
 func (f *RegionScopeFlow) updateCredentialSelect(c *Component, h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Table
 	_ = s
-	if km, ok := msg.(tea.KeyPressMsg); ok {
-		switch {
-		case browse.MarkRangeKey(km):
-			f.markCredentialRangeToCursor(s)
-			return nil
-		case browse.ClearMarksKey(km):
-			f.clearCredentialMarks(s)
-			return nil
-		case browse.ToggleMarkKey(km):
-			f.toggleCurrentCredentialMark(s)
-			return nil
-		}
-		switch km.String() {
-		case "enter":
-			ids := f.selectedCredentialIDs()
-			if len(ids) == 0 {
-				return nil
-			}
-			return f.openRegionPicker(c, h, ids)
-		case "esc":
-			s.Mode = TableModeTable
-			_ = c.open(h, TableResources)
-			h.SetStatus("region scope creation cancelled")
-			return nil
-		}
+	km, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return f.CredentialTbl.Update(msg)
 	}
-	var cmd tea.Cmd
-	cmd = f.CredentialTbl.Update(msg)
+	if f.CredentialFilter.Active() {
+		return f.updateCredentialFilterEntry(s, km)
+	}
+	switch {
+	case browse.MarkRangeKey(km):
+		f.markCredentialRangeToCursor(s)
+		return nil
+	case browse.ClearMarksKey(km):
+		f.clearCredentialMarks(s)
+		return nil
+	case browse.ToggleMarkKey(km):
+		f.toggleCurrentCredentialMark(s)
+		return nil
+	}
+	switch km.String() {
+	case "/":
+		f.CredentialFilter.Open()
+		f.rebuildCredentialRows(s)
+		return nil
+	case "enter":
+		ids := f.selectedCredentialIDs()
+		if len(ids) == 0 {
+			return nil
+		}
+		return f.openRegionPicker(c, h, ids)
+	case "esc":
+		s.Mode = TableModeTable
+		_ = c.open(h, TableResources)
+		h.SetStatus("region scope creation cancelled")
+		return nil
+	}
+	return f.CredentialTbl.Update(msg)
+}
+
+// updateCredentialFilterEntry drives the credential picker's inline filter.
+func (f *RegionScopeFlow) updateCredentialFilterEntry(s *TableScreen, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		if f.CredentialFilter.input.Value() != "" {
+			// First esc: clear query, keep entry open.
+			f.CredentialFilter.input.SetValue("")
+			f.CredentialFilter.query = ""
+			f.rebuildCredentialRows(s)
+			return nil
+		}
+		// Second esc: close filter entry entirely.
+		f.CredentialFilter.Reset()
+		f.rebuildCredentialRows(s)
+		return nil
+	case "enter":
+		f.CredentialFilter.Commit()
+		f.rebuildCredentialRows(s)
+		return nil
+	}
+	ev, cmd := f.CredentialFilter.input.Update(msg)
+	_ = ev
+	f.rebuildCredentialRows(s)
 	return cmd
 }
 
@@ -181,6 +220,7 @@ func (f *RegionScopeFlow) openRegionPicker(c *Component, h Host, ids []config.Cr
 	f.RegionSources = make(map[string][]config.CredentialID)
 	f.Load.Reset()
 	f.Err = ""
+	f.RegionFilter.Reset()
 	f.setRegionRows(s, nil)
 	cmds := make([]tea.Cmd, 0, len(ids)+1)
 	for _, id := range ids {
@@ -229,6 +269,9 @@ func (f *RegionScopeFlow) updateRegionPicker(c *Component, h Host, msg tea.Msg) 
 		}
 		return nil
 	case tea.KeyPressMsg:
+		if f.RegionFilter.Active() {
+			return f.updateRegionFilterEntry(s, msg)
+		}
 		switch {
 		case browse.MarkRangeKey(msg):
 			f.markRegionRangeToCursor(s)
@@ -241,14 +284,50 @@ func (f *RegionScopeFlow) updateRegionPicker(c *Component, h Host, msg tea.Msg) 
 			return nil
 		}
 		switch msg.String() {
+		case "/":
+			f.RegionFilter.Open()
+			f.rebuildRegionRows(s)
+			return nil
 		case "enter":
 			return f.submitSelectedRegions(c, h)
 		case "esc":
+			if f.RegionFilter.Query() != "" {
+				// esc while filter is committed but entry is closed: clear filter.
+				f.RegionFilter.Reset()
+				f.rebuildRegionRows(s)
+				return nil
+			}
 			return f.openCredentialSelect(c, h)
 		}
 	}
 	var cmd tea.Cmd
 	cmd = f.RegionTbl.Update(msg)
+	return cmd
+}
+
+// updateRegionFilterEntry drives the region picker's inline filter.
+func (f *RegionScopeFlow) updateRegionFilterEntry(s *TableScreen, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		if f.RegionFilter.input.Value() != "" {
+			// First esc: clear query, keep entry open.
+			f.RegionFilter.input.SetValue("")
+			f.RegionFilter.query = ""
+			f.rebuildRegionRows(s)
+			return nil
+		}
+		// Second esc: close filter entry entirely.
+		f.RegionFilter.Reset()
+		f.rebuildRegionRows(s)
+		return nil
+	case "enter":
+		f.RegionFilter.Commit()
+		f.rebuildRegionRows(s)
+		return nil
+	}
+	ev, cmd := f.RegionFilter.input.Update(msg)
+	_ = ev
+	f.rebuildRegionRows(s)
 	return cmd
 }
 
@@ -273,15 +352,24 @@ func (c *Component) resourceContextFlowView(h Host) string {
 func (f *RegionScopeFlow) view(c *Component, _ Host) string {
 	s := &c.Table
 	if s.Mode == TableModeResourceCredentialSelect {
-		return lipgloss.JoinVertical(lipgloss.Left,
-			c.Session.Styles.Accent.Render("Choose Credential"),
-			"",
-			f.CredentialTbl.View(),
-		)
+		credTitle := "Choose Credential"
+		if q := f.CredentialFilter.Query(); q != "" {
+			credTitle += " [/" + q + "]"
+		}
+		lines := []string{c.Session.Styles.Accent.Render(credTitle)}
+		if f.CredentialFilter.Active() {
+			lines = append(lines, c.Session.Styles.Dim.Render(f.CredentialFilter.promptLine()))
+		}
+		lines = append(lines, "", f.CredentialTbl.View())
+		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}
 	if s.Mode == TableModeResourceRegionPicker {
+		regionTitle := "Create Region Scopes"
+		if q := f.RegionFilter.Query(); q != "" {
+			regionTitle += " [/" + q + "]"
+		}
 		lines := []string{
-			c.Session.Styles.Accent.Render("Create Region Scopes"),
+			c.Session.Styles.Accent.Render(regionTitle),
 			c.Session.Styles.Dim.Render("Credential: " + f.CredentialAlias),
 		}
 		if f.Load.Active() {
@@ -289,6 +377,9 @@ func (f *RegionScopeFlow) view(c *Component, _ Host) string {
 		}
 		if f.Err != "" {
 			lines = append(lines, c.Session.Styles.Err.Render("⚠ could not refresh regions: "+f.Err))
+		}
+		if f.RegionFilter.Active() {
+			lines = append(lines, c.Session.Styles.Dim.Render(f.RegionFilter.promptLine()))
 		}
 		lines = append(lines, "", f.RegionTbl.View())
 		if len(f.Regions) == 0 {

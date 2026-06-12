@@ -12,6 +12,8 @@ import (
 	"charm.land/bubbles/v2/table"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
+	"github.com/chucklehead-dev/a1s/internal/tui/filterspec"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 )
 
 func (s *TableScreen) a1sAccountRoleColumns() []table.Column {
@@ -175,10 +177,12 @@ func (f *SSORoleFlow) rowIndex(key string) int {
 }
 
 // RebuildRows re-renders the picker's table rows (tests call it after
-// injecting Rows directly).
+// injecting Rows directly). When the picker filter is active it projects only
+// matching rows into the tableview; the full Rows slice stays intact so marks
+// and the source-of-truth list are unaffected.
 func (f *SSORoleFlow) RebuildRows(s *TableScreen) {
-	rows := make([]table.Row, 0, len(f.Rows))
-	keys := make([]string, 0, len(f.Rows))
+	allRows := make([]table.Row, 0, len(f.Rows))
+	allKeys := make([]string, 0, len(f.Rows))
 	for _, row := range f.Rows {
 		key := row.Key()
 		mark := ""
@@ -189,7 +193,7 @@ func (f *SSORoleFlow) RebuildRows(s *TableScreen) {
 		if row.Exists {
 			state = "exists"
 		}
-		rows = append(rows, table.Row{
+		allRows = append(allRows, table.Row{
 			mark,
 			row.Alias,
 			row.RegistrationAlias,
@@ -198,7 +202,18 @@ func (f *SSORoleFlow) RebuildRows(s *TableScreen) {
 			row.Item.RoleName,
 			state,
 		})
-		keys = append(keys, key)
+		allKeys = append(allKeys, key)
+	}
+	rows, keys := allRows, allKeys
+	if q := f.Filter.Query(); q != "" {
+		spec := filterspec.Parse(q)
+		// Match against data columns only (skip the leading mark column at [0]).
+		rows, keys = tableview.Filter(allRows, allKeys, spec, func(r table.Row) []string {
+			if len(r) <= 1 {
+				return nil
+			}
+			return r[1:]
+		})
 	}
 	f.Tbl.SetData(s.a1sAccountRoleColumns(), rows, keys)
 }
