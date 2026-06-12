@@ -485,6 +485,43 @@ entity ResourceView {
     sort_column: String
 }
 
+-- One named metrics view in the user-extensible metrics: config section. A view
+-- is either bound to a resource type (its merge key is (resource_type, name);
+-- a kind=type_view) or free-standing (kind=custom_view, opened by name from the
+-- command palette). Charts carry literal-with-{token} dimension templates; the
+-- six row tokens are valid only for type views, the {region}/{accountId} scope
+-- tokens for both. Absence of the section, or of a type within it, means the
+-- built-in catalog applies — the section never needs to exist.
+entity MetricViewDefinition {
+    name: String
+    kind: type_view | custom_view
+    resource_type: ResourceType? when kind = type_view
+    namespace: String
+    chart_count: Integer
+
+    transitions kind {
+        terminal: type_view, custom_view
+    }
+
+    @invariant ChartCountWithinCap
+        -- A resolved view carries 1..4 charts: empty charts suppress the
+        -- same-named built-in (a type view only), and more than four are
+        -- truncated to the first four at resolution time (a cost guardrail —
+        -- every pane load is one GetMetricData call billing per metric).
+
+    @invariant TypeViewMergeIsWholeEntry
+        -- Per type, a user view whose name matches a built-in REPLACES it
+        -- wholly (no per-chart merge); a new name APPENDS after the built-ins;
+        -- empty charts SUPPRESS. This is the same whole-entry granularity as
+        -- ResourceView columns: "what will I see" is answerable from one entry.
+
+    @invariant RowTokensRequireARow
+        -- A custom view may not use the row-derivation tokens ({identifier},
+        -- {queue-name}, {arn-final-segment}, {ecs-cluster}, {ecs-service},
+        -- {alb-id}) — there is no row to derive from; such a chart is dropped at
+        -- resolution time with a warning.
+}
+
 -- Row marks are table-local selections used by bulk delete.
 entity ResourceMark {
     resource: Resource
@@ -2168,18 +2205,23 @@ rule OpenResourceMetrics {
     requires: metrics_catalogued_type(resource.resource_type)
     ensures: MetricsPaneOpened(
         region_scope: resource.origin_scope,
-        target: resource.identifier
+        target: resource.identifier,
+        view: first_metrics_view(resource.resource_type)
     )
 
     @guidance
-        -- `M` on a resource row, available only for catalogued types (~10
-        -- popular ones, each with up to four preset metrics). The pane shows a
-        -- 2x2 sparkline grid; each metric's CloudWatch dimensions are derived
-        -- from the row identifier (verbatim, or a documented transform — SQS
-        -- queue name, SNS/ALB ARN segments, ECS cluster/service). Reads go
+        -- `M` on a resource row, available for any type the MERGED catalog
+        -- covers — the built-in defaults plus the user's metrics.views config
+        -- section (named-view override per type: same name replaces, new name
+        -- appends, empty charts suppress). The pane opens on the first merged
+        -- view (the built-in `default` unless overridden/suppressed) and shows
+        -- a 1..4 sparkline grid; each chart's CloudWatch dimensions are
+        -- literal-with-{token} templates resolved from the row identifier (the
+        -- six recipes — verbatim, SQS queue name, SNS/ALB ARN segments, ECS
+        -- cluster/service) and the scope ({region}/{accountId}). Reads go
         -- through the row's origin scope. `M` on an uncatalogued type is a
-        -- no-op with a status note; a metric whose dimensions cannot be
-        -- derived is dropped from the batch, never shown empty.
+        -- no-op with a status note; a chart whose template cannot resolve is
+        -- dropped from the batch, never shown empty.
 }
 
 rule RefreshMetricsPane {
@@ -2199,9 +2241,43 @@ rule ChangeMetricsRange {
 
     @guidance
         -- `[` widens and `]` narrows the time range through the ladder
-        -- (1h, 3h, 24h, 7d; opens at 1h; clamped at both ends — a clamped
-        -- press does not reload). A range change rebuilds the batch at the
-        -- range's aggregation period and reloads under a fresh generation.
+        -- (1h, 3h, 24h, 7d; opens at the view's `range` rung, default 1h;
+        -- clamped at both ends — a clamped press does not reload). A range
+        -- change rebuilds the batch at the range's aggregation period and
+        -- reloads under a fresh generation.
+}
+
+rule CycleMetricsView {
+    when: CycleMetricsView(operator, direction)
+    ensures: MetricsPaneReloaded()
+
+    @guidance
+        -- `tab` / `shift+tab` cycle forward/backward through a type's merged
+        -- views, wrapping. A view change rebuilds the batch at the new view's
+        -- opening range and reloads under a fresh generation — exactly like a
+        -- range change, and the visible view loads alone (one batched call), so
+        -- the one-batched-call invariant survives cycling. With a single view
+        -- the keys are a no-op and the pane shows no view segment.
+}
+
+rule OpenCustomMetricsView {
+    when: OpenCustomMetricsView(operator, name)
+    requires: app.active_region_scope != null
+    requires: configured_custom_metrics_view(name)
+    ensures: MetricsPaneOpened(
+        region_scope: app.active_region_scope,
+        target: name,
+        view: name
+    )
+
+    @guidance
+        -- `:metrics <name>` opens a free-standing custom view (metrics.custom)
+        -- against the ACTIVE region scope. A group scope is refused with a
+        -- status hint — fanning one view across members would break the
+        -- one-batched-call invariant and the single-target pane model. The pane
+        -- opens target-less (the view name stands in for a row identifier); only
+        -- the {region}/{accountId} scope tokens resolve. An unknown name lists
+        -- the configured views in the status line.
         -- Esc closes the pane.
 }
 
@@ -2837,6 +2913,9 @@ surface CommandPrompt {
             region_scope.alias
         for group_scope in GroupScopes:
             group_scope.alias
+        -- Bare `:metrics` lists the configured custom views by name.
+        for metric_view in MetricViewDefinitions where kind = custom_view:
+            metric_view.name
 
     provides:
         RunBuiltInCommand(operator, command)
@@ -2845,6 +2924,7 @@ surface CommandPrompt {
         OpenScopeTable(operator) when command = scope
         OpenAliasTable(operator) when command = aliases
         CreateResourceTypeAlias(operator, alias, resource_type)
+        OpenCustomMetricsView(operator, name) when app.active_region_scope != null
         RunResourceCommand(operator, resource_type) when app.has_active_scope
         RunResourceCommandForRegionScope(operator, resource_type, region_scope)
         RunResourceCommandForGroup(operator, resource_type, group_scope)
@@ -3204,8 +3284,9 @@ surface EventStreamPane {
         -- generation bumped on open/refresh/close.
 }
 
--- The CloudWatch metrics overlay: a 2x2 grid of preset sparkline charts for
--- one resource row over a fixed time range.
+-- The CloudWatch metrics overlay: a 1..4 grid of sparkline charts for one
+-- resource row (or one custom view) over a fixed time range, cycling a type's
+-- merged views.
 surface MetricsPane {
     facing operator: Operator
 
@@ -3217,16 +3298,19 @@ surface MetricsPane {
     provides:
         RefreshMetricsPane(operator)
         ChangeMetricsRange(operator, direction)
+        CycleMetricsView(operator, direction)
 
     @guidance
-        -- One overlay over one resource row: up to four preset charts laid out
-        -- in a 2x2 grid, each a sparkline of the metric's windowed series with
-        -- the latest value beside it. A header line carries the target, the
-        -- range, the chart count, and the loading state. Charts whose
-        -- dimensions did not derive are reported, not drawn. Charts degrade at
-        -- narrow widths to the latest value rather than a corrupted frame. Esc
-        -- closes. The one batched result is guarded by a pane generation
-        -- bumped on open/refresh/range-change/close.
+        -- One overlay over one target: 1..4 charts in a grid derived from the
+        -- chart count (1 full-width, 2-4 in two columns), each a sparkline of
+        -- the metric's windowed series with the latest value beside it. A header
+        -- line carries the target, the range, the chart count, the loading
+        -- state, and — when a type has more than one merged view — a
+        -- `view:<name> (i/n)` segment; `tab`/`shift+tab` cycle the views. Charts
+        -- whose templates did not resolve are reported, not drawn. Charts
+        -- degrade at narrow widths to the latest value rather than a corrupted
+        -- frame. Esc closes. The one batched result is guarded by a pane
+        -- generation bumped on open/refresh/range-change/view-cycle/close.
 }
 
 -- The SSM session modal: one centered overlay walking kind selection, the
