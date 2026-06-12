@@ -20,6 +20,8 @@ func (s *TableScreen) emptyMessage() string {
 		return "no region or group scopes configured"
 	case TableAliases:
 		return "no resource type aliases configured"
+	case TableTypes:
+		return "no resource types available (open a scope to populate the catalogue)"
 	default:
 		return "no credentials or scopes configured"
 	}
@@ -29,8 +31,14 @@ func (s *TableScreen) emptyMessage() string {
 // composes them app-side (tableTitleWithCount).
 func (s *TableScreen) Title() string { return s.title() }
 
-// RowCount reports the unfiltered row total for the title count.
-func (s *TableScreen) RowCount() int { return len(s.BaseRows) }
+// RowCount reports the unfiltered row total for the title count. The types
+// table keeps its catalogue in TypeRows (not BaseRows), so report that.
+func (s *TableScreen) RowCount() int {
+	if s.Kind == TableTypes {
+		return len(s.TypeRows)
+	}
+	return len(s.BaseRows)
+}
 
 func (s *TableScreen) title() string {
 	switch s.Kind {
@@ -42,6 +50,8 @@ func (s *TableScreen) title() string {
 		return "aliases"
 	case TableSSO:
 		return "sso"
+	case TableTypes:
+		return "types"
 	default:
 		return "table"
 	}
@@ -63,7 +73,7 @@ func (c *Component) tableModeHelpBindings(h Host) []key.Binding {
 	s := &c.Table
 	_ = s
 	out := []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down}
-	if s.Kind == TableResources {
+	if s.Kind == TableResources || s.Kind == TableTypes {
 		out = append(out, c.Session.Keys.Select)
 	}
 	switch s.Kind {
@@ -100,6 +110,10 @@ func (c *Component) tableModeHelpBindings(h Host) []key.Binding {
 			key.NewBinding(key.WithKeys("+"), key.WithHelp("+", "add alias")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "edit")),
 			c.Session.Keys.Delete,
+		)
+	case TableTypes:
+		out = append(out,
+			key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
 		)
 	}
 	return append(out, c.Session.Keys.Back)
@@ -162,6 +176,13 @@ func (c *Component) tableHelpLayout(h Host) appkeys.HelpLayout {
 			},
 			Footer: tableFooter(c, false, true, false),
 		}
+	case TableTypes:
+		return appkeys.HelpLayout{
+			Header: []key.Binding{
+				key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
+			},
+			Footer: tableFooter(c, true, true, false),
+		}
 	default:
 		return appkeys.HelpLayout{Footer: tableFooter(c, false, true, false)}
 	}
@@ -214,6 +235,26 @@ func (s *TableScreen) columns() []table.Column {
 		return contextColumns(w, []columnSpec{
 			{Title: "Alias", FlexMin: 24},
 			{Title: "Resource Type", FlexMin: 32},
+		})
+	case TableTypes:
+		// Type takes a fixed budget sized to the longest name; Description
+		// flexes into whatever remains; Status/Mutability/Operations are fixed
+		// narrow trailing columns. Operations is the 5-char LRCUD encoding.
+		// Unlike the sibling tables our flex column is NOT last (Ops is), so the
+		// rightmost cell would otherwise be clipped by (a) the shell border (2
+		// cols) and (b) the bubbles table's per-column Cell padding (2 cols each,
+		// 5 columns). Reserve both so Operations renders in full.
+		const typeColumns = 5
+		typeW := w - 2 - 2*typeColumns
+		if typeW < typeColumns {
+			typeW = typeColumns
+		}
+		return contextColumns(typeW, []columnSpec{
+			{Title: "Type", Width: s.typeNameWidth(typeW)},
+			{Title: "Description", FlexMin: 20},
+			{Title: "Status", Width: 11},
+			{Title: "Mutability", Width: 11},
+			{Title: "Ops", Width: 6},
 		})
 	default:
 		tableW := w

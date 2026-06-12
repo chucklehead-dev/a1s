@@ -114,3 +114,30 @@ func (m *model) FinishScopeDelete(removedActive, modifiedActiveGroup bool) tea.C
 func (m *model) credentialPromptOpen() bool {
 	return m.overlay == overlayCredentialPrompt
 }
+
+// scopeActive reports whether a region or group scope is currently active —
+// the gate the types table reads to decide enter routing.
+func (m *model) scopeActive() bool {
+	return m.activeTarget.Complete() || m.activeRegionScope != nil || m.activeGroupScopeID != ""
+}
+
+// SelectType makes typeName the active resource type from the types table and
+// routes: with a scope active it applies the type and opens that scope's
+// resource list (the same path resourceTypeScreen.confirm uses); with no scope
+// active it opens the scope table, remembering the type so the scope chosen
+// there activates on it (the scope table's enter reads ActiveTypeName).
+func (m *model) SelectType(typeName string) tea.Cmd {
+	typeName = strings.TrimSpace(typeName)
+	if typeName == "" {
+		return nil
+	}
+	if m.scopeActive() && m.aws != nil {
+		m.applyType(typeName)
+		return m.startResourceList()
+	}
+	// No scope active: remember the type and drop into the scope table to pick
+	// one. The scope table's activation reads currentResourceType, which falls
+	// back to cfg.ActiveScope.ResourceType.
+	m.cfg.ActiveScope.ResourceType = typeName
+	return m.openContextTable(contexts.TableResources)
+}

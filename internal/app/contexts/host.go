@@ -73,4 +73,13 @@ type Host interface {
 	ActiveTypeName() string
 	RegionRuntime(id config.RegionScopeID) *RegionRuntime
 	FinishScopeDelete(removedActive, modifiedActiveGroup bool) tea.Cmd
+
+	// ---- types table: catalogue assembly + selection routing stay app-side ----
+	// TypeCatalog returns the full known-type catalogue assembled from already
+	// cached data (global type list, per-scope enabled lists, type-description
+	// cache) — no AWS calls. SelectType makes typeName the active type and opens
+	// the resource table (scope active) or the scope table (no scope), reusing
+	// the app's existing activation paths.
+	TypeCatalog() []TypeRow
+	SelectType(typeName string) tea.Cmd
 }

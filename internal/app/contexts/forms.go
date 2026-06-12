@@ -159,6 +159,12 @@ func (c *Component) TableTextEntryFocused() bool {
 	if e, ok := modeRegistry[c.Table.Mode]; ok && e.TextEntry != nil {
 		return e.TextEntry(c)
 	}
+	// The types table runs in the base mode (no mode-registry entry) but still
+	// owns an inline `/` filter; report its focus so global single-char keys are
+	// suppressed while typing a query.
+	if c.Table.Kind == TableTypes && c.InBaseMode() && c.Table.TypeFilter.Active() {
+		return true
+	}
 	return false
 }
 

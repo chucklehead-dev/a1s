@@ -34,6 +34,8 @@ type fakeHost struct {
 	activations     []config.ScopeRef
 	activeTypeName  string
 	finishCalls     []finishScopeDeleteCall
+	typeCatalog     []TypeRow
+	selectedTypes   []string
 }
 
 var _ Host = (*fakeHost)(nil)
@@ -111,5 +113,12 @@ func (f *fakeHost) RegionRuntime(id config.RegionScopeID) *RegionRuntime { retur
 
 func (f *fakeHost) FinishScopeDelete(removedActive, modifiedActiveGroup bool) tea.Cmd {
 	f.finishCalls = append(f.finishCalls, finishScopeDeleteCall{removedActive, modifiedActiveGroup})
+	return nil
+}
+
+func (f *fakeHost) TypeCatalog() []TypeRow { return f.typeCatalog }
+
+func (f *fakeHost) SelectType(typeName string) tea.Cmd {
+	f.selectedTypes = append(f.selectedTypes, typeName)
 	return nil
 }

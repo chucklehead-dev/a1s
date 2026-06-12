@@ -22,6 +22,7 @@ const (
 	TableSSO
 	TableResources
 	TableAliases
+	TableTypes
 )
 
 type TableMode int
@@ -79,7 +80,13 @@ type TableScreen struct {
 	// AliasEdit holds the alias being edited/deleted in the alias table.
 	// Empty string means a new alias is being added (+).
 	AliasEdit string
-	w, h      int
+	// TypeRows is the types table's source-of-truth catalogue (sorted by name);
+	// TypeVisible maps a filtered cursor position back into it; TypeFilter holds
+	// the `/` picker-filter state.
+	TypeRows    []TypeRow
+	TypeVisible []int
+	TypeFilter  pickerFilter
+	w, h        int
 }
 
 func NewTableScreen() TableScreen {
@@ -88,6 +95,7 @@ func NewTableScreen() TableScreen {
 		SSORoleFlow: newSSORoleFlow(),
 		RegionFlow:  newRegionScopeFlow(),
 		Forms:       newTableForms(),
+		TypeFilter:  newPickerFilter(),
 	}
 }
 
@@ -117,7 +125,16 @@ func (c *Component) open(h Host, kind TableKind) tea.Cmd {
 	s.RegionFlow.reset()
 	s.DeletePlan = DeletePlan{}
 	s.AliasEdit = ""
+	s.TypeRows = nil
+	s.TypeVisible = nil
+	s.TypeFilter.Reset()
 	s.Forms.reset()
+	if kind == TableTypes {
+		s.TypeRows = typeCatalogRows(h)
+		c.rebuildTypeRows()
+		s.Tbl.SetCursor(0)
+		return nil
+	}
 	s.rebuildRows()
 	s.Tbl.SetCursor(0)
 	return nil
@@ -161,6 +178,11 @@ func (c *Component) updateTableMode(h Host, msg tea.Msg) tea.Cmd {
 	s := &c.Table
 	_ = s
 	if km, ok := msg.(tea.KeyPressMsg); ok {
+		if s.Kind == TableTypes {
+			if cmd, handled := c.handleTypeFilterKey(h, km); handled {
+				return cmd
+			}
+		}
 		if c.handleTableMarkKey(h, km) {
 			return nil
 		}
@@ -217,6 +239,11 @@ func (c *Component) handleTableHotkey(h Host, km tea.KeyPressMsg) (tea.Cmd, bool
 		if s.Kind == TableAliases {
 			return c.openAliasDeleteConfirm(h), true
 		}
+		if s.Kind == TableTypes {
+			// The types table is read-only; swallow delete rather than opening
+			// the scope-delete prompt.
+			return nil, true
+		}
 		return c.openDeletePrompt(h), true
 	}
 	switch km.String() {
@@ -225,6 +252,9 @@ func (c *Component) handleTableHotkey(h Host, km tea.KeyPressMsg) (tea.Cmd, bool
 	case "enter":
 		if s.Kind == TableAliases {
 			return c.openAliasEditPrompt(h), true
+		}
+		if s.Kind == TableTypes {
+			return c.selectTypeAtCursor(h), true
 		}
 		return c.activateSelectedTarget(h), true
 	case "+":
@@ -409,6 +439,9 @@ func (c *Component) view(h Host) string {
 	_ = s
 	if prompt, ok := c.promptView(h); ok {
 		return prompt
+	}
+	if s.Kind == TableTypes {
+		return c.typeTableView()
 	}
 	if len(s.Rows) == 0 {
 		return c.Session.Styles.Dim.Render(s.emptyMessage())
