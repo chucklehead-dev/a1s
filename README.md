@@ -532,7 +532,9 @@ an `[RO]` marker; `--readonly=false` lifts a read-only config for one run.
 plus user skins from a `themes/` directory next to the config file. A
 `theme:` block overrides individual roles on top of the skin. Credentials
 and scopes accept an `accent:` color used while that scope is active — a
-visual guard rail for production accounts.
+visual guard rail for production accounts. `:accent <color>` sets the active
+scope's accent live from the command palette (`:accent none` clears it),
+persisting to the same config field.
 
 ![Live skin switch via the command palette](docs/demo/theme.gif)
 

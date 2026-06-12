@@ -124,6 +124,56 @@ func (m *model) scopeAccentForTarget(ref config.ScopeRef) string {
 	return ""
 }
 
+// activeAccentTarget resolves the browse target the :accent command mutates —
+// the active region scope or group scope — plus its display alias for status
+// wording. Tag scopes join here once they become activatable.
+func (m *model) activeAccentTarget() (config.ScopeRef, string, bool) {
+	if m.activeRegionScope != nil {
+		id := m.activeRegionScope.ID()
+		alias := string(id)
+		if rs, ok := m.contexts.Index.RegionScopes[id]; ok && strings.TrimSpace(rs.Alias) != "" {
+			alias = rs.Alias
+		}
+		return config.ScopeRef{Kind: config.ScopeKindRegion, ID: string(id)}, alias, true
+	}
+	if m.activeGroupScopeID != "" {
+		return config.ScopeRef{Kind: config.ScopeKindGroup, ID: string(m.activeGroupScopeID)}, m.groupAlias(), true
+	}
+	return config.ScopeRef{}, "", false
+}
+
+// targetOwnAccent reads the target's own persisted accent — never the
+// credential fallback — for the :accent usage line.
+func (m *model) targetOwnAccent(ref config.ScopeRef) string {
+	if id, ok := ref.RegionScopeID(); ok {
+		return m.contexts.Index.RegionScopes[id].Accent
+	}
+	if id, ok := ref.GroupScopeID(); ok {
+		return m.contexts.Index.GroupScopes[id].Accent
+	}
+	return ""
+}
+
+// setScopeAccentInConfig writes accent ("" clears) onto the target's own
+// config entry; the caller persists and re-resolves the live override.
+func setScopeAccentInConfig(cfg *config.Config, ref config.ScopeRef, accent string) {
+	if id, ok := ref.RegionScopeID(); ok {
+		for i := range cfg.RegionScopes {
+			if cfg.RegionScopes[i].ID == id {
+				cfg.RegionScopes[i].Accent = accent
+			}
+		}
+		return
+	}
+	if id, ok := ref.GroupScopeID(); ok {
+		for i := range cfg.GroupScopes {
+			if cfg.GroupScopes[i].ID == id {
+				cfg.GroupScopes[i].Accent = accent
+			}
+		}
+	}
+}
+
 // setScopeAccent records the active target's accent override ("" = none) and
 // refreshes the live Styles value when it changed.
 func (m *model) setScopeAccent(accent string) {

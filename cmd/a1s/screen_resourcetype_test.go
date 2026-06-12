@@ -108,7 +108,7 @@ func TestCommandPaletteShowsBuiltInCommands(t *testing.T) {
 	}
 
 	items := m.resourceType.items
-	want := []string{"credentials", "scope", "aliases", "types", "changes", "alarms", "alias", "theme", "metrics", "q!"}
+	want := []string{"credentials", "scope", "aliases", "types", "changes", "alarms", "alias", "theme", "accent", "metrics", "q!"}
 	if len(items) < len(want)+1 {
 		t.Fatalf("palette items = %d, want commands plus resource type", len(items))
 	}

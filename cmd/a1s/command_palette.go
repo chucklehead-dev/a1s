@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+	"github.com/chucklehead-dev/a1s/internal/app/theme"
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
@@ -100,6 +101,21 @@ func init() {
 			},
 		},
 		{
+			// The active target's accent override (:accent <color>, :accent
+			// none): writes the scope's OWN accent in config and applies it
+			// to the live theme, the interactive twin of the accent: field.
+			name: "accent",
+			resolve: func(s *resourceTypeScreen, m *model, fields []string) commandPaletteIntent {
+				return resolveAccentCommand(m, fields)
+			},
+			// Selecting the bare palette row can't supply a color; show the
+			// active target's current accent and usage instead.
+			run: func(m *model) tea.Cmd {
+				m.status = accentCommandUsage(m)
+				return nil
+			},
+		},
+		{
 			name: "metrics",
 			resolve: func(s *resourceTypeScreen, m *model, fields []string) commandPaletteIntent {
 				return resolveMetricsCommand(m, fields)
@@ -154,6 +170,7 @@ const (
 	commandPaletteCreateAliasIntent
 	commandPaletteThemeIntent
 	commandPaletteMetricsIntent
+	commandPaletteAccentIntent
 	commandPaletteErrorIntent
 )
 
@@ -164,6 +181,7 @@ type commandPaletteIntent struct {
 	alias       string
 	skin        string
 	metricsView string
+	accent      string // the validated color for an accent intent; "" clears
 	target      config.ScopeRef
 	status      string
 }
@@ -203,6 +221,15 @@ func (s *resourceTypeScreen) resolveCommandText(m *model, text string) commandPa
 		return commandPaletteIntent{
 			kind:   commandPaletteErrorIntent,
 			status: "⚠ unknown scope alias: " + fields[1],
+		}
+	}
+	// Tag-scope aliases share the target namespace but are not per-type
+	// targets in v1: a tag scope opens its mixed tag-query results, never a
+	// `<type> <scope>` table.
+	if ref.Kind == config.ScopeKindTag {
+		return commandPaletteIntent{
+			kind:   commandPaletteErrorIntent,
+			status: "⚠ " + fields[1] + " is a tag scope and cannot be browsed by resource type",
 		}
 	}
 	return commandPaletteIntent{kind: commandPaletteTargetIntent, typeName: typeName, target: ref}
@@ -260,6 +287,47 @@ func resolveThemeCommand(m *model, fields []string) commandPaletteIntent {
 // the built-ins plus the user themes/ directory.
 func themeCommandUsage(m *model) string {
 	return "theme <name> — available: " + strings.Join(availableSkinNames(themesDirForStore(m.store)), ", ")
+}
+
+// resolveAccentCommand owns the :accent argument grammar: bare shows the
+// active target's current accent and usage, "none" clears, one color sets,
+// more is an error. Color validation happens at resolution so an invalid
+// color rejects the command before anything is persisted — deliberately
+// stricter than the config file path, where invalid accents are silently
+// ignored at activation.
+func resolveAccentCommand(m *model, fields []string) commandPaletteIntent {
+	switch len(fields) {
+	case 1:
+		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: accentCommandUsage(m)}
+	case 2:
+		if fields[1] == "none" {
+			return commandPaletteIntent{kind: commandPaletteAccentIntent}
+		}
+		if theme.ValidColor(fields[1]) == "" {
+			return commandPaletteIntent{
+				kind:   commandPaletteErrorIntent,
+				status: "⚠ invalid accent color: " + fields[1] + " — use an ANSI index (\"208\") or hex (\"#d20f39\"), or none to clear",
+			}
+		}
+		return commandPaletteIntent{kind: commandPaletteAccentIntent, accent: fields[1]}
+	default:
+		return commandPaletteIntent{kind: commandPaletteErrorIntent, status: "⚠ accent command expects: accent <color>|none"}
+	}
+}
+
+// accentCommandUsage doubles as the bare :accent listing — the active
+// target's own accent (not the credential fallback), or the activation
+// prerequisite when nothing is active.
+func accentCommandUsage(m *model) string {
+	ref, alias, ok := m.activeAccentTarget()
+	if !ok {
+		return "accent <color>|none — no active scope (activate a region or group scope first)"
+	}
+	current := m.targetOwnAccent(ref)
+	if current == "" {
+		current = "none"
+	}
+	return "accent <color>|none — " + alias + " accent: " + current
 }
 
 // resolveMetricsCommand owns the :metrics argument grammar (mirrors :theme):
