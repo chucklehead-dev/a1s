@@ -2129,6 +2129,29 @@ rule FilterEventStream {
         -- rides any live-tail session.
 }
 
+rule ChooseEventColumns {
+    when: ChooseEventColumns(operator, columns)
+    ensures: EventColumnsChosen(columns: columns)
+
+    @guidance
+        -- `c` opens a pane-local column picker over the trail-shaped tables
+        -- (the `H` history pane and the `:changes` watch feed); the logs pane
+        -- stays two-column and ignores `c`. The picker is owned by the pane the
+        -- way the follow/range keys are — no app overlay — and `c` is sourced
+        -- from the rebindable Columns binding on the pane's session. Choices
+        -- are the CloudTrail event-field catalog (Timestamp, Event Name,
+        -- Username, Region, Source IP, Event Source, Error Code, Resources,
+        -- User Agent, Read Only): top-level event fields plus fields parsed
+        -- lazily from the raw CloudTrailEvent document, those cells empty when
+        -- the document omits them. Space toggles the current row, shift+up/down
+        -- (or K/J) reorders, enter applies (the table re-projects the selected
+        -- columns in order), esc discards. Timestamp and Event Name are
+        -- required: they render marked and cannot be toggled off, so the table
+        -- can never lose its identity columns. v1 persistence is session-scoped
+        -- — the selection lives for the pane's life and reseeds to the catalog
+        -- default on each open; config persistence is a follow-up.
+}
+
 rule PeekEventDetail {
     when: PeekEventDetail(operator, event)
     ensures: EventDetailShown(event: event)
@@ -3165,17 +3188,20 @@ surface EventStreamPane {
         ChangeEventWindow(operator, direction)
         ToggleEventFollow(operator)
         FilterEventStream(operator, pattern)
+        ChooseEventColumns(operator, columns)
         PeekEventDetail(operator, event)
 
     @guidance
         -- One overlay (k9s logs-style) shared by both sources: a time-ordered
-        -- table — Timestamp | Actor | Summary for history, Timestamp | Summary
-        -- for logs (log rows have no actor) — under a header line carrying the
-        -- source kind, target, window preset, committed filter pattern, event
-        -- count, and follow/loading state. Events merge oldest-first and
-        -- deduplicate by source event id across overlapping reads. Esc closes
-        -- (from the peek it first returns to the table). Async results are
-        -- guarded by a pane generation bumped on open/refresh/close.
+        -- table — the selected CloudTrail columns for history (default
+        -- Timestamp | Event Name | Username), Timestamp | Summary for logs
+        -- (log rows have no actor) — under a header line carrying the source
+        -- kind, target, window preset, committed filter pattern, event count,
+        -- and follow/loading state. Events merge oldest-first and deduplicate
+        -- by source event id across overlapping reads. Esc closes (from the
+        -- peek it first returns to the table; from the column picker it first
+        -- returns to the table). Async results are guarded by a pane
+        -- generation bumped on open/refresh/close.
 }
 
 -- The CloudWatch metrics overlay: a 2x2 grid of preset sparkline charts for

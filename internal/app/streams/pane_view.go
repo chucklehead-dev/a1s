@@ -14,6 +14,8 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
+	tuimodal "github.com/chucklehead-dev/a1s/internal/tui/modal"
+	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
 	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
@@ -47,6 +49,7 @@ func (s *PaneScreen) SetSize(w, h int) {
 	s.peekVP.SetWidth(w)
 	s.peekVP.SetHeight(bodyH)
 	s.filter.SetWidth(w)
+	s.cols.setSize(w, h)
 }
 
 const (
@@ -54,25 +57,26 @@ const (
 	paneActorWidth = 18
 )
 
-// columns lays the table out per source kind: trail and kinesis rows carry an
-// Actor column (CloudTrail username / Kinesis partition key), log rows do not.
+// columns lays the table out per source kind. Trail-shaped tables (the `H`
+// history pane and the `:changes` watch feed) render the operator-selected
+// catalog columns (column picking, `c`); kinesis carries a fixed
+// Timestamp | Partition Key | Summary; log rows are two-column.
 func (s *PaneScreen) columns() []table.Column {
 	w := s.width
 	if w <= 0 {
 		w = 100
 	}
-	if s.Kind == KindTrail || s.Kind == KindKinesis {
-		actorTitle := "Actor"
-		if s.Kind == KindKinesis {
-			actorTitle = "Partition Key"
-		}
+	if s.trailShaped() {
+		return s.trailColumns(w)
+	}
+	if s.Kind == KindKinesis {
 		summary := w - paneTimeWidth - paneActorWidth - 6
 		if summary < 20 {
 			summary = 20
 		}
 		return []table.Column{
 			{Title: "Timestamp", Width: paneTimeWidth},
-			{Title: actorTitle, Width: paneActorWidth},
+			{Title: "Partition Key", Width: paneActorWidth},
 			{Title: "Summary", Width: summary},
 		}
 	}
@@ -86,15 +90,57 @@ func (s *PaneScreen) columns() []table.Column {
 	}
 }
 
+// trailColumns sizes the selected catalog columns into the pane width: the time
+// column keeps its fixed width, and the remaining width is shared across the
+// other selected columns (the last one absorbs the leftover, never below a
+// floor) so the table fills the pane the way the fixed layouts did.
+func (s *PaneScreen) trailColumns(w int) []table.Column {
+	ids := s.trailColumnIDs()
+	specs := make([]tableview.ColumnSpec, 0, len(ids))
+	flexAssigned := false
+	for _, id := range ids {
+		col, _ := EventColumnByID(id)
+		switch {
+		case id == "time":
+			specs = append(specs, tableview.ColumnSpec{Title: col.Title, Width: paneTimeWidth})
+		case !flexAssigned && id == lastNonTimeID(ids):
+			specs = append(specs, tableview.ColumnSpec{Title: col.Title, FlexMin: 18})
+			flexAssigned = true
+		default:
+			specs = append(specs, tableview.ColumnSpec{Title: col.Title, Width: paneActorWidth})
+		}
+	}
+	return tableview.FlexColumns(w, specs)
+}
+
+// lastNonTimeID returns the last selected id that is not the time column — the
+// one that flexes to absorb leftover width. Falls back to the final id.
+func lastNonTimeID(ids []string) string {
+	last := ""
+	for _, id := range ids {
+		if id != "time" {
+			last = id
+		}
+	}
+	if last == "" && len(ids) > 0 {
+		return ids[len(ids)-1]
+	}
+	return last
+}
+
+// trailColumnIDs is the effective selected column id set, defaulting to the
+// catalog default when unset (defensive: OpenPane seeds it for trail).
+func (s *PaneScreen) trailColumnIDs() []string {
+	if len(s.Columns) == 0 {
+		return DefaultEventColumnIDs()
+	}
+	return s.Columns
+}
+
 func (s *PaneScreen) rebuildRows() {
 	rows := make([]table.Row, 0, len(s.Events))
 	for _, e := range s.Events {
-		ts := e.Timestamp.UTC().Format("2006-01-02 15:04:05")
-		if s.Kind == KindTrail || s.Kind == KindKinesis {
-			rows = append(rows, table.Row{ts, e.Actor, e.Summary})
-		} else {
-			rows = append(rows, table.Row{ts, e.Summary})
-		}
+		rows = append(rows, s.rowFor(e))
 	}
 	cursor := s.Tbl.Cursor()
 	s.Tbl.SetColumns(s.columns())
@@ -106,6 +152,26 @@ func (s *PaneScreen) rebuildRows() {
 		cursor = 0
 	}
 	s.Tbl.SetCursor(cursor)
+}
+
+// rowFor projects one event into a table row matching the current column
+// layout. Trail-shaped tables project the selected catalog columns; kinesis is
+// Timestamp | Partition Key | Summary; logs are Timestamp | Summary.
+func (s *PaneScreen) rowFor(e StreamEvent) table.Row {
+	ts := e.Timestamp.UTC().Format("2006-01-02 15:04:05")
+	if s.trailShaped() {
+		ids := s.trailColumnIDs()
+		doc := parseTrailDoc(e.Detail)
+		row := make(table.Row, 0, len(ids))
+		for _, id := range ids {
+			row = append(row, eventCell(id, e, doc))
+		}
+		return row
+	}
+	if s.Kind == KindKinesis {
+		return table.Row{ts, e.Actor, e.Summary}
+	}
+	return table.Row{ts, e.Summary}
 }
 
 // headerLine summarizes the pane state: source kind, target, window preset,
@@ -156,18 +222,29 @@ func (c *Component) PaneView() string {
 		// height contract stays honest.
 		head = styles.Accent.Render("filter/ ") + s.filter.Value() + styles.Dim.Render("▌")
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, head, body)
+	pane := lipgloss.JoinVertical(lipgloss.Left, head, body)
+	if s.cols.Active() {
+		// The column picker renders as a centered modal box over the pane.
+		return tuimodal.Framed(s.cols.view(styles), s.width, s.height, styles.TableBorder)
+	}
+	return pane
 }
 
 // PaneHelpBindings is the pane's live binding set in footer display order.
 func (c *Component) PaneHelpBindings() []key.Binding {
 	km := c.Session.Keys
+	if c.Pane.cols.Active() {
+		return c.Pane.cols.helpBindings(km)
+	}
 	bindings := []key.Binding{km.Up, km.Down, PeekKey, km.Back, RefreshKey, RangeKey}
 	if c.Pane.Source != nil && c.Pane.Source.CanFollow() {
 		bindings = append(bindings, FollowKey)
 	}
 	if paneCanProduce(c.Pane.Kind) {
 		bindings = append(bindings, km.Produce)
+	}
+	if c.Pane.trailShaped() {
+		bindings = append(bindings, km.Columns)
 	}
 	if _, ok := c.Pane.Source.(Filterable); ok {
 		bindings = append(bindings, FilterKey)
@@ -186,12 +263,21 @@ func paneCanProduce(kind Kind) bool {
 // PaneHelpLayout splits pane help into header actions and footer navigation.
 func (c *Component) PaneHelpLayout() keys.HelpLayout {
 	km := c.Session.Keys
+	if c.Pane.cols.Active() {
+		return keys.HelpLayout{
+			Header: []key.Binding{colMarkHelpBinding, colSaveHelpBinding, colCancelHelpBinding},
+			Footer: []key.Binding{km.Up, km.Down, colMoveUpHelpBinding, colMoveDownHelpBinding},
+		}
+	}
 	header := []key.Binding{RefreshKey, RangeKey}
 	if c.Pane.Source != nil && c.Pane.Source.CanFollow() {
 		header = append(header, FollowKey)
 	}
 	if paneCanProduce(c.Pane.Kind) {
 		header = append(header, km.Produce)
+	}
+	if c.Pane.trailShaped() {
+		header = append(header, km.Columns)
 	}
 	if _, ok := c.Pane.Source.(Filterable); ok {
 		header = append(header, FilterKey)

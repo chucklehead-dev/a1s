@@ -68,6 +68,60 @@ func TestLogGroupFromProperties(t *testing.T) {
 	}
 }
 
+// TestLogGroupFromPropertiesDeterministicForMultipleGroups guards R1.4: a
+// resource whose properties carry MULTIPLE log-group references (MWAA exposes
+// several <X>Logs.CloudWatchLogGroupArn fields) must resolve to the SAME group
+// every time, despite Go's randomized map iteration. The winner is the
+// alphabetically-first nested object's group — DagProcessingLogs sorts before
+// the others, and within it the ARN field is the only candidate.
+func TestLogGroupFromPropertiesDeterministicForMultipleGroups(t *testing.T) {
+	const mwaa = `{
+      "LoggingConfiguration": {
+        "WebserverLogs":      {"CloudWatchLogGroupArn": "arn:aws:logs:us-east-1:1:log-group:mwaa-webserver:*"},
+        "SchedulerLogs":      {"CloudWatchLogGroupArn": "arn:aws:logs:us-east-1:1:log-group:mwaa-scheduler:*"},
+        "WorkerLogs":         {"CloudWatchLogGroupArn": "arn:aws:logs:us-east-1:1:log-group:mwaa-worker:*"},
+        "TaskLogs":           {"CloudWatchLogGroupArn": "arn:aws:logs:us-east-1:1:log-group:mwaa-task:*"},
+        "DagProcessingLogs":  {"CloudWatchLogGroupArn": "arn:aws:logs:us-east-1:1:log-group:mwaa-dag-processing:*"}
+      }
+    }`
+
+	want, ok := LogGroupFromProperties(mwaa)
+	if !ok {
+		t.Fatal("LogGroupFromProperties found no group in the MWAA properties")
+	}
+	if want != "mwaa-dag-processing" {
+		t.Fatalf("stable winner = %q, want mwaa-dag-processing (alphabetically-first nested key)", want)
+	}
+	// Repeat: a randomized map walk would eventually pick a different group.
+	for i := 0; i < 256; i++ {
+		got, ok := LogGroupFromProperties(mwaa)
+		if !ok || got != want {
+			t.Fatalf("run %d: LogGroupFromProperties = (%q,%v), want stable (%q,true)", i, got, ok, want)
+		}
+	}
+}
+
+// TestLogGroupFromPropertiesDeterministicMultipleFieldsSameObject guards the
+// same-object case: several matching fields on ONE object resolve to a stable
+// winner (the alphabetically-first direct name field).
+func TestLogGroupFromPropertiesDeterministicMultipleFieldsSameObject(t *testing.T) {
+	const raw = `{
+      "AlphaLogGroupName": "/aws/group-a",
+      "BetaLogGroupName":  "/aws/group-b",
+      "GammaLogGroupName": "/aws/group-c"
+    }`
+	want, ok := LogGroupFromProperties(raw)
+	if !ok || want != "/aws/group-a" {
+		t.Fatalf("same-object winner = (%q,%v), want (/aws/group-a,true)", want, ok)
+	}
+	for i := 0; i < 256; i++ {
+		got, ok := LogGroupFromProperties(raw)
+		if !ok || got != want {
+			t.Fatalf("run %d: = (%q,%v), want stable (%q,true)", i, got, ok, want)
+		}
+	}
+}
+
 func TestLogGroupFromARN(t *testing.T) {
 	cases := []struct {
 		arn  string
