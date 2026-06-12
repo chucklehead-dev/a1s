@@ -31,11 +31,21 @@ done
 #   - theme, streams, tags, help, metrics, invoke use the shared demo world.
 #   - service-specific tapes (s3, kinesis, dynamodb, sqs) also use the shared
 #     demo world; they switch to the relevant type via the command palette.
-#   - mutate.tape writes a new row into the (in-memory) mock world, so it
-#     records last among demo-world tapes.
-#   - fresh-config tapes (scopes, sso) never touch the shared scenario config.
+#   - events-columns.tape is read-only (the pane-local column pick is
+#     session-scoped, never persisted), so it records next to streams.
+#   - metrics-custom.tape injects a metrics.custom view into the shared
+#     config.yaml before launch (idempotent — record-all regenerates the
+#     config on each run), then opens it with `:metrics <name>`; it records
+#     next to metrics.
+#   - aliases.tape mutates the shared config (adds/edits/removes resource-type
+#     aliases persistently), so it records after the read-only browse tapes.
+#   - mutate.tape writes a new row into the (in-memory) mock world, and
+#     sqs-produce.tape sends a message into it (a `U` produce-from-file), so
+#     both record LAST among demo-world tapes.
+#   - fresh-config tapes (scopes, sso, picker-filter) never touch the shared
+#     scenario config — each runs against its own a1s_demo_fresh config.
 #   - related.tape uses the separate relation-pair world.
-demo_tapes=(browse theme streams help metrics invoke s3 kinesis dynamodb sqs scopes sso edit-cancel tags mutate)
+demo_tapes=(browse theme streams events-columns help metrics metrics-custom invoke s3 kinesis dynamodb sqs scopes sso picker-filter edit-cancel tags aliases mutate sqs-produce)
 related_tapes=(related)
 
 "$script_dir/start-demo-world.sh" "$@"
