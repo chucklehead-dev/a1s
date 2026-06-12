@@ -54,9 +54,14 @@ across accounts and regions, powered by the CloudControl API.
   opens CloudTrail event history with configurable time windows.
 - **Scope change watch**: background CloudTrail polling raises a `● N changes`
   badge; `:changes` opens the scope-wide feed; stale rows are marked `·`.
+- **CloudWatch alarms**: a `▲ N alarms` badge counts alarms currently in ALARM
+  state (all group-member regions summed); `:alarms` opens the alarm
+  state-transition history feed, the companion to `:changes`. The badge clears
+  itself when alarms recover.
 - **Service-specific surfaces**: S3 object browser, DynamoDB query-first viewer,
   Kinesis shard tailer, SQS poll modal, SNS publish, Step Functions executions,
-  Secrets Manager reveal, ECS exec, Lambda invoke, SSM sessions.
+  Secrets Manager reveal, ECS exec, Lambda invoke, SSM sessions, CloudFormation
+  stack events, EKS → k9s handoff.
 
 ## Install
 
@@ -169,7 +174,7 @@ The same verbs work everywhere they make sense:
 
 | Key | Verb | Where |
 |-----|------|-------|
-| `enter` | Drill into the type's primary surface | S3 objects, DynamoDB viewer, Kinesis shards, SFN executions, Secrets reveal |
+| `enter` | Drill into the type's primary surface | S3 objects, DynamoDB viewer, Kinesis shards, SFN executions, Secrets reveal, CFN stack events, EKS → k9s |
 | `+` | Create / produce / publish | Resource create, Kinesis record, SQS message, SNS publish, SFN execution, S3 object, DynamoDB item |
 | `ctrl+s` | Save / export to a file | Table export (JSONL), S3 object download, SQS message body, Kinesis record body, DynamoDB item JSON |
 | `U` | Produce / upload from a file | S3 upload, SQS message, Kinesis record, DynamoDB item |
@@ -236,6 +241,24 @@ background and raises a `● N changes` badge when something in the scope
 changes; run `:changes` to open the scope-wide change feed. Rows that were
 touched by a recent change event are marked with a `·` staleness dot in the
 table until they are refreshed.
+
+### CloudWatch alarms
+
+<!-- key source: internal/app/streams/watch.go (AlarmBadge), internal/app/streams/source_alarms.go, cmd/a1s/model_alarms.go -->
+
+While a scope is active, the same background watch polls each member region for
+alarms currently in ALARM state and renders a `▲ N alarms` badge beside the
+`● N changes` badge. The count is the live sum across all member regions; it
+clears itself automatically when alarms recover — it is not an unread-items
+counter and is not reset by opening `:alarms`.
+
+Run `:alarms` to open the alarm **state-transition history** feed: every member
+region's `DescribeAlarmHistory` StateUpdate items merged into the shared
+event-stream pane (Timestamp | Alarm | Summary columns), windowed and
+navigable with `[`/`]` like the other history feeds. The peek shows the raw
+HistoryData JSON for each transition. Requires an active scope.
+
+<!-- TODO: tape — alarms feed clip (badge → :alarms pane → peek detail) -->
 
 ### CloudWatch Metrics
 
@@ -441,6 +464,56 @@ of the session.
 SSM sessions require the `session-manager-plugin` binary on `PATH`. Install it
 from the [AWS documentation](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 SSM sessions are blocked in read-only mode.
+
+### CloudFormation
+
+Press `enter` on an `AWS::CloudFormation::Stack` row to open the stack's
+**event history** in the event-stream pane. The pane shows each stack event as
+a row (Timestamp | Logical ID | Status); the peek detail carries the full event
+including the status reason, which is too long to fit in a table cell but is
+what operators look for when diagnosing a failed deployment. Window keys
+(`[`/`]`) widen and narrow the time range; `r` refreshes.
+
+<!-- key source: internal/app/streams/source_stack.go (stackEventToStream, threeColTitles in pane_view.go) -->
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `enter` | Resource list | Open stack event history |
+| `[` / `]` | Event pane | Widen / narrow time window |
+| `r` | Event pane | Refresh |
+| `y` | Event pane | Peek event detail (status reason) |
+| `esc` | Event pane | Close |
+
+<!-- TODO: tape — stack events clip (enter on stack row → event pane → peek with status reason) -->
+
+### EKS
+
+Press `enter` on an `AWS::EKS::Cluster` row to hand the terminal to
+[`k9s`](https://k9scli.io). Before any AWS call fires, a confirmation modal
+names the cluster, scope, and role. Confirming calls `eks:DescribeCluster`
+through the row's origin-scope client, writes an **ephemeral kubeconfig** to a
+0600 temp file (never `~/.kube/config`), and launches `k9s` with `KUBECONFIG`
+pointing at it. The kubeconfig uses an exec credential plugin
+(`aws eks get-token`) so tokens are minted on demand for the whole k9s session.
+The temp file is deleted on every k9s exit.
+
+**Prerequisites**: `k9s` and `aws` CLI must be on `PATH`. If either is missing
+a1s shows an install hint and does not open the modal.
+
+**Read-only mode**: the action is read-only-gated. In read-only mode `enter`
+falls through silently to the standard open-detail behavior rather than showing
+a blocked-action notice, because `enter` has a non-mutating meaning on any row.
+
+<!-- key source: internal/app/svc/eks/component.go (InstallHint, AWSCLIInstallHint), internal/app/svc/eks/screen_modal.go (PhaseConfirm, confirmLines), cmd/a1s/model_eks.go (dispatchEKSHandoff) -->
+
+| Key | Context | Action |
+|-----|---------|--------|
+| `enter` | Resource list | Open k9s confirm modal |
+| `y` / `enter` | Confirm modal | Describe cluster + write kubeconfig + launch k9s |
+| `n` / `esc` | Confirm modal | Cancel |
+| `esc` | Preparing | Cancel kubeconfig build |
+
+<!-- TODO: tape — EKS handoff clip (enter → confirm modal → k9s launch + TUI resume) -->
 
 ## Read-Only Mode
 
