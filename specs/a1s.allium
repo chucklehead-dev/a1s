@@ -2749,6 +2749,15 @@ surface SsoAccountRoleTable {
         -- Credentials for the same SSO registration, account, and role are
         -- shown but are not selectable for duplicate creation. Pending aliases
         -- can be edited before submitting the selected rows.
+        --
+        -- `/` opens an inline filter prompt; typed text narrows visible rows
+        -- live using the shared filter grammar (substring, `re:` regex, `~`
+        -- fuzzy, `!` inversion). Enter commits the filter (prompt closes, rows
+        -- stay filtered). Esc first clears a non-empty query (restoring all
+        -- rows, prompt remains open); a second esc closes the prompt entirely.
+        -- Marks survive filtering: they are stored against full-row keys and
+        -- remain when the filter is cleared. The filter resets when the picker
+        -- is opened. The active filter query is shown in the title as [/<query>].
 }
 
 surface RegionScopeTable {
@@ -2770,6 +2779,16 @@ surface RegionScopeTable {
         RenameGroupScopeAlias(operator, group_scope, new_alias)
         BeginRegionScopeDeletion(operator, region_scope)
         BeginGroupScopeDeletion(operator, group_scope)
+
+    @guidance
+        -- The CreateRegionScopes flow proceeds in two picker steps: credential
+        -- selection, then region selection. Both pickers support `/` filtering
+        -- with the shared grammar (substring, `re:` regex, `~` fuzzy, `!`
+        -- inversion). Enter commits the filter (prompt closes, rows stay
+        -- filtered). Esc first clears a non-empty query (restoring all rows,
+        -- prompt remains open); a second esc closes the prompt. Marks survive
+        -- filtering. The active query is shown in the picker title as [/<query>].
+        -- The filter resets each time a picker step is (re)entered.
 }
 
 surface ScopeDeleteConfirmation {
