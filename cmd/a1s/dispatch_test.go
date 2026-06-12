@@ -239,6 +239,25 @@ func TestHeaderActionsAlignHotkeyAndDescriptionColumns(t *testing.T) {
 	}
 }
 
+// TestProducePlusRoutesToRegistryBeforeCreate guards the dispatch ORDER: '+' is
+// shared by Create (km.Create) and the SNS-publish service action (km.Produce),
+// and handleBrowserKeys consults the registry BEFORE the generic Create entry.
+// So on an SNS topic row '+' is claimed by the registry (publish reachable), and
+// on a non-streamable type it is not (falls through to Create). Regression: '+'
+// used to hit the Create case first, leaving SNS publish dead on the list.
+func TestProducePlusRoutesToRegistryBeforeCreate(t *testing.T) {
+	sns := browsingWithRows(t)
+	sns.aws.typeName = "AWS::SNS::Topic" // svcsns.TargetTypeName
+	if _, handled := sns.dispatchServiceAction(hotkey('+')); !handled {
+		t.Error("'+' on an SNS topic was not claimed by the registry; publish unreachable")
+	}
+
+	other := browsingWithRows(t) // AWS::EC2::Instance — no list-level '+' action
+	if _, handled := other.dispatchServiceAction(hotkey('+')); handled {
+		t.Error("'+' on a non-streamable type was claimed by the registry; should fall to Create")
+	}
+}
+
 func TestCommandAndContextTableBreadcrumbsAreIsolated(t *testing.T) {
 	m := browsing(t)
 	m.state = screenResourceType

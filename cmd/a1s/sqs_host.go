@@ -17,6 +17,10 @@ var _ sqs.Host = (*model)(nil)
 
 func (m *model) CloseSQSOverlay() { m.closeOverlay() }
 
+// ReadOnly reports --read-only mode, gating the SQS modal's consume/produce/
+// redrive mutations (sqs.Host); the poll form itself stays available.
+func (m *model) ReadOnly() bool { return m.readOnly }
+
 func (m *model) ShowSQSError(title, detail string) {
 	m.showErrorModal(title, &sqsStringError{title: title, detail: detail})
 }

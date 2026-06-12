@@ -26,6 +26,7 @@ type fakeHost struct {
 	closed      bool
 	errorTitle  string
 	errorDetail string
+	readOnly    bool
 }
 
 func (f *fakeHost) SetStatus(s string)     { f.status = s }
@@ -35,6 +36,7 @@ func (f *fakeHost) ShowSQSError(title, detail string) {
 	f.errorTitle = title
 	f.errorDetail = detail
 }
+func (f *fakeHost) ReadOnly() bool { return f.readOnly }
 
 type fakePoller struct {
 	attrs    awsclient.SQSQueueAttributes
@@ -243,6 +245,33 @@ func TestConsumeRequiresConfirmation(t *testing.T) {
 	c.UpdatePoll(h, kp("n"))
 	if c.Poll.ConfirmKind != sqs.ConfirmNone {
 		t.Error("n should cancel confirm")
+	}
+}
+
+// TestReadOnlyGatesMutations verifies the consume/produce/redrive actions are
+// blocked in --read-only mode (the poll form itself stays available so messages
+// can still be inspected).
+func TestReadOnlyGatesMutations(t *testing.T) {
+	consumer := &fakeConsumer{}
+	sender := &fakeSender{}
+	msgs := []awsclient.SQSMessage{oneMessage("msg-1", "body", "rh-1", "1")}
+	c := newComponent(&fakePoller{messages: msgs}, consumer, sender, &fakeRedriver{})
+	h := &fakeHost{readOnly: true}
+	c.OpenPoll(h, "https://sqs.us-east-1.amazonaws.com/123/q", "", false)
+	c.HandlePollResult(h, sqs.PollResultMsg{Gen: c.Poll.Gen, Messages: msgs})
+
+	for _, k := range []string{"x", "+", "r"} {
+		h.status = ""
+		c.UpdatePoll(h, kp(k))
+		if c.Poll.ConfirmKind != sqs.ConfirmNone {
+			t.Errorf("%q opened a confirm in read-only mode (ConfirmKind=%v)", k, c.Poll.ConfirmKind)
+		}
+		if !containsAny(h.status, "read-only") {
+			t.Errorf("%q did not report read-only; status=%q", k, h.status)
+		}
+	}
+	if len(consumer.deleted) != 0 || len(sender.bodies) != 0 {
+		t.Errorf("read-only mode still mutated: deleted=%v sent=%v", consumer.deleted, sender.bodies)
 	}
 }
 

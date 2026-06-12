@@ -15,6 +15,16 @@ import (
 // otherwise) keep working.
 func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.overlay == overlayNone && (m.state == screenResourceList || m.state == screenResourceDetail) {
+		// Type-scoped row actions (the service-action registry) are consulted
+		// FIRST, so a type-specific action wins over a generic key with the same
+		// binding — notably '+' = produce/publish on a streamable row (e.g. an
+		// SNS topic) vs '+' = create elsewhere. The registry's Applies type-gates
+		// keep overloads like l = logs / column-pan working; unmatched keys fall
+		// through to the generic browser keys below. (dispatchServiceAction
+		// checks the keypress before Applies, so this stays a cheap walk.)
+		if cmd, handled := m.dispatchServiceAction(msg); handled {
+			return cmd, true
+		}
 		switch {
 		case key.Matches(msg, m.browse.Session.Keys.Columns):
 			// Columns apply to the list; only open the picker from the list screen.
@@ -41,17 +51,10 @@ func (m *model) handleBrowserKeys(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			// contexts table's 'o' (sso-role/new) is a different screen and
 			// unreachable from this browser-only block.
 			return m.openRelated(), true
-		default:
-			// Resource-row action hotkeys — the read-only logs/history/metrics
-			// panes, the SSM session and Lambda invoke modals, and
-			// copy-identifier — are now registered ServiceAction entries
-			// (service_actions.go, model_service_actions.go). dispatchServiceAction
-			// finds the matching action for the current row's type and runs it;
-			// unmatched keys fall through (handled false) so overloads like
-			// l = logs / column-pan keep working. New service features append a
-			// registry entry, never a new case here.
-			return m.dispatchServiceAction(msg)
 		}
+		// Resource-row action hotkeys (logs/history/metrics/session/invoke/
+		// copy/drills/produce) were already handled above by the registry; an
+		// unmatched key here falls through to the screens.
 	}
 
 	return nil, false

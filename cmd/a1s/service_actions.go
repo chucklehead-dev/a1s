@@ -92,10 +92,14 @@ func (m *model) dispatchServiceAction(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	typeName := m.activeTypeName()
 	km := m.browse.Session.Keys
 	for _, action := range serviceActions {
-		if !action.Applies(m, typeName) {
+		// Cheap keypress check before Applies: the gate may inspect (and JSON-
+		// parse) the selected row's cached detail (e.g. logsReachableForSelected),
+		// and dispatchServiceAction now runs on every browser keypress, so only
+		// evaluate Applies for actions whose binding actually matched.
+		if !key.Matches(msg, action.binding(km)) {
 			continue
 		}
-		if !key.Matches(msg, action.binding(km)) {
+		if !action.Applies(m, typeName) {
 			continue
 		}
 		return action.Factory(m)

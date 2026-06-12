@@ -39,19 +39,31 @@ func (c *Component) updateResults(h Host, msg tea.Msg) tea.Cmd {
 			s.selected++
 		}
 	case "x":
-		// Consume (delete) — confirm-gated.
+		// Consume (delete) — confirm-gated; blocked in read-only mode.
+		if h.ReadOnly() {
+			h.SetStatus("read-only mode: consume disabled")
+			return nil
+		}
 		if len(s.Messages) == 0 {
 			return nil
 		}
 		s.ConfirmKind = ConfirmConsume
 		s.confirmMsgIdx = s.selected
 	case "+":
-		// Produce (SendMessage) — open $EDITOR. '+' is the unified produce
-		// hotkey; consume stays on 'x', redrive on 'r'.
+		// Produce (SendMessage) — open $EDITOR; blocked in read-only mode. '+'
+		// is the unified produce hotkey; consume stays on 'x', redrive on 'r'.
+		if h.ReadOnly() {
+			h.SetStatus("read-only mode: produce disabled")
+			return nil
+		}
 		return c.openProduce(h)
 	case "r":
-		// DLQ redrive — confirm-gated. Only meaningful if this is a DLQ
-		// (sourceARN known). Document side-effect.
+		// DLQ redrive — confirm-gated; blocked in read-only mode. Only
+		// meaningful if this is a DLQ (sourceARN known). Document side-effect.
+		if h.ReadOnly() {
+			h.SetStatus("read-only mode: redrive disabled")
+			return nil
+		}
 		if s.QueueARN == "" {
 			h.SetStatus("SQS redrive: queue ARN not available (redrive skipped)")
 			return nil
