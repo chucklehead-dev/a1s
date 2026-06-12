@@ -14,9 +14,9 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
+	"github.com/chucklehead-dev/a1s/internal/props"
 	tuimodal "github.com/chucklehead-dev/a1s/internal/tui/modal"
 	"github.com/chucklehead-dev/a1s/internal/tui/tableview"
-	"github.com/chucklehead-dev/a1s/internal/props"
 )
 
 // peekContent renders an event's Detail through the detail/YAML machinery
@@ -49,6 +49,7 @@ func (s *PaneScreen) SetSize(w, h int) {
 	s.peekVP.SetWidth(w)
 	s.peekVP.SetHeight(bodyH)
 	s.filter.SetWidth(w)
+	s.savePrompt.SetWidth(w)
 	s.cols.setSize(w, h)
 }
 
@@ -222,6 +223,10 @@ func (c *Component) PaneView() string {
 		// height contract stays honest.
 		head = styles.Accent.Render("filter/ ") + s.filter.Value() + styles.Dim.Render("▌")
 	}
+	if s.SaveEntry {
+		// The save-path prompt likewise takes the header's reserved line.
+		head = styles.Accent.Render("save→ ") + s.savePrompt.Value() + styles.Dim.Render("▌")
+	}
 	pane := lipgloss.JoinVertical(lipgloss.Left, head, body)
 	if s.cols.Active() {
 		// The column picker renders as a centered modal box over the pane.
@@ -242,6 +247,11 @@ func (c *Component) PaneHelpBindings() []key.Binding {
 	}
 	if paneCanProduce(c.Pane.Kind) {
 		bindings = append(bindings, km.Produce)
+		// U = produce a record from a picked file (Kinesis only; SFN starts
+		// from $EDITOR JSON, not a generic byte body).
+		if c.Pane.Kind == KindKinesis {
+			bindings = append(bindings, paneFromFileBinding)
+		}
 	}
 	if c.Pane.trailShaped() {
 		bindings = append(bindings, km.Columns)
@@ -249,7 +259,17 @@ func (c *Component) PaneHelpBindings() []key.Binding {
 	if _, ok := c.Pane.Source.(Filterable); ok {
 		bindings = append(bindings, FilterKey)
 	}
+	// ctrl+s saves the visible events (or the selected Kinesis record).
+	bindings = append(bindings, paneSaveBinding(km.Save))
 	return bindings
+}
+
+// paneFromFileBinding is the Kinesis produce-from-file help hint (U upload key).
+var paneFromFileBinding = key.NewBinding(key.WithKeys("U"), key.WithHelp("shift+u", "from file"))
+
+// paneSaveBinding renders the save action's pane hint with a kind-neutral verb.
+func paneSaveBinding(save key.Binding) key.Binding {
+	return key.NewBinding(key.WithKeys(save.Keys()...), key.WithHelp(save.Help().Key, "save"))
 }
 
 // paneCanProduce reports whether the pane's source accepts a produce ('+')
@@ -275,6 +295,9 @@ func (c *Component) PaneHelpLayout() keys.HelpLayout {
 	}
 	if paneCanProduce(c.Pane.Kind) {
 		header = append(header, km.Produce)
+		if c.Pane.Kind == KindKinesis {
+			header = append(header, paneFromFileBinding)
+		}
 	}
 	if c.Pane.trailShaped() {
 		header = append(header, km.Columns)
@@ -282,6 +305,7 @@ func (c *Component) PaneHelpLayout() keys.HelpLayout {
 	if _, ok := c.Pane.Source.(Filterable); ok {
 		header = append(header, FilterKey)
 	}
+	header = append(header, paneSaveBinding(km.Save))
 	return keys.HelpLayout{
 		Header: header,
 		Footer: []key.Binding{km.Up, km.Down, PeekKey, km.Back},

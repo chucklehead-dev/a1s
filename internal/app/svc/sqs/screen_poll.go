@@ -33,6 +33,7 @@ import (
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
 	"github.com/chucklehead-dev/a1s/internal/tui/form"
+	tuiprompt "github.com/chucklehead-dev/a1s/internal/tui/prompt"
 )
 
 // Phase is the poll surface's interaction step.
@@ -48,6 +49,13 @@ const (
 	PhaseResults
 	// PhaseProduce: $EDITOR is open for SendMessage body.
 	PhaseProduce
+	// PhaseSavePath: an inline path prompt is open to save the selected
+	// message body to a local file (ctrl+s, a read action).
+	PhaseSavePath
+	// PhaseFIFOGroup: an inline MessageGroupId prompt is open for a
+	// file-produce (U) send to a FIFO queue (the file body carries no
+	// metadata comments, so the group id is prompted directly).
+	PhaseFIFOGroup
 )
 
 // ConfirmKind distinguishes which mutation is awaiting confirmation.
@@ -89,6 +97,14 @@ type PollScreen struct {
 	// temp file, path-matched stale-close, strip, cleanup (editbuf.Flow).
 	editor editbuf.Flow
 
+	// savePrompt is the inline single-line prompt shared by the save-path
+	// (PhaseSavePath) and FIFO group-id (PhaseFIFOGroup) phases; saveBody is the
+	// message body captured when the save prompt opened, fileBody is the picked
+	// file's bytes pending a FIFO group id.
+	savePrompt tuiprompt.Model
+	saveBody   string
+	fileBody   string
+
 	// Dimensions for view rendering.
 	w, h int
 }
@@ -99,15 +115,20 @@ func NewPollScreen() PollScreen {
 		maxMessages:   10,
 		waitSeconds:   0,
 		visibilitySec: -1,
+		savePrompt:    tuiprompt.New(),
 	}
 }
 
 // SetSize propagates the container dimensions so PollView can lay out.
 func (s *PollScreen) SetSize(w, h int) { s.w, s.h = w, h }
 
-// Focused reports whether any text input in the poll form is focused,
-// so the shell can suppress global hotkeys while the operator is typing.
+// Focused reports whether any text input is focused (the poll form or the
+// save-path prompt), so the shell can suppress global hotkeys while the
+// operator is typing.
 func (s *PollScreen) Focused() bool {
+	if s.Phase == PhaseSavePath || s.Phase == PhaseFIFOGroup {
+		return s.savePrompt.Focused()
+	}
 	return s.Phase == PhaseForm && s.pollForm.AnyFocused()
 }
 
@@ -135,6 +156,9 @@ func (c *Component) OpenPoll(h Host, queueURL, queueARN string, isFIFO bool) tea
 	s.selected = 0
 	s.ConfirmKind = ConfirmNone
 	s.editor.Abort()
+	s.saveBody = ""
+	s.fileBody = ""
+	s.savePrompt.Blur()
 	s.formErr = ""
 	s.maxMessages = 10
 	s.waitSeconds = 0
@@ -311,6 +335,10 @@ func (c *Component) UpdatePoll(h Host, msg tea.Msg) tea.Cmd {
 		return c.updateForm(h, msg)
 	case PhaseResults:
 		return c.updateResults(h, msg)
+	case PhaseSavePath:
+		return c.updateSavePath(h, msg)
+	case PhaseFIFOGroup:
+		return c.updateFIFOGroup(h, msg)
 	case PhaseProduce:
 		// PhaseProduce is terminal until EditorClosedMsg arrives; key input
 		// during produce is unusual (editor owns the terminal) but handled safely.

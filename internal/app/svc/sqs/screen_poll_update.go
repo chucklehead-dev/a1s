@@ -30,6 +30,10 @@ func (c *Component) updateResults(h Host, msg tea.Msg) tea.Cmd {
 	switch {
 	case ks == "esc":
 		c.ClosePoll(h)
+	case key.Matches(km, c.Session.Keys.Save):
+		// Save the selected message body to a local file (ctrl+s). A read
+		// action — no read-only gate.
+		return c.BeginSaveMessage(h)
 	case ks == "up", ks == "k":
 		if s.selected > 0 {
 			s.selected--
@@ -151,13 +155,31 @@ func (c *Component) HelpBindings() []key.Binding {
 			// The rebindable produce binding (default '+'): keys and help hint
 			// follow a config rebind instead of advertising a stale literal.
 			c.Session.Keys.Produce,
+			// U = send from a picked file (cross-mode upload key); the rebindable
+			// save binding saves the selected body to a file.
+			key.NewBinding(key.WithKeys("U"), key.WithHelp("shift+u", "from file")),
+			saveHelpBinding(c.Session.Keys.Save),
 			key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "consume")),
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "redrive")),
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "close")),
 		}
 		return bindings
+	case PhaseSavePath, PhaseFIFOGroup:
+		return []key.Binding{
+			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "confirm")),
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		}
 	}
 	return nil
+}
+
+// saveHelpBinding renders the save action's footer hint with the verb "save
+// body" (the rebindable Save binding's keys/hint follow a config rebind).
+func saveHelpBinding(save key.Binding) key.Binding {
+	return key.NewBinding(
+		key.WithKeys(save.Keys()...),
+		key.WithHelp(save.Help().Key, "save body"),
+	)
 }
 
 // SetFormValue sets a form field value by name. Used in tests to pre-fill

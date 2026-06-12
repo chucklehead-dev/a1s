@@ -47,6 +47,11 @@ type PaneScreen struct {
 	FilterEntry bool
 	filter      tuiprompt.Model
 
+	// SaveEntry renders the inline save-path prompt (ctrl+s) in place of the
+	// header line; savePrompt owns its input.
+	SaveEntry  bool
+	savePrompt tuiprompt.Model
+
 	// Tail is the open live tail session (logs follow with a wired Tailer);
 	// nil while following by poll or not following.
 	Tail awsclient.LiveTailSession
@@ -67,7 +72,7 @@ type PaneScreen struct {
 
 func NewPaneScreen() PaneScreen {
 	t := table.New(table.WithFocused(true), table.WithStyles(theme.TableStyles()))
-	return PaneScreen{Tbl: t, PeekIndex: -1, peekVP: viewport.New(), filter: tuiprompt.New(), cols: newEventColumnPicker()}
+	return PaneScreen{Tbl: t, PeekIndex: -1, peekVP: viewport.New(), filter: tuiprompt.New(), savePrompt: tuiprompt.New(), cols: newEventColumnPicker()}
 }
 
 // PickingColumns reports whether the pane-local column picker is open.
@@ -107,6 +112,9 @@ func (c *Component) OpenPane(kind Kind, src Source, target string) tea.Cmd {
 	s.FilterEntry = false
 	s.filter.SetValue("")
 	s.filter.Blur()
+	s.SaveEntry = false
+	s.savePrompt.SetValue("")
+	s.savePrompt.Blur()
 	s.Preset = DefaultLogsPreset
 	s.Columns = nil
 	if kind == KindTrail {
@@ -356,6 +364,19 @@ func (c *Component) UpdatePane(h Host, msg tea.Msg) tea.Cmd {
 	}
 	if s.FilterEntry {
 		return c.updateFilterEntry(h, keyMsg)
+	}
+	if s.SaveEntry {
+		return c.updateSaveEntry(h, keyMsg)
+	}
+	// ctrl+s saves the visible events (or the selected Kinesis record body) to
+	// a file — a read action, never read-only-gated. The rebindable Save
+	// binding (default ctrl+s) is the universal save hotkey (design rule A1).
+	if key.Matches(keyMsg, c.Session.Keys.Save) {
+		if cmd := s.openSaveEntry(); cmd != nil {
+			return cmd
+		}
+		h.SetStatus("⚠ nothing to save")
+		return nil
 	}
 	// `c` opens the pane-local column picker on trail-shaped tables, sourced
 	// from the rebindable Columns binding on the pane's Session.

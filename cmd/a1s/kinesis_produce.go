@@ -15,6 +15,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -139,6 +140,47 @@ func (m *model) handleKinesisProduceEditorClosed(msg kinesisProduceEditorClosedM
 	prod.phase = "prompt"
 	prod.promptFocused = true
 	prod.partitionKeyPrompt.SetValue("")
+	m.status = "partition key: "
+	return prod.partitionKeyPrompt.Focus()
+}
+
+// MaxKinesisRecordBytes is the Kinesis PutRecord data cap (1 MiB). File-produce
+// validates against it before the AWS call so an oversize file fails with a
+// clear status rather than an opaque API error.
+const MaxKinesisRecordBytes = 1024 * 1024
+
+// produceKinesisFromFile is the U produce-from-file arm: read the picked file,
+// validate its size, resolve the active stream's producer, and advance straight
+// to the partition-key prompt (no $EDITOR). The read-only gate already fired
+// before the picker opened. A read/size error surfaces as status — no reopen.
+func (m *model) produceKinesisFromFile(path string) tea.Cmd {
+	src, ok := m.streams.Pane.Source.(*streams.KinesisSource)
+	if !ok || src == nil {
+		m.status = "⚠ kinesis stream is no longer open"
+		return nil
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		m.status = "⚠ could not read file: " + err.Error()
+		return nil
+	}
+	if len(body) == 0 {
+		m.status = "⚠ file is empty — nothing to produce"
+		return nil
+	}
+	if len(body) > MaxKinesisRecordBytes {
+		m.status = "⚠ file exceeds the 1 MiB Kinesis record limit"
+		return nil
+	}
+	prod := &m.kinesisProduce
+	prod.gen++
+	prod.streamName = src.StreamName
+	prod.producer = src.Client
+	prod.payload = body
+	prod.partitionKeyPrompt = tuiprompt.New()
+	prod.partitionKeyPrompt.SetValue("")
+	prod.phase = "prompt"
+	prod.promptFocused = true
 	m.status = "partition key: "
 	return prod.partitionKeyPrompt.Focus()
 }

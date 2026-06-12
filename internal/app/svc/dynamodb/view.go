@@ -43,6 +43,8 @@ func (c *Component) View() string {
 			"",
 			"Writing item…",
 		}
+	case PhaseSavePath:
+		lines = c.savePathLines(st)
 	}
 	if c.StatusNote != "" {
 		lines = append(lines, "", st.Err.Render("⚠ "+c.StatusNote))
@@ -112,7 +114,7 @@ func (c *Component) queryFormLines(st theme.Styles) []string {
 
 	lines = append(lines,
 		"",
-		st.Dim.Render("enter query · ctrl+s scan · tab next field · esc close"),
+		st.Dim.Render("enter query · S scan · tab next field · esc close"),
 	)
 	return lines
 }
@@ -172,9 +174,24 @@ func (c *Component) resultsLines(st theme.Styles) []string {
 	if c.HasMore {
 		lines = append(lines, "", st.Dim.Render(fmt.Sprintf("(%d items loaded) m load more", len(c.Items))))
 	}
-	// The create hint follows the rebindable produce binding (default '+').
-	lines = append(lines, "", st.Dim.Render("y detail · e edit · "+c.Keys.Produce.Help().Key+" create · esc back to form"))
+	// The create/save hints follow the rebindable bindings (produce default
+	// '+', save default ctrl+s); U creates from a picked JSON file.
+	lines = append(lines, "", st.Dim.Render(
+		"y detail · e edit · "+c.Keys.Produce.Help().Key+" create · U from file · "+
+			c.Keys.Save.Help().Key+" save · esc back to form"))
 	return lines
+}
+
+func (c *Component) savePathLines(st theme.Styles) []string {
+	return []string{
+		st.Accent.Render("DynamoDB — save item — " + c.Session.TableName),
+		"",
+		st.Dim.Render("Save the selected item JSON to a local file."),
+		"",
+		st.Dim.Render("Path: ") + c.SavePromptValue() + "▌",
+		"",
+		st.Dim.Render("enter save · esc cancel"),
+	}
 }
 
 func (c *Component) itemDetailLines(st theme.Styles) []string {
