@@ -1,0 +1,30 @@
+Scope:      east [Region]                           <+>       produce     <r>       redrive         
+Credential: sdk                                     <shift+u> from file   <esc>     close           
+Account:    Production [111111111111]               <ctrl+s>  save body                             
+Region:     us-east-1                               <x>       consume                               
+┌──────────────────────────────────────────── sqs poll ────────────────────────────────────────────┐
+│ Identifier      Arn                                                                              │
+│ bucket-alpha    arn:aws:s3:::bucket-alpha                                                        │
+│ bucket┌────────────────────────────────── SQS Messages ──────────────────────────────────┐       │
+│ bucket│Queue: https://sqs.us-east-1.amazonaws.com/111111111111/order-events              │       │
+│       │2 message(s) received  [visibility -1s]                                           │       │
+│       │                                                                                  │       │
+│       │⚠  receiveCount INCREMENTED — repeated peeking risks DLQ-redrive                  │       │
+│       │                                                                                  │       │
+│       │▶ [1] aaaabbbb-cccc-dddd-eeee-ffffffffffff rcv=1  {"event":"order.placed","orderId│       │
+│       │  [2] 11112222-3333-4444-5555-666677778888 rcv=2  {"event":"payment.processed","or│       │
+│       │                                                                                  │       │
+│       │--- Selected ---                                                                  │       │
+│       │MessageID:    aaaabbbb-cccc-dddd-eeee-ffffffffffff                                │       │
+│       │ReceiveCount: 1  <- DLQ risk if > maxReceiveCount                                 │       │
+│       │Body:                                                                             │       │
+│       │  {"event":"order.placed","orderId":"ORD-001","amount":42.50}                     │       │
+│       │                                                                                  │       │
+│       │↑/↓=select  x=consume  +=produce  U=from file  ctrl+s=save body  r=redrive  esc=c…│       │
+│3 loade└──────────────────────────────────────────────────────────────────────────────────┘       │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ SQS: 2 message(s) received — peeked messages are invisible for -1s; receiveCount INCREMENTED (DLQ …
+↑/k up • ↓/j down • + produce • shift+u from file • ctrl+s save body • x consume • r redrive …      
