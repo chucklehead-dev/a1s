@@ -26,5 +26,5 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <tags>    <AWS::EC2::Instance>                                                                     
+ <AWS::EC2::Instance>    <tags>                                                                     
 enter select • tab switch • esc back • ? help                                                       

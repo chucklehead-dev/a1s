@@ -26,5 +26,5 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <columns>    <AWS::EC2::Instance>                                                                  
+ <AWS::EC2::Instance>    <columns>                                                                  
 ↑/k up • ↓/j down • space mark • ctrl+space mark range • ctrl+\ clear mark • shift+up move up …     

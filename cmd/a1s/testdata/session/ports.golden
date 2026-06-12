@@ -26,5 +26,5 @@ Region:     us-east-1
 │                                                                                                  │
 │3 loaded                                                                                          │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <session>    <AWS::EC2::Instance>                                                                  
+ <AWS::EC2::Instance>    <session>                                                                  
 tab switch • enter continue • esc back • ? help                                                     

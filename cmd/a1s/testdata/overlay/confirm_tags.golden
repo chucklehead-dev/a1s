@@ -26,5 +26,5 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <confirm>    <AWS::EC2::Instance>                                                                  
+ <AWS::EC2::Instance>    <confirm>                                                                  
 y confirm • n cancel • ? help                                                                       

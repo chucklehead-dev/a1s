@@ -295,6 +295,15 @@ help, and text-fitting helpers. `shellFooter`, `helpBindings`, and `helpLayout`
 must be side-effect-free reads of `model`: they run inside every rendered
 frame.
 
+Breadcrumb ordering invariant (`shellBreadcrumbs`): the active resource type is
+the base of the stack, and an operation only ever opens a new crumb to the
+RIGHT of the stack, replaces the rightmost crumb, or replaces the whole stack —
+NEVER to the left. So the shape is always `<type> <operation>` (or
+`<type> <operation> <target>`) for a type-scoped operation, and a lone
+`<global screen>` for a global one (credential, encryption, scope switcher,
+help — see `overlayReplacesStack`). The transient input prompts (command
+palette, resource filter) carry no crumb.
+
 Frame heights are fixed contracts shared with `internal/tui/shell`:
 `bodyHeight()` subtracts `tuishell.HeaderHeight`, `tuishell.FooterHeight`, the
 body border, and the command prompt's lines when it is visible. Heights are not

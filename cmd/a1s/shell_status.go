@@ -13,30 +13,39 @@ import (
 // shellBreadcrumbs derives the crumb trail from m.state + m.overlay + the
 // peek stack on every frame — crumbs are never stored (the load-bearing
 // "no third stored breadcrumb" rule in docs/ARCHITECTURE.md).
+//
+// The trail obeys one ordering invariant: an operation only ever opens a new
+// crumb to the RIGHT of the current stack, replaces the rightmost crumb, or
+// replaces the whole stack — never to the LEFT. So the shape is always
+// <type> <operation> [<target>] for a type-scoped operation, or a lone
+// <global screen> for a global one (credential, scope, help). The active
+// resource type is the base of the stack; every operation overlay nests to its
+// right.
 func (m model) shellBreadcrumbs() string {
+	// Global screens (credential entry, encryption, scope switcher, help) are
+	// their own screen: they REPLACE the whole stack rather than nesting under
+	// the active type.
+	if m.overlay != overlayNone && overlayReplacesStack(m.overlay) {
+		return m.breadcrumbBox(overlayLabel(m.overlay))
+	}
+
 	parts := []string{}
 	resourceCrumbs := m.aws != nil && m.aws.typeName != "" && (m.state == screenResourceList || m.state == screenResourceDetail)
-	// Related/peek crumbs are TRAILING (rendered after the type crumb below),
-	// like save/export's.
-	trailingOverlay := m.overlay == overlaySaveExport || m.overlay == overlayRelated || m.overlay == overlayPeek
+
 	switch m.state {
 	case screenContextTable:
 		parts = append(parts, m.breadcrumbBox(m.contexts.Table.Title()))
 	}
-	if m.overlay != overlayNone && !(trailingOverlay && resourceCrumbs) {
-		if m.overlay != overlayTypePalette && m.overlay != overlayResourceFilter {
-			parts = append(parts, m.breadcrumbBox(overlayLabel(m.overlay)))
-		}
-	}
+
 	if resourceCrumbs {
+		// Base of the stack: the active resource type.
 		parts = append(parts, m.breadcrumbBox(m.aws.typeName))
+		// Detail-drill crumbs trail the type crumb directly: a peek chain names
+		// the TOP of the stack and REPLACES that rightmost crumb on each chained
+		// peek (depth renders in the peek body's own "peek N · type" line); a
+		// related modal appends to the right; a bare detail shows <yaml>.
 		switch {
 		case len(m.peeks) > 0:
-			// An open peek chain: <peek> replaces <related> (which replaced
-			// <yaml>), and the rightmost crumb names the TOP of the stack —
-			// chained peeks REPLACE that crumb rather than extending the
-			// trail (depth renders in the peek body's own "peek N · type"
-			// line). A chained related modal appends its crumb to the right.
 			parts = append(parts, m.breadcrumbBox(overlayLabel(overlayPeek)), m.breadcrumbBox(m.peekCrumbLabel()))
 			if m.overlay == overlayRelated {
 				parts = append(parts, m.breadcrumbBox(overlayLabel(overlayRelated)))
@@ -47,11 +56,38 @@ func (m model) shellBreadcrumbs() string {
 		case m.state == screenResourceDetail:
 			parts = append(parts, m.breadcrumbBox("yaml"))
 		}
-		if m.overlay == overlaySaveExport {
-			parts = append(parts, m.breadcrumbBox(overlayLabel(m.overlay)))
-		}
 	}
+
+	// Every other operation overlay (metrics, session, invoke, dynamodb, sqs
+	// poll, secret reveal, sns publish, ecs exec, shards, object, upload, tags,
+	// columns, create target, save/export, events, confirm, error, …) nests to
+	// the RIGHT of the base — never to its left. The detail-drill overlays
+	// (peek/related) are already placed above; the transient input prompts
+	// (command palette, resource filter) carry no crumb.
+	if m.overlay != overlayNone && !breadcrumbPlacedByDetailDrill(m.overlay) &&
+		m.overlay != overlayTypePalette && m.overlay != overlayResourceFilter {
+		parts = append(parts, m.breadcrumbBox(overlayLabel(m.overlay)))
+	}
+
 	return strings.Join(parts, "  ")
+}
+
+// overlayReplacesStack reports whether an overlay is a GLOBAL screen that
+// replaces the whole breadcrumb stack (credential entry, encryption, scope
+// switcher, help) rather than nesting under the active resource type.
+func overlayReplacesStack(o overlayKind) bool {
+	switch o {
+	case overlayCredentialPrompt, overlayCredentialEncryption, overlayContextTable, overlayHelp:
+		return true
+	}
+	return false
+}
+
+// breadcrumbPlacedByDetailDrill reports whether an overlay's crumb is already
+// rendered by the detail-drill block (peek/related), so the generic
+// right-append must skip it to avoid a duplicate.
+func breadcrumbPlacedByDetailDrill(o overlayKind) bool {
+	return o == overlayRelated || o == overlayPeek
 }
 
 // peekCrumbLabel names the top of the peek stack for the rightmost crumb:

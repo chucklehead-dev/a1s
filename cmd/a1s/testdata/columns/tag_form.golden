@@ -26,5 +26,5 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <columns>    <AWS::EC2::Instance>                                                                  
+ <AWS::EC2::Instance>    <columns>                                                                  
 ↑/k up • ↓/j down • enter select • esc back • : command • ? help                                    

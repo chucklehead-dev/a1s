@@ -26,5 +26,5 @@ Region:     us-east-1
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
- <events>    <AWS::EC2::Instance>                                                                   
+ <AWS::EC2::Instance>    <events>                                                                   
 ↑/k up • ↓/j down • enter peek • esc back • ? help                                                  

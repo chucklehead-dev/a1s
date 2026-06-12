@@ -3,7 +3,8 @@
 `cmd/a1s/screen_help.go`. The `?` hotkey (rebindable: `help`) opens a
 fullscreen help surface in the shell body box, replacing the former inline
 expanded-footer (`help.ShowAll`) mode. The body border carries the `Help`
-title; the `<help>` crumb joins the breadcrumb trail.
+title; as a global screen, `<help>` REPLACES the whole breadcrumb stack (it
+renders alone, not nested under the active type — see `overlayReplacesStack`).
 
 ## Behaviour
 

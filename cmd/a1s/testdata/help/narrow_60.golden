@@ -40,5 +40,5 @@ Region:     us-east-1
 │── S3 ────────────────────────────────────────────────────│
 │<enter> select (drill into bucket objects)                │
 └──────────────────────────────────────────────────────────┘
- <help>    <AWS::EC2::Instance>                             
+ <help>                                                     
 ↑/↓/←/→ h/j/k/l scroll • esc back • ? help                  

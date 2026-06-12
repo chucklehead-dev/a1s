@@ -255,6 +255,49 @@ func TestCommandAndContextTableBreadcrumbsAreIsolated(t *testing.T) {
 	}
 }
 
+// TestBreadcrumbOrderingInvariant guards the crumb ordering rule: a type-scoped
+// operation overlay nests to the RIGHT of the active type (never the left), and
+// a global screen overlay (help) replaces the whole stack.
+func TestBreadcrumbOrderingInvariant(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		overlay overlayKind
+		label   string
+	}{
+		{"metrics", overlayMetrics, "metrics"},
+		{"session", overlaySession, "session"},
+		{"tags", overlayTagEditor, "tags"},
+		{"columns", overlayColumns, "columns"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := browsing(t)
+			m.state = screenResourceList
+			m.overlay = tc.overlay
+			got := m.shellBreadcrumbs()
+			typeIdx := strings.Index(got, m.aws.typeName)
+			opIdx := strings.Index(got, tc.label)
+			if typeIdx < 0 || opIdx < 0 {
+				t.Fatalf("breadcrumbs %q missing type or %q crumb", got, tc.label)
+			}
+			if opIdx < typeIdx {
+				t.Fatalf("operation crumb %q opened to the LEFT of the type: %q", tc.label, got)
+			}
+		})
+	}
+
+	// A global screen replaces the whole stack: just <help>, no resource type.
+	m := browsing(t)
+	m.state = screenResourceList
+	m.overlay = overlayHelp
+	got := m.shellBreadcrumbs()
+	if !strings.Contains(got, "help") {
+		t.Fatalf("help breadcrumb = %q, want help", got)
+	}
+	if strings.Contains(got, "AWS::") {
+		t.Fatalf("global help screen retained the resource type: %q", got)
+	}
+}
+
 // TestStaleDetailResultDropped: a browse.DetailReadyMsg from a superseded
 // generation must be dropped — neither the open detail view nor the list row may
 // change. This is the gen guard in Update's browse.DetailReadyMsg handler,
