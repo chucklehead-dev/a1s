@@ -22,6 +22,30 @@ type Populated struct {
 	// Jumpable mirrors the catalog entry (see Ref.Jumpable), demoted to
 	// false when the entry's Derive recipe could not parse the actual value.
 	Jumpable bool
+	// TargetPath mirrors Ref.TargetPath: the JSON pointer of the Target
+	// property this value identifies. For a non-jumpable (true secondary key)
+	// row it names the field a list-scan fallback matches Value against in
+	// each listed Target resource's Properties; empty when the catalog could
+	// not pin the field (no scan is possible).
+	TargetPath string
+}
+
+// SecondaryKeyField returns the leaf property name of a secondary-key
+// reference (the final segment of TargetPath, minus its "/properties/"
+// prefix) — the Properties field a list-scan matches Value against. ok=false
+// when the row is jumpable (no scan needed) or carries no usable TargetPath.
+func (p Populated) SecondaryKeyField() (string, bool) {
+	if p.Jumpable || p.TargetPath == "" {
+		return "", false
+	}
+	leaf := p.TargetPath
+	if i := strings.LastIndexByte(leaf, '/'); i >= 0 {
+		leaf = leaf[i+1:]
+	}
+	if leaf == "" {
+		return "", false
+	}
+	return leaf, true
 }
 
 // Extract applies the catalogued references to one resource's raw Properties
@@ -48,7 +72,7 @@ func Extract(catalog []Ref, propertiesJSON string) []Populated {
 			continue
 		}
 		walkPath(root, segs, "", func(field, value string) {
-			row := Populated{Field: field, Target: ref.Target, Value: value, Jumpable: ref.Jumpable}
+			row := Populated{Field: field, Target: ref.Target, Value: value, Jumpable: ref.Jumpable, TargetPath: ref.TargetPath}
 			if ref.Derive != "" {
 				if derived, ok := DeriveIdentifier(ref.Derive, value); ok {
 					row.Value = derived
