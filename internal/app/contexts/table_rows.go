@@ -23,25 +23,50 @@ func tableRows(c *Component, h Host, kind TableKind) ([]table.Row, []config.Scop
 	}
 }
 
+// resourceTypeAliasRows returns one row per alias so individual aliases can be
+// selected, edited, and deleted. Rows are sorted by type name then by alias so
+// the display is stable across reloads.
 func resourceTypeAliasRows(c *Component, h Host) []table.Row {
-	byType := make(map[string][]string)
+	type entry struct {
+		alias    string
+		typeName string
+	}
+	entries := make([]entry, 0, len(h.Config().ResourceTypeAliases))
 	for alias, typeName := range h.Config().ResourceTypeAliases {
 		if strings.TrimSpace(alias) == "" || strings.TrimSpace(typeName) == "" {
 			continue
 		}
-		byType[typeName] = append(byType[typeName], alias)
+		entries = append(entries, entry{alias: strings.TrimSpace(alias), typeName: typeName})
 	}
-	typeNames := make([]string, 0, len(byType))
-	for typeName := range byType {
-		typeNames = append(typeNames, typeName)
-		sort.Strings(byType[typeName])
-	}
-	sort.Strings(typeNames)
-	rows := make([]table.Row, 0, len(typeNames))
-	for _, typeName := range typeNames {
-		rows = append(rows, table.Row{typeName, strings.Join(byType[typeName], ", ")})
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].typeName != entries[j].typeName {
+			return entries[i].typeName < entries[j].typeName
+		}
+		return entries[i].alias < entries[j].alias
+	})
+	rows := make([]table.Row, 0, len(entries))
+	for _, e := range entries {
+		rows = append(rows, table.Row{e.alias, e.typeName})
 	}
 	return rows
+}
+
+// aliasAtRow returns the alias token at the given table cursor position, or ""
+// if the cursor is out of range.
+func aliasAtRow(rows []table.Row, cursor int) string {
+	if cursor < 0 || cursor >= len(rows) {
+		return ""
+	}
+	return rows[cursor][0]
+}
+
+// typeAtRow returns the resource type at the given table cursor position, or ""
+// if the cursor is out of range.
+func typeAtRow(rows []table.Row, cursor int) string {
+	if cursor < 0 || cursor >= len(rows) {
+		return ""
+	}
+	return rows[cursor][1]
 }
 
 func credentialContextRows(c *Component, h Host) []table.Row {
