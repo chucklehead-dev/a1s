@@ -18,6 +18,10 @@ func tableRows(c *Component, h Host, kind TableKind) ([]table.Row, []config.Scop
 		return resourceTargetRows(c, h)
 	case TableAliases:
 		return resourceTypeAliasRows(c, h), nil
+	case TableTypes:
+		// The types table populates TypeRows directly in open(); base rows are
+		// rendered by rebuildTypeRows, not through this path.
+		return nil, nil
 	default:
 		return nil, nil
 	}
