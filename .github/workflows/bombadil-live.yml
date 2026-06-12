@@ -79,7 +79,7 @@ jobs:
           cache: npm
 
       - name: Configure AWS credentials (lane B via OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.1.0
+        uses: aws-actions/configure-aws-credentials@v6.2.0
         with:
           role-to-assume: ${{ vars.A1S_CI_LIVE_ROLE_ARN }}
           aws-region: ${{ vars.A1S_CI_REGION }}
