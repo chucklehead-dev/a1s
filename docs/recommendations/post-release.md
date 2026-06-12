@@ -66,8 +66,11 @@ Maintainer-approved queue, ordered. Each item names its prerequisite machinery
     secondary value, fetch by the found primary identifier. Bounded pages,
     cancellable, status-visible ("searching <type>…"); stays dimmed-by-default
     behavior otherwise. Consumes: peek machinery, fetch pool.
-14. **Type-picker stale palette text** — cosmetic wart found during demo
-   recording: the picker opened by scope activation inherits prior input.
+14. **Type-picker stale palette text** — LANDED: `enter()`'s non-cached path
+   now calls `SetValue("")` before showing the loading state, matching the
+   cached path and `showCommands`. Regression test added.
+   Was: cosmetic wart found during demo recording: the picker opened by scope
+   activation inherits prior input.
 
 ## v1.2 — first designed feature (spec session held 2026-06-12)
 

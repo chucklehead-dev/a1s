@@ -1,0 +1,30 @@
+Scope:      n/a                                                                                     
+Credential: n/a                                                                                     
+Account:    n/a                                                                                     
+Region:     n/a                                                                                     
+┌──────────────────────────────────────────── types[5] ────────────────────────────────────────────┐
+│filter [/sqs]                                                                                     │
+│ Type                  Description                             Status       Mutability   Ops      │
+│ AWS::SQS::Queue       An SQS queue                            live         mutable      LRCUD    │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <types>                                                                                            
+↑/k up • ↓/j down • enter select • esc back • : command • ? help                                    

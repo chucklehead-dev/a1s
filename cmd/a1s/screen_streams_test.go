@@ -533,7 +533,7 @@ func trailWithEvents(t *testing.T) model {
 	t0 := time.Date(2026, 6, 10, 9, 30, 0, 0, time.UTC)
 	events := []streams.StreamEvent{
 		{ID: "t1", Timestamp: t0, Kind: streams.KindTrail, Actor: "alice", Summary: "RunInstances",
-			Detail: `{"awsRegion":"us-east-1","errorCode":"","sourceIPAddress":"1.2.3.4"}`,
+			Detail:    `{"awsRegion":"us-east-1","errorCode":"","sourceIPAddress":"1.2.3.4"}`,
 			Resources: []streams.EventResource{{Type: "AWS::EC2::Instance", Name: "i-abc"}}},
 		{ID: "t2", Timestamp: t0.Add(time.Hour), Kind: streams.KindTrail, Actor: "deploy-bot", Summary: "TerminateInstances",
 			Detail: `{"awsRegion":"us-west-2","errorCode":"Client.Error"}`},

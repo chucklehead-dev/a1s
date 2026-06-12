@@ -26,6 +26,25 @@ vhs tests/vhs/tapes/related.tape
 tests/vhs/stop-related-world.sh
 ```
 
+## Tapes with hidden setup
+
+Two tapes run a hidden shell step (a `Hide` block) before launching a1s; both
+work standalone against a started demo world, but the setup is worth knowing:
+
+- **`sqs-produce.tape`** points `$HOME` at a fresh temp dir holding one source
+  file (`demo-message.json`) so the shared produce-from-file picker — which
+  opens at `$HOME` — shows exactly that file. The demo config/cache/AWS paths
+  are absolute (env + `--config-dir`), so the `$HOME` override only steers the
+  picker. The `ctrl+s` save targets `/tmp/saved-body.json` (cleared first, since
+  the writer is `O_EXCL`) to avoid leaving an artifact in the repo root. This
+  tape sends a message into the in-memory mock world, so it records last.
+- **`metrics-custom.tape`** injects a `metrics.custom` view (`lambda-health`)
+  into the generated `config.yaml` before launch, then opens it with
+  `:metrics lambda-health`. The injection is idempotent (a `grep` guard), so
+  re-running `record-all.sh` — which regenerates the config — re-adds it
+  cleanly. The mock synthesizes `GetMetricData` series for any query, so the
+  charts populate.
+
 ## Required fonts
 
 Every tape sets:

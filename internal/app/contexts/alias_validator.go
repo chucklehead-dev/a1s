@@ -13,15 +13,15 @@ import (
 //
 // Parameters:
 //   - alias:      the candidate alias token (before trimming, so the caller
-//                 can present the raw input in any error message).
+//     can present the raw input in any error message).
 //   - typeName:   the target resource type — required, but not validated as
-//                 a known type here (unknown types are accepted, matching the
-//                 command-palette behaviour; the index round-trip is the gate).
+//     a known type here (unknown types are accepted, matching the
+//     command-palette behaviour; the index round-trip is the gate).
 //   - ownerAlias: the existing alias this edit belongs to, or "" for new.
-//                 When non-empty and equal to alias (after trimming) the
-//                 uniqueness check is skipped so a no-op edit succeeds.
+//     When non-empty and equal to alias (after trimming) the
+//     uniqueness check is skipped so a no-op edit succeeds.
 //   - reserved:   the set returned by builtinCommandAliases() — passed in so
-//                 this package does not import cmd/a1s.
+//     this package does not import cmd/a1s.
 //   - idx:        the live index to check for existing aliases.
 func ValidateResourceTypeAlias(
 	alias, typeName, ownerAlias string,

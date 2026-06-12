@@ -29,6 +29,20 @@ var sampleTypes = []list.Item{
 	resourceTypeItem{typeName: "AWS::S3::Bucket"},
 }
 
+// sampleTypeRows is a fixed catalogue for the `types` table goldens: mutability/
+// status variety plus one type enabled nowhere in scope (SQS, faint) and one
+// uncached type (IAM::Role, blank cells / LR??? ops). ScopeActive is true so the
+// faint rule is exercised.
+func sampleTypeRows() []contexts.TypeRow {
+	return []contexts.TypeRow{
+		{Name: "AWS::EC2::Instance", Description: "An EC2 instance", Status: "LIVE", ProvisioningType: "FULLY_MUTABLE", EnabledInScope: true, ScopeActive: true},
+		{Name: "AWS::IAM::Role", ProvisioningType: "", EnabledInScope: true, ScopeActive: true},
+		{Name: "AWS::Logs::LogGroup", Description: "A CloudWatch log group", Status: "LIVE", ProvisioningType: "IMMUTABLE", EnabledInScope: true, ScopeActive: true},
+		{Name: "AWS::S3::Bucket", Description: "An S3 bucket", Status: "DEPRECATED", ProvisioningType: "NON_PROVISIONABLE", EnabledInScope: true, ScopeActive: true},
+		{Name: "AWS::SQS::Queue", Description: "An SQS queue", Status: "LIVE", ProvisioningType: "FULLY_MUTABLE", EnabledInScope: false, ScopeActive: true},
+	}
+}
+
 // sampleResource pairs an identifier with a CloudControl Properties JSON blob,
 // so list rows are built through the real parseProps logic (including a nested
 // Arn) rather than hand-faked cells.
@@ -165,6 +179,37 @@ var viewCases = []viewCase{
 			m = step(m, hotkey(ch))
 		}
 		m = step(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // commit: rows narrowed, [/admin] badge
+		return m
+	}},
+	{"context", "types", func(t *testing.T) model {
+		// The types table with a scope active: the catalogue renders Type /
+		// Description / Status / Mutability / Ops, and the type enabled nowhere
+		// in scope (AWS::SQS::Queue, EnabledInScope=false) renders Faint — though
+		// ansi.Strip flattens the dim escape in the golden, so the faint
+		// derivation is asserted in the contexts package tests.
+		m := commandPaletteTargetModel(t)
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		_ = m.openContextTable(contexts.TableTypes)
+		m.contexts.Table.TypeRows = sampleTypeRows()
+		m.contexts.RebuildTypeRows()
+		// Re-propagate the window size: openContextTable populated rows before the
+		// synthetic TypeRows injection, so re-size the inner table to fill height.
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		return m
+	}},
+	{"context", "types_filtered", func(t *testing.T) model {
+		// A committed '/sqs' filter narrows the catalogue to the SQS type.
+		m := commandPaletteTargetModel(t)
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		_ = m.openContextTable(contexts.TableTypes)
+		m.contexts.Table.TypeRows = sampleTypeRows()
+		m.contexts.RebuildTypeRows()
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		m = step(m, hotkey('/'))
+		for _, ch := range "sqs" {
+			m = step(m, hotkey(ch))
+		}
+		m = step(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // commit
 		return m
 	}},
 

@@ -70,10 +70,14 @@ external entity Region {
 -- A CloudFormation resource type (e.g. "AWS::S3::Bucket"). The schema and
 -- provisioning capability are loaded on demand; if the description is
 -- unavailable, create/edit still proceed with weaker client-side checks.
+-- description and deprecation are likewise loaded on demand (from DescribeType,
+-- cached) for the types catalogue; absent until that type has been described.
 external entity ResourceType {
     name: String
     schema: String?
     provisioning: fully_mutable | immutable | non_provisionable | unknown
+    description: String?
+    deprecation: ResourceTypeDeprecation
 }
 
 -- An actual AWS resource as observed through one RegionScope. Its AWS
@@ -310,8 +314,9 @@ contract LambdaApi {
 -- Enumerations
 ------------------------------------------------------------
 
-enum AliasOwnerKind { region_scope_alias | group_scope_alias }
-enum BuiltInCommand { credentials | scope | aliases | alias | changes | alarms | quit }
+enum AliasOwnerKind { region_scope_alias | group_scope_alias | tag_scope_alias }
+enum BuiltInCommand { credentials | scope | aliases | types | alias | changes | alarms | find | quit }
+enum ResourceTypeDeprecation { live | deprecated | unknown }
 enum CredentialChallengeKind { mfa | expired_sso | refresh }
 enum CredentialProviderKind { sdk | sso_registration | sso_role | assumed_role }
 enum ScopeDeleteStatus { confirming | completed | cancelled }
@@ -337,6 +342,13 @@ entity ApplicationState {
     active_region_scope: RegionScope?
     active_group_scope: GroupScope?
     active_resource_type: ResourceType?
+
+    -- The active tag scope (third scope kind, v1.2). Mutually exclusive with
+    -- the region/group browse target (see TagTargetIsExclusive): activating a
+    -- tag scope opens the mixed tag-query results, not a per-type table, and
+    -- carries no active_resource_type in v1 (per-type drill is deferred).
+    -- Persisted like the other actives so resume applies.
+    active_tag_scope: TagScope?
 
     -- The accent color override applied to the live theme while a target is
     -- active: the active scope's accent, else (for region scopes) its
@@ -763,6 +775,7 @@ rule OpenCredentialTableOnFreshStartup {
 rule PromptCommanderForTarget {
     when: AppLaunched()
     requires: not app.has_active_target
+    requires: app.active_tag_scope = null
     requires: Credentials.count > 0 or RegionScopes.count > 0 or GroupScopes.count > 0
     ensures: CommandPromptOpened()
 }
@@ -1190,6 +1203,13 @@ rule ConfirmScopeDeletion {
             not exists group_scope
         for group_scope in plan.modified_groups:
             group_scope.region_scopes = remaining_group_members_after_scope_delete(group_scope, plan.region_scopes)
+        for tag_scope in dependent_tag_scopes(plan):
+            let tag_reservation = AliasReservation{alias: tag_scope.alias}
+            not exists tag_reservation
+            not exists tag_scope
+            if app.active_tag_scope = tag_scope:
+                app.active_tag_scope = null
+                app.accent_override = null
         ScopeAliasReservationsDeleted(plan)
         if active_target_deleted_by_scope_plan(app, plan):
             app.active_region_scope = null
@@ -1202,6 +1222,15 @@ rule ConfirmScopeDeletion {
         -- deleted, browsing returns to command/scope selection (restoring the
         -- theme accent). If the active group is merely pruned, the visible
         -- resource listing is refreshed under the remaining member scopes.
+        -- Tag scopes whose base is deleted by the plan — the base
+        -- RegionScope, or the whole base GroupScope — are deleted with it
+        -- (a tag scope cannot outlive its base) and their alias reservations
+        -- are released; dependent_tag_scopes(plan) names them, and the
+        -- confirmation lists them so the cascade is visible before it
+        -- happens. A group that is merely PRUNED (modified_groups) keeps its
+        -- dependent tag scopes: their queries simply fan out over the
+        -- remaining members. A running collection for a deleted tag scope is
+        -- cancelled.
 }
 
 rule CancelScopeDeletion {
@@ -1259,6 +1288,7 @@ rule RunResourceCommandForRegionScope {
     ensures:
         app.active_region_scope = region_scope
         app.active_group_scope = null
+        app.active_tag_scope = null
         app.active_resource_type = resource_type
         app.accent_override = region_scope_accent_override(region_scope)
         ResourceListingChanged(
@@ -1281,6 +1311,7 @@ rule RunResourceCommandForGroup {
     ensures:
         app.active_region_scope = null
         app.active_group_scope = group_scope
+        app.active_tag_scope = null
         app.active_resource_type = resource_type
         app.accent_override = group_scope.accent
         ResourceListingChanged(
@@ -2904,6 +2935,11 @@ surface RegionScopeTable {
         for group_scope in GroupScopes:
             group_scope.alias
             group_scope.region_scopes
+        for tag_scope in TagScopes:
+            tag_scope.alias
+            tag_scope.base_region_scope
+            tag_scope.base_group_scope
+            tag_scope.filters
 
     provides:
         CreateRegionScopes(operator, credentials, regions, aliases)
@@ -2912,6 +2948,10 @@ surface RegionScopeTable {
         RenameGroupScopeAlias(operator, group_scope, new_alias)
         BeginRegionScopeDeletion(operator, region_scope)
         BeginGroupScopeDeletion(operator, group_scope)
+        BeginTagScopeCreation(operator)
+        ActivateTagScope(operator, tag_scope)
+        RenameTagScopeAlias(operator, tag_scope, new_alias)
+        BeginTagScopeDeletion(operator, tag_scope)
 
     @guidance
         -- The CreateRegionScopes flow proceeds in two picker steps: credential
@@ -2922,6 +2962,13 @@ surface RegionScopeTable {
         -- prompt remains open); a second esc closes the prompt. Marks survive
         -- filtering. The active query is shown in the picker title as [/<query>].
         -- The filter resets each time a picker step is (re)entered.
+        -- Tag scopes (v1.2) are third-kind rows in this table: alias, base
+        -- (region scope or group), and a tag-filter summary. The create flow
+        -- gains the kind alongside region scope and group creation and opens
+        -- the TagScopeForm. Enter on a tag-scope row activates it — running
+        -- its query into the mixed results surface rather than a per-type
+        -- table. The scope-watch badge does not apply to tag scopes in v1
+        -- (deferred by decision).
 }
 
 surface ScopeDeleteConfirmation {
@@ -2933,6 +2980,7 @@ surface ScopeDeleteConfirmation {
         plan.region_scopes
         plan.group_scopes
         plan.modified_groups
+        dependent_tag_scopes(plan)
 
     provides:
         ConfirmScopeDeletion(operator, plan)
@@ -2978,6 +3026,51 @@ surface AliasDeleteConfirmation {
         CancelAliasRemoval(operator, resource_type_alias)
 }
 
+-- The `types` command's catalogue: the full, sorted table of known resource
+-- types with their description, deprecation status, mutability, and supported
+-- operations. Read-only; selecting a row makes it the active type. Opened by
+-- the `types` built-in command (OpenTypeCatalog in CommandPrompt).
+surface TypeCatalogTable {
+    facing operator: Operator
+
+    exposes:
+        for resource_type in ResourceTypes:
+            resource_type.name
+            resource_type.description
+            resource_type.deprecation
+            resource_type.provisioning
+
+    provides:
+        RunResourceCommand(operator, resource_type) when app.has_active_scope
+        OpenScopeTable(operator) when not app.has_active_scope
+
+    @guidance
+        -- Rows are sorted by resource type name. Columns are Type, Description,
+        -- Status, Mutability, and Operations. Operations is a fixed-position
+        -- LRCUD encoding (List, Read, Create, Update, Delete) with '-' for an
+        -- unsupported operation, derived purely from the type's provisioning
+        -- capability: fully_mutable -> LRCUD, immutable -> LRC-D (no in-place
+        -- update), non_provisionable -> LR--- (list/read only), unknown ->
+        -- LR??? (create/update/delete not yet known). Mutability and Status are
+        -- human labels of the same derived/cached data. Opening the table makes
+        -- no new AWS calls: capability comes from the per-type cache and the
+        -- global type list; description/status fill in lazily as types are
+        -- described elsewhere.
+        -- When a scope is active, a type that is enabled NOWHERE in that scope
+        -- (across all member region scopes for a group) is rendered faint. With
+        -- no scope active, nothing is faint.
+        -- `/` opens an inline filter with the shared grammar (substring, `re:`
+        -- regex, `~` fuzzy, `!` inversion); enter commits (prompt closes, rows
+        -- stay filtered), esc clears a non-empty query then closes the prompt on
+        -- a second press. The active query shows in the title as [/<query>].
+        -- enter selects the cursor row's type as the active resource type. With
+        -- a scope already active this opens that scope's resource table on the
+        -- selected type (RunResourceCommand). With no scope active it opens the
+        -- scope table to choose one, remembering the type so the chosen scope
+        -- activates on it. The same activation paths the `<type> <scope>` palette
+        -- command and scope activation already use are reused.
+}
+
 surface CommandPrompt {
     facing operator: Operator
 
@@ -2989,6 +3082,8 @@ surface CommandPrompt {
             region_scope.alias
         for group_scope in GroupScopes:
             group_scope.alias
+        for tag_scope in TagScopes:
+            tag_scope.alias
         -- Bare `:metrics` lists the configured custom views by name.
         for metric_view in MetricViewDefinitions where kind = custom_view:
             metric_view.name
@@ -2999,11 +3094,15 @@ surface CommandPrompt {
         OpenCredentialTable(operator) when command = credentials
         OpenScopeTable(operator) when command = scope
         OpenAliasTable(operator) when command = aliases
+        OpenTypeCatalog(operator) when command = types
         CreateResourceTypeAlias(operator, alias, resource_type)
         OpenCustomMetricsView(operator, name) when app.active_region_scope != null
         RunResourceCommand(operator, resource_type) when app.has_active_scope
         RunResourceCommandForRegionScope(operator, resource_type, region_scope)
         RunResourceCommandForGroup(operator, resource_type, group_scope)
+        BeginTagScopeCreationFromCommand(operator, filters)
+        RunGlobalFind(operator, name_query)
+            when app.has_active_scope or app.active_tag_scope != null
 
     @guidance
         -- First token matching ranks command title prefix matches first, then
@@ -3030,6 +3129,19 @@ surface CommandPrompt {
         -- commands; use scope or scopes to open the scope table.
         -- Quitting is the command-prompt command q!, represented here as quit;
         -- plain q is not a hotkey but ranks q! as the best command prompt match.
+        -- `scope tag <k=v ...>` (v1.2): each trailing token is one tag filter
+        -- entry — `k=v` adds value v under key k, a bare `k` means "tag
+        -- exists", and repeated keys merge their values (OR within a key).
+        -- The command opens the tag-scope creation form PRE-FILLED with those
+        -- entries; it never creates a scope headlessly, so the form is the one
+        -- validation path.
+        -- `find <name>` (v1.2) runs an ephemeral query into the mixed
+        -- tag-query results surface, name-matched over the active target's
+        -- regions. No scope-table row is created and nothing is persisted;
+        -- prompt history recalls the command.
+        -- Tag-scope aliases are reserved in the shared target namespace but
+        -- are NOT valid targets after a resource command in v1: per-type drill
+        -- into a tag scope is a designed fast-follow.
 }
 
 surface ResourceBrowser {
@@ -6124,3 +6236,753 @@ surface CloudWatchAlarmsIntegration {
     provides:
         AlarmStatePolled(region_scope, count)
 }
+-- ==== Tag-query scopes + global find ====
+-- v1.2 designed feature (spec session 2026-06-12; binding decisions in
+-- docs/recommendations/post-release.md §v1.2). A third scope kind: a base
+-- (one RegionScope or one GroupScope) plus a tag filter in the Resource
+-- Groups Tagging API's native shape, persisted in config from day one
+-- (alias reservation, accent, resume all apply). `:find <name>` runs an
+-- ephemeral query into the same mixed results surface.
+--
+-- The v1 backend is the Resource Groups Tagging API: always available,
+-- tagged-resources-only — documented honestly in the results surface. AWS
+-- Resource Explorer (full name/ARN/ID search, needs a per-region index) is
+-- the designed fast-follow backend behind the same ResourceQueryApi
+-- contract; no scope, query, or surface construct here names the backend.
+--
+-- Deferred by maintainer decision, deliberately NOT modeled as available in
+-- v1: per-type drill from the results table into the full per-type browser,
+-- the scope-watch badge for tag scopes, and marked-DELETE on the mixed
+-- table (later via the existing per-row origin routing extended to per-row
+-- type). The mixed results table is read-mostly: it provides no resource
+-- mutations.
+
+------------------------------------------------------------
+-- Tag Query Externals
+------------------------------------------------------------
+
+-- The resource-query backend counterparty. v1: the Resource Groups Tagging
+-- API. Fast-follow: AWS Resource Explorer behind the same contract. The
+-- entity is deliberately backend-agnostic so the swap is a contract
+-- implementation change, not a spec change.
+external entity ResourceQueryBackend {}
+
+------------------------------------------------------------
+-- Tag Query Value Types
+------------------------------------------------------------
+
+-- One tag filter entry in the Resource Groups Tagging API's native shape: a
+-- key plus zero or more values. Semantics mirror the API exactly — entries
+-- AND together across keys, a key's values OR together, and a key with no
+-- values means "the tag exists with any value". No invented DSL.
+value TagFilterEntry {
+    key: String
+    values: List<String>
+}
+
+-- One tag on a result row, as returned by the query backend.
+value ResourceTag {
+    key: String
+    value: String
+}
+
+-- One row in the mixed results table. The backend returns ARNs plus tags;
+-- resource_type and identifier are derived client-side from the ARN (the
+-- catalogued derivation recipes, as in related-references). Rows whose ARN
+-- cannot be derived to a CloudControl-readable type and primary identifier
+-- render from the raw ARN, dimmed, and are not peekable — honesty over
+-- guessing.
+value TagQueryRow {
+    arn: String
+    resource_type: ResourceType?
+    identifier: String?
+    region_scope: RegionScope
+    tags: List<ResourceTag>
+
+    peekable: resource_type != null and identifier != null
+}
+
+-- One token-paged result page from one member region.
+value TagQueryPage {
+    region_scope: RegionScope
+    rows: List<TagQueryRow>
+    next_page_token: String?
+}
+
+------------------------------------------------------------
+-- Tag Query Contract
+------------------------------------------------------------
+
+-- The one query interface every tag scope and find goes through. The
+-- backend behind it is swappable: v1 implements it with the Resource Groups
+-- Tagging API's GetResources; AWS Resource Explorer can replace it without
+-- changing scopes, queries, or surfaces.
+contract ResourceQueryApi {
+    query_resources: (region_scope: RegionScope, filters: List<TagFilterEntry>, name_query: String?, page_token: String?) -> TagQueryPage
+
+    @invariant FilterSemanticsMirrorTheTaggingApi
+        -- filters carry the Resource Groups Tagging API's native semantics
+        -- unchanged: AND across entries, OR within one entry's values, and
+        -- an entry with no values matches any resource carrying that key.
+        -- The backend never reinterprets or extends them.
+
+    @invariant QueriesAreTokenPaged
+        -- Every call fetches one bounded page under an explicit pagination
+        -- token; there is no unbounded read. One collection's reads per
+        -- region stop at a hard page cap (the list-scan discipline), and a
+        -- capped collection reports honestly that only the searched window
+        -- is shown.
+
+    @invariant SharedRatePacing
+        -- Calls are paced through the shared per credential+region rate
+        -- buckets, like every other per-scope read; a tag query never
+        -- bypasses or starves the browse fetchers.
+
+    @invariant TaggedOnlyInventoryIsDocumented
+        -- The v1 backend sees only resources that carry at least one tag.
+        -- name_query is matched client-side against each row's identifier
+        -- and ARN over that tagged inventory. Both limits are stated in the
+        -- results surface header, never silently absorbed; the Resource
+        -- Explorer backend lifts them behind this same operation.
+
+    @invariant BackendIsSwappable
+        -- The scope definition, query entities, and results surface depend
+        -- only on this contract. Swapping the Tagging API for Resource
+        -- Explorer changes the implementation of query_resources and
+        -- nothing else.
+}
+
+------------------------------------------------------------
+-- Tag Query Entities
+------------------------------------------------------------
+
+-- A persisted tag-query scope: the third scope kind. The base is exactly
+-- one RegionScope or one GroupScope; a group base fans the query out per
+-- member region. Persisted in config alongside the other scope definitions
+-- from day one (config schema version/migration care applies); the alias is
+-- reserved in the shared browse-target namespace and the accent behaves as
+-- for the other scope kinds.
+entity TagScope {
+    id: String
+    alias: String
+    base_region_scope: RegionScope?
+    base_group_scope: GroupScope?
+    filters: List<TagFilterEntry>
+
+    -- Optional accent color shown while this tag scope is the active
+    -- target; like a group, base scope/credential accents do not apply.
+    accent: String?
+}
+
+-- The tag-scope creation form's working state. Every creation path goes
+-- through this draft — the scope table's create flow (blank), the
+-- `:scope tag k=v ...` command (pre-filled filters), and save-as-scope from
+-- the results table (pre-filled base and filters) — so validation happens
+-- in exactly one place and a scope is never created headlessly.
+entity TagScopeDraft {
+    operator: Operator
+    base_region_scope: RegionScope?
+    base_group_scope: GroupScope?
+    filters: List<TagFilterEntry>
+    alias: String?
+    accent: String?
+    status: tsd_composing | tsd_committed | tsd_cancelled
+
+    transitions status {
+        tsd_composing -> tsd_committed
+        tsd_composing -> tsd_cancelled
+        terminal: tsd_committed, tsd_cancelled
+    }
+}
+
+-- One query collection feeding the mixed results table. Both persistent tag
+-- scopes (activation, resume, rerun) and ephemeral finds run through the
+-- same entity and the same backend contract. base and filters are copied at
+-- creation so the collection is self-describing; ephemeral finds carry no
+-- tag_scope and persist nothing.
+entity TagQuery {
+    tag_scope: TagScope?
+    ephemeral: Boolean
+    base_region_scope: RegionScope?
+    base_group_scope: GroupScope?
+    filters: List<TagFilterEntry>
+    name_query: String?
+    status: tq_collecting | tq_completed | tq_cancelled
+
+    errors: TagQueryError with tag_query = this
+
+    transitions status {
+        tq_collecting -> tq_completed
+        tq_collecting -> tq_cancelled
+        terminal: tq_completed, tq_cancelled
+    }
+}
+
+-- A failed member region within one collection. Mirrors grouped listing
+-- errors: one region's failure never fails the whole collection; successful
+-- rows stay visible and failures accumulate beside them.
+entity TagQueryError {
+    tag_query: TagQuery
+    region_scope: RegionScope
+    reason: String
+    occurred_at: Timestamp
+}
+
+------------------------------------------------------------
+-- Tag Query Rules
+------------------------------------------------------------
+
+-- ---- Tag scope creation (one validation path) ------------------------------
+
+rule BeginTagScopeCreation {
+    when: BeginTagScopeCreation(operator)
+    ensures: TagScopeDraft.created(
+        operator: operator,
+        filters: no_tag_filters(),
+        status: tsd_composing
+    )
+
+    @guidance
+        -- The scope table's create flow gains the tag-scope kind beside
+        -- region scope and group creation. The form opens blank: base picker
+        -- (one region scope or one group), tag filter rows, alias and accent
+        -- fields — consistent with the existing scope creation flows.
+}
+
+rule BeginTagScopeCreationFromCommand {
+    when: BeginTagScopeCreationFromCommand(operator, filters)
+    requires: tag_filter_entries_are_well_formed(filters)
+    ensures: TagScopeDraft.created(
+        operator: operator,
+        filters: filters,
+        status: tsd_composing
+    )
+
+    @guidance
+        -- `:scope tag env=prod team=x` opens the SAME form PRE-FILLED with
+        -- the parsed entries; the command never creates a scope headlessly,
+        -- so the form remains the one validation path. Token grammar: `k=v`
+        -- adds value v under key k, a bare `k` is a key-with-no-values
+        -- ("tag exists"), repeated keys merge their values (OR within the
+        -- key). Malformed tokens reject the command with a status notice.
+}
+
+rule SaveQueryAsScope {
+    when: SaveQueryAsScope(operator, query)
+    ensures: TagScopeDraft.created(
+        operator: operator,
+        base_region_scope: query.base_region_scope,
+        base_group_scope: query.base_group_scope,
+        filters: query.filters,
+        status: tsd_composing
+    )
+
+    @guidance
+        -- The explicit save-as-scope action on the results table promotes
+        -- the live query through the same form: base and filters arrive
+        -- pre-filled and the alias prompt is the form's alias field. A
+        -- name-only find pre-fills no filter entries — a name query is not
+        -- persistable as a v1 tag scope (the Tagging API has no server-side
+        -- name search), so the operator expresses the refined query as tag
+        -- filters before saving. The originating results stay open behind
+        -- the form.
+}
+
+rule ConfirmTagScopeCreation {
+    when: ConfirmTagScopeCreation(operator, draft)
+    requires: draft.status = tsd_composing
+    requires: draft.alias != null
+    requires: browse_target_alias_available(draft.alias)
+    requires: draft.base_region_scope != null or draft.base_group_scope != null
+    requires: draft.base_region_scope = null or draft.base_group_scope = null
+    requires: draft.filters.count > 0
+    requires: tag_filter_entries_are_well_formed(draft.filters)
+    ensures:
+        let tag_scope = TagScope.created(
+            id: generated_id(),
+            alias: draft.alias,
+            base_region_scope: draft.base_region_scope,
+            base_group_scope: draft.base_group_scope,
+            filters: draft.filters,
+            accent: draft.accent
+        )
+        AliasReservation.created(
+            alias: draft.alias,
+            owner_id: tag_scope.id,
+            owner_kind: tag_scope_alias
+        )
+        draft.status = tsd_committed
+
+    @guidance
+        -- The alias joins the shared first-come-first-served browse-target
+        -- namespace (same reservation table as region and group scopes). The
+        -- new scope is persisted to config immediately and appears as a
+        -- scope-table row; creation does not activate it.
+}
+
+rule CancelTagScopeCreation {
+    when: CancelTagScopeCreation(operator, draft)
+    requires: draft.status = tsd_composing
+    ensures: draft.status = tsd_cancelled
+}
+
+-- ---- Tag scope alias and deletion -------------------------------------------
+
+rule RenameTagScopeAlias {
+    when: RenameTagScopeAlias(operator, tag_scope, new_alias)
+    requires: browse_target_alias_available(new_alias)
+    let old_reservation = AliasReservation{alias: tag_scope.alias}
+    ensures:
+        not exists old_reservation
+        tag_scope.alias = new_alias
+        AliasReservation.created(
+            alias: new_alias,
+            owner_id: tag_scope.id,
+            owner_kind: tag_scope_alias
+        )
+}
+
+rule BeginTagScopeDeletion {
+    when: BeginTagScopeDeletion(operator, tag_scope)
+    ensures: TagScopeDeleteConfirmationOpened(tag_scope: tag_scope)
+
+    @guidance
+        -- Nothing depends on a tag scope (it is a leaf over its base), so
+        -- deletion is a single confirm step rather than a cascading
+        -- ScopeDeletePlan. Deleting a tag scope never touches its base.
+}
+
+rule RemoveTagScope {
+    when: RemoveTagScope(operator, tag_scope)
+    let reservation = AliasReservation{alias: tag_scope.alias}
+    ensures:
+        not exists reservation
+        not exists tag_scope
+        if app.active_tag_scope = tag_scope:
+            app.active_tag_scope = null
+            app.accent_override = null
+
+    @guidance
+        -- If the deleted tag scope was the active target, browsing returns
+        -- to command/scope selection and the theme accent is restored —
+        -- the same behaviour as deleting the active region or group scope.
+}
+
+rule CancelTagScopeRemoval {
+    when: CancelTagScopeRemoval(operator, tag_scope)
+    ensures: TagScopeRemovalDismissed(tag_scope: tag_scope)
+}
+
+-- Deleting a tag scope's BASE cascades to the tag scope itself: see the
+-- dependent_tag_scopes(plan) clause added to ConfirmScopeDeletion and the
+-- ScopeDeleteConfirmation surface, which lists dependent tag scopes so the
+-- cascade is visible before it happens. A merely pruned group keeps its
+-- dependent tag scopes.
+
+-- ---- Activation, resume, and global find ------------------------------------
+
+rule ActivateTagScope {
+    when: ActivateTagScope(operator, tag_scope)
+    ensures:
+        app.active_region_scope = null
+        app.active_group_scope = null
+        app.active_resource_type = null
+        app.active_tag_scope = tag_scope
+        app.accent_override = tag_scope.accent
+        TagQuery.created(
+            tag_scope: tag_scope,
+            ephemeral: false,
+            base_region_scope: tag_scope.base_region_scope,
+            base_group_scope: tag_scope.base_group_scope,
+            filters: tag_scope.filters,
+            status: tq_collecting
+        )
+
+    @guidance
+        -- Activation opens the mixed results surface, not a per-type table:
+        -- a tag scope carries no resource type in v1. The collection fans
+        -- out one token-paged read sequence per member region — the base
+        -- RegionScope alone, or every member of the base GroupScope — under
+        -- each member's own credentials, paced through the shared per
+        -- credential+region rate buckets. Pages append as they arrive
+        -- (grouped-listing style streaming); the header shows per-region
+        -- progress. The tag scope's own accent applies while active (like a
+        -- group, base scope/credential accents do not bleed through).
+}
+
+rule ResumeTagScopeBrowsing {
+    when: AppLaunched()
+    requires: app.active_tag_scope != null
+    ensures:
+        TagQuery.created(
+            tag_scope: app.active_tag_scope,
+            ephemeral: false,
+            base_region_scope: app.active_tag_scope.base_region_scope,
+            base_group_scope: app.active_tag_scope.base_group_scope,
+            filters: app.active_tag_scope.filters,
+            status: tq_collecting
+        )
+
+    @guidance
+        -- Resume applies to tag scopes exactly as to region/group targets:
+        -- relaunching with a persisted active tag scope re-runs its query
+        -- and reopens the mixed results surface. Results themselves are
+        -- never persisted — resume re-collects.
+}
+
+rule RunGlobalFind {
+    when: RunGlobalFind(operator, name_query)
+    requires: name_query != ""
+    requires: app.has_active_scope or app.active_tag_scope != null
+    ensures:
+        TagQuery.created(
+            ephemeral: true,
+            base_region_scope: active_query_base_region_scope(app),
+            base_group_scope: active_query_base_group_scope(app),
+            filters: no_tag_filters(),
+            name_query: name_query,
+            status: tq_collecting
+        )
+
+    @guidance
+        -- `:find <name>` is ephemeral: no scope-table row, no alias
+        -- reservation, nothing persisted; prompt history recalls the
+        -- command. The base is the active target — the active RegionScope,
+        -- the active GroupScope, or the active tag scope's own base
+        -- (active_query_base_* resolve that). With the v1 backend the name
+        -- is matched client-side against identifier and ARN over the tagged
+        -- inventory, page-capped per region and reported honestly when
+        -- capped; the Resource Explorer backend will push the match
+        -- server-side behind the same contract. A new find supersedes a
+        -- running one (the superseded collection is cancelled and its late
+        -- pages dropped).
+}
+
+-- ---- Query execution --------------------------------------------------------
+
+rule TagQueryPageLoaded {
+    when: TagQueryPageLoaded(query, region_scope, page)
+    requires: query.status = tq_collecting
+    requires: page.region_scope = region_scope
+    requires:
+        region_scope = query.base_region_scope
+        or (query.base_group_scope != null and region_scope in query.base_group_scope.region_scopes)
+    ensures: TagQueryRowsAppended(
+        query: query,
+        region_scope: region_scope,
+        page: page
+    )
+
+    @guidance
+        -- Pages stream into the mixed table as they arrive, preserving page
+        -- order within each member region (the group-browse streaming
+        -- discipline). A page for a region outside the query's base is a
+        -- routing bug and is rejected. Late pages for a cancelled or
+        -- superseded collection are dropped by a generation guard.
+}
+
+rule TagQueryRegionFails {
+    when: TagQueryRegionFailed(query, region_scope, reason)
+    requires: query.status = tq_collecting
+    ensures:
+        TagQueryError.created(
+            tag_query: query,
+            region_scope: region_scope,
+            reason: reason,
+            occurred_at: now
+        )
+        TagQueryErrorsChanged(query: query, error_count: query.errors.count)
+
+    @guidance
+        -- One member region's failure never fails the collection: rows from
+        -- the other regions stay visible and the results header carries the
+        -- error count (the grouped-listing-errors pattern).
+}
+
+rule TagQueryCompletes {
+    when: TagQueryCompleted(query)
+    requires: query.status = tq_collecting
+    ensures: query.status = tq_completed
+
+    @guidance
+        -- The collection completes when every member region has either
+        -- exhausted its pages, hit the per-region hard page cap (reported as
+        -- a searched-window notice, never silently), or failed into
+        -- TagQueryErrors.
+}
+
+rule CancelTagQuery {
+    when: CancelTagQuery(operator, query)
+    requires: query.status = tq_collecting
+    ensures: query.status = tq_cancelled
+
+    @guidance
+        -- Esc aborts an in-flight collection; rows already shown stay
+        -- visible. Late pages are dropped by the generation guard.
+}
+
+rule RerunTagQuery {
+    when: RerunTagQuery(operator, query)
+    requires: query.status != tq_collecting
+    ensures:
+        TagQuery.created(
+            tag_scope: query.tag_scope,
+            ephemeral: query.ephemeral,
+            base_region_scope: query.base_region_scope,
+            base_group_scope: query.base_group_scope,
+            filters: query.filters,
+            name_query: query.name_query,
+            status: tq_collecting
+        )
+        not exists query
+
+    @guidance
+        -- Refresh re-collects from scratch as a fresh collection (new
+        -- generation); the finished one is discarded along with its errors.
+        -- The query definition — base, filters, name — is unchanged.
+}
+
+-- ---- Mixed results interactions ----------------------------------------------
+
+rule FilterTagQueryResults {
+    when: FilterTagQueryResults(operator, query, filter_text)
+    ensures: TagQueryResultsFiltered(query: query, filter_text: filter_text)
+
+    @guidance
+        -- `/` filters client-side over the loaded rows only — including by
+        -- type — with the shared filter grammar; no AWS call is issued. The
+        -- frame title shows the matching row count and filter badge, as in
+        -- the resource table.
+}
+
+rule PeekTagQueryResult {
+    when: PeekTagQueryResult(operator, query, row)
+    requires: row.peekable
+    ensures: TagQueryResultPeeked(
+        query: query,
+        region_scope: row.region_scope,
+        resource_type: row.resource_type,
+        identifier: row.identifier
+    )
+
+    @guidance
+        -- Enter on a peekable row reads the resource through the ROW's
+        -- origin region scope (per-row origin discipline, exactly like group
+        -- browsing) and renders the read-only YAML peek layered over the
+        -- results; esc unwinds one peek level and peeks chain. Rows whose
+        -- ARN did not derive to a CloudControl-readable type and primary
+        -- identifier render dimmed and are not peekable — the same honesty
+        -- as related-references secondary keys.
+}
+
+rule ShowTagResultReferences {
+    when: ShowTagResultReferences(operator, query, row)
+    requires: row.peekable
+    ensures: ShowRelatedReferences(
+        operator: operator,
+        resource: observed_resource(row.region_scope, row.resource_type, row.identifier)
+    )
+
+    @guidance
+        -- `o` on a peekable row opens the same related-references overlay as
+        -- the per-type browser: the row resolves to its observed resource
+        -- (origin scope, type, identifier) and the existing flow takes over,
+        -- including peeking and the bounded secondary-key scan.
+}
+
+------------------------------------------------------------
+-- Tag Query Invariants
+------------------------------------------------------------
+
+invariant TagScopeBaseIsSingular {
+    for t in TagScopes:
+        t.base_region_scope = null or t.base_group_scope = null
+}
+
+invariant TagScopesHaveABase {
+    for t in TagScopes:
+        t.base_region_scope != null or t.base_group_scope != null
+}
+
+invariant TagScopesHaveFilters {
+    for t in TagScopes:
+        t.filters.count > 0
+}
+
+invariant TagScopeAliasesAreReserved {
+    for t in TagScopes:
+        exists AliasReservation{
+            alias: t.alias,
+            owner_id: t.id,
+            owner_kind: tag_scope_alias
+        }
+}
+
+invariant TagTargetIsExclusive {
+    app.active_tag_scope = null
+    or (app.active_region_scope = null and app.active_group_scope = null)
+}
+
+invariant TagQueryBaseIsSingular {
+    for q in TagQueries:
+        q.base_region_scope = null or q.base_group_scope = null
+}
+
+invariant TagQueriesHaveABase {
+    for q in TagQueries:
+        q.base_region_scope != null or q.base_group_scope != null
+}
+
+invariant EphemeralFindsHaveNoScopeRow {
+    for q in TagQueries:
+        (q.ephemeral implies q.tag_scope = null)
+        and (not q.ephemeral implies q.tag_scope != null)
+}
+
+------------------------------------------------------------
+-- Tag Query Surfaces
+------------------------------------------------------------
+
+-- The tag-scope creation form: the one validation path for every creation
+-- entry point (scope table create flow, `:scope tag ...` prefill, and
+-- save-as-scope promotion from the results table).
+surface TagScopeForm {
+    facing operator: Operator
+    context draft: TagScopeDraft where status = tsd_composing
+
+    exposes:
+        draft.alias
+        draft.accent
+        draft.base_region_scope
+        draft.base_group_scope
+        for entry in draft.filters:
+            entry.key
+            entry.values
+        for region_scope in RegionScopes:
+            region_scope.alias
+        for group_scope in GroupScopes:
+            group_scope.alias
+
+    provides:
+        ConfirmTagScopeCreation(operator, draft)
+        CancelTagScopeCreation(operator, draft)
+
+    @guidance
+        -- A centered modal form: a base picker offering region scopes and
+        -- groups (one of either, exactly one required), tag filter rows
+        -- (key field plus a values field; leaving values empty means "tag
+        -- exists"; AND across rows, OR within a row's values — the Tagging
+        -- API's semantics restated inline), and alias/accent fields,
+        -- consistent with the existing scope creation flows. Submitting
+        -- validates alias availability, base presence, and filter
+        -- well-formedness together before anything is written; esc cancels
+        -- without creating a scope. While a text input is focused, typed
+        -- characters never trigger global hotkeys.
+}
+
+-- The single-step delete confirmation for one tag scope.
+surface TagScopeDeleteConfirmation {
+    facing operator: Operator
+    context tag_scope: TagScope
+
+    exposes:
+        tag_scope.alias
+        tag_scope.base_region_scope
+        tag_scope.base_group_scope
+        tag_scope.filters
+
+    provides:
+        RemoveTagScope(operator, tag_scope)
+        CancelTagScopeRemoval(operator, tag_scope)
+}
+
+-- The heterogeneous, read-mostly mixed results table shared by tag-scope
+-- activation and `:find`. Columns: Type | Identifier | Region | tags.
+surface TagQueryResults {
+    facing operator: Operator
+    context query: TagQuery
+
+    exposes:
+        query.ephemeral
+        query.name_query
+        query.status
+        query.base_region_scope
+        query.base_group_scope
+        for entry in query.filters:
+            entry.key
+            entry.values
+        for row in TagQueryPage.rows:
+            row.resource_type
+            row.identifier
+            row.arn
+            row.region_scope.alias
+            row.region_scope.region
+            row.tags
+            row.peekable
+        for error in query.errors:
+            error.region_scope.alias
+            error.region_scope.region
+            error.reason
+            error.occurred_at
+
+    provides:
+        PeekTagQueryResult(operator, query, row) when row.peekable
+        ShowTagResultReferences(operator, query, row) when row.peekable
+        FilterTagQueryResults(operator, query, filter_text)
+        SaveQueryAsScope(operator, query)
+        RerunTagQuery(operator, query) when query.status != tq_collecting
+        CancelTagQuery(operator, query) when query.status = tq_collecting
+
+    @guarantee ResultsAreReadMostly
+        -- This surface provides no resource mutations in v1: no create, no
+        -- edit, no delete, no tag edit, no marks. Mutations stay on the
+        -- per-type surfaces; marked-DELETE via per-row origin+type routing
+        -- is a designed fast-follow, deferred by decision.
+
+    @guarantee HonestCoverage
+        -- The header names the query backend and its limits: the v1 Tagging
+        -- API backend sees tagged resources only, name matching is
+        -- client-side over that inventory, and a page-capped region is
+        -- reported as a searched window — never presented as exhaustive.
+
+    @guidance
+        -- The header carries the source (scope alias, or the ephemeral find
+        -- text), the base, per-region collection progress, the error count,
+        -- and the loading state. Enter peeks detail (read-only YAML peek);
+        -- `o` opens related references; `/` filters client-side, including
+        -- by type. Per-type drill — jumping into the full per-type browser
+        -- scoped by the tag query — is deferred, NOT v1. The scope-watch
+        -- badge does not run for tag scopes in v1. Esc on the table closes
+        -- the results (for an ephemeral find, nothing remains); esc during
+        -- collection first cancels the collection. Save-as-scope opens the
+        -- pre-filled TagScopeForm over the results.
+}
+
+-- The query backend boundary. v1: Resource Groups Tagging API; the contract
+-- is the swap seam for AWS Resource Explorer.
+surface ResourceQueryIntegration {
+    facing _: ResourceQueryBackend
+
+    contracts:
+        demands ResourceQueryApi
+
+    provides:
+        TagQueryPageLoaded(query, region_scope, page)
+        TagQueryRegionFailed(query, region_scope, reason)
+        TagQueryCompleted(query)
+}
+
+------------------------------------------------------------
+-- Tag Query Open Questions
+------------------------------------------------------------
+
+-- RunGlobalFind requires an active target because every query needs a
+-- credential/region base and the active scope is the only ambient one. From
+-- the scope table (no active target) the command is rejected with a status
+-- notice in v1.
+open question "Global find without an active target: should `:find` accept an explicit scope token (like resource commands) or prompt for a base, rather than requiring an active scope?"
+
+-- v1 tag scopes persist tag filters only; a name query exists solely on the
+-- ephemeral find. The Resource Explorer backend makes server-side name/ARN/ID
+-- search possible behind the same contract.
+open question "When the Resource Explorer backend lands, should TagScope grow a persistable name_query so refined finds can be saved without restating them as tag filters?"

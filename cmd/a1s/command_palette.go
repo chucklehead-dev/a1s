@@ -55,6 +55,13 @@ func init() {
 			run:  func(m *model) tea.Cmd { return m.openContextTable(contexts.TableAliases) },
 		},
 		{
+			// The full known-type catalogue: description, status, mutability,
+			// and supported operations, Faint where a type is enabled nowhere in
+			// the active scope. Enter selects the type as active.
+			name: "types",
+			run:  func(m *model) tea.Cmd { return m.openContextTable(contexts.TableTypes) },
+		},
+		{
 			// The scope change watch's companion: the event pane in
 			// scope-wide CloudTrail mode, clearing the "N changes" badge.
 			name: "changes",
