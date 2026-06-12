@@ -2,6 +2,7 @@ package streams
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 )
 
@@ -37,10 +38,13 @@ func LogGroupFromProperties(rawJSON string) (string, bool) {
 }
 
 // walkForLogGroup recursively searches a decoded JSON value for a log-group
-// reference, returning the first match in a deterministic (map keys sorted by
-// the scan order Go provides per object) depth-first walk. Name fields win over
-// Arn fields at the same object so a plain group name is preferred to one
-// parsed from an ARN.
+// reference, returning the first match in a deterministic depth-first walk.
+// Go map iteration order is randomized, so both the field scan and the nested
+// recursion iterate keys in sorted order — a resource whose properties carry
+// MULTIPLE log-group references (e.g. MWAA's several <X>Logs.CloudWatchLogGroupArn
+// fields) resolves to the same stable winner across repeated `l` presses.
+// Name fields win over Arn fields at the same object so a plain group name is
+// preferred to one parsed from an ARN.
 func walkForLogGroup(v any) (string, bool) {
 	switch node := v.(type) {
 	case map[string]any:
@@ -48,9 +52,9 @@ func walkForLogGroup(v any) (string, bool) {
 		if g, ok := logGroupFromObjectFields(node); ok {
 			return g, true
 		}
-		// Second pass: recurse into nested objects/arrays.
-		for _, val := range node {
-			if g, ok := walkForLogGroup(val); ok {
+		// Second pass: recurse into nested objects/arrays in sorted key order.
+		for _, key := range sortedKeys(node) {
+			if g, ok := walkForLogGroup(node[key]); ok {
 				return g, true
 			}
 		}
@@ -66,10 +70,13 @@ func walkForLogGroup(v any) (string, bool) {
 
 // logGroupFromObjectFields checks the immediate string fields of one JSON object
 // for a log-group reference, preferring an explicit group name over an ARN.
+// Keys are scanned in sorted order so that an object carrying several matching
+// fields resolves to the same field every time (the first name match, else the
+// first ARN candidate, both in sorted-key order).
 func logGroupFromObjectFields(obj map[string]any) (string, bool) {
 	var arnCandidate string
-	for key, val := range obj {
-		s, ok := val.(string)
+	for _, key := range sortedKeys(obj) {
+		s, ok := obj[key].(string)
 		if !ok || s == "" {
 			continue
 		}
@@ -80,11 +87,11 @@ func logGroupFromObjectFields(obj map[string]any) (string, bool) {
 		case strings.HasSuffix(lower, "loggroupname"):
 			return s, true
 		case strings.HasSuffix(lower, "loggrouparn") || (strings.Contains(lower, "loggroup") && strings.HasSuffix(lower, "arn")):
-			if g, ok := logGroupFromARN(s); ok {
+			if g, ok := logGroupFromARN(s); ok && arnCandidate == "" {
 				arnCandidate = g
 			}
 		case lower == "destinationarn" && strings.Contains(s, ":log-group:"):
-			if g, ok := logGroupFromARN(s); ok {
+			if g, ok := logGroupFromARN(s); ok && arnCandidate == "" {
 				arnCandidate = g
 			}
 		}
@@ -93,6 +100,17 @@ func logGroupFromObjectFields(obj map[string]any) (string, bool) {
 		return arnCandidate, true
 	}
 	return "", false
+}
+
+// sortedKeys returns the object's keys in ascending order so the walk is
+// deterministic regardless of Go's randomized map iteration.
+func sortedKeys(obj map[string]any) []string {
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // logGroupFromARN parses the log-group name out of a CloudWatch Logs ARN of the
