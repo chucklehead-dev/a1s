@@ -97,7 +97,7 @@ jobs:
 
       - name: Upload dry-run snapshot artifacts
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: a1s-${{ steps.release.outputs.version }}-snapshot
           path: |

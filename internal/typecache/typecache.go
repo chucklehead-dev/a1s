@@ -29,11 +29,16 @@ import (
 // Description is the cached subset of a CloudFormation DescribeType result. The
 // schema feeds the column picker + create/edit skeleton + validation;
 // ProvisioningType drives the NON_PROVISIONABLE create block and the IMMUTABLE
-// edit warning. FetchedAt stamps when it was cached, for TTL freshness.
+// edit warning. Description and DeprecatedStatus feed the `types` table's
+// Description and Status cells. FetchedAt stamps when it was cached, for TTL
+// freshness. The two text fields are append-only JSON (omitempty), so older
+// cache entries written before they existed still decode cleanly as a hit.
 type Description struct {
 	TypeName         string    `json:"typeName"`
 	Schema           string    `json:"schema"`
 	ProvisioningType string    `json:"provisioningType"`
+	Description      string    `json:"description,omitempty"`
+	DeprecatedStatus string    `json:"deprecatedStatus,omitempty"`
 	FetchedAt        time.Time `json:"fetchedAt"`
 }
 

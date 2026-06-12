@@ -113,7 +113,7 @@ func init() {
 					Footer: tableFooter(c, true, false, true),
 				}
 			},
-			TextEntry: func(c *Component) bool { return c.Table.SSORoleFlow.Filter.Active() },
+			TextEntry:     func(c *Component) bool { return c.Table.SSORoleFlow.Filter.Active() },
 			LoadingStatus: (*Component).ssoRolesLoadingStatus,
 		},
 		TableModeA1SSOAliasPrompt: {

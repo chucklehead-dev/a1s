@@ -70,10 +70,14 @@ external entity Region {
 -- A CloudFormation resource type (e.g. "AWS::S3::Bucket"). The schema and
 -- provisioning capability are loaded on demand; if the description is
 -- unavailable, create/edit still proceed with weaker client-side checks.
+-- description and deprecation are likewise loaded on demand (from DescribeType,
+-- cached) for the types catalogue; absent until that type has been described.
 external entity ResourceType {
     name: String
     schema: String?
     provisioning: fully_mutable | immutable | non_provisionable | unknown
+    description: String?
+    deprecation: ResourceTypeDeprecation
 }
 
 -- An actual AWS resource as observed through one RegionScope. Its AWS
@@ -311,7 +315,8 @@ contract LambdaApi {
 ------------------------------------------------------------
 
 enum AliasOwnerKind { region_scope_alias | group_scope_alias | tag_scope_alias }
-enum BuiltInCommand { credentials | scope | aliases | alias | changes | find | quit }
+enum BuiltInCommand { credentials | scope | aliases | types | alias | changes | find | quit }
+enum ResourceTypeDeprecation { live | deprecated | unknown }
 enum CredentialChallengeKind { mfa | expired_sso | refresh }
 enum CredentialProviderKind { sdk | sso_registration | sso_role | assumed_role }
 enum ScopeDeleteStatus { confirming | completed | cancelled }
@@ -3021,6 +3026,51 @@ surface AliasDeleteConfirmation {
         CancelAliasRemoval(operator, resource_type_alias)
 }
 
+-- The `types` command's catalogue: the full, sorted table of known resource
+-- types with their description, deprecation status, mutability, and supported
+-- operations. Read-only; selecting a row makes it the active type. Opened by
+-- the `types` built-in command (OpenTypeCatalog in CommandPrompt).
+surface TypeCatalogTable {
+    facing operator: Operator
+
+    exposes:
+        for resource_type in ResourceTypes:
+            resource_type.name
+            resource_type.description
+            resource_type.deprecation
+            resource_type.provisioning
+
+    provides:
+        RunResourceCommand(operator, resource_type) when app.has_active_scope
+        OpenScopeTable(operator) when not app.has_active_scope
+
+    @guidance
+        -- Rows are sorted by resource type name. Columns are Type, Description,
+        -- Status, Mutability, and Operations. Operations is a fixed-position
+        -- LRCUD encoding (List, Read, Create, Update, Delete) with '-' for an
+        -- unsupported operation, derived purely from the type's provisioning
+        -- capability: fully_mutable -> LRCUD, immutable -> LRC-D (no in-place
+        -- update), non_provisionable -> LR--- (list/read only), unknown ->
+        -- LR??? (create/update/delete not yet known). Mutability and Status are
+        -- human labels of the same derived/cached data. Opening the table makes
+        -- no new AWS calls: capability comes from the per-type cache and the
+        -- global type list; description/status fill in lazily as types are
+        -- described elsewhere.
+        -- When a scope is active, a type that is enabled NOWHERE in that scope
+        -- (across all member region scopes for a group) is rendered faint. With
+        -- no scope active, nothing is faint.
+        -- `/` opens an inline filter with the shared grammar (substring, `re:`
+        -- regex, `~` fuzzy, `!` inversion); enter commits (prompt closes, rows
+        -- stay filtered), esc clears a non-empty query then closes the prompt on
+        -- a second press. The active query shows in the title as [/<query>].
+        -- enter selects the cursor row's type as the active resource type. With
+        -- a scope already active this opens that scope's resource table on the
+        -- selected type (RunResourceCommand). With no scope active it opens the
+        -- scope table to choose one, remembering the type so the chosen scope
+        -- activates on it. The same activation paths the `<type> <scope>` palette
+        -- command and scope activation already use are reused.
+}
+
 surface CommandPrompt {
     facing operator: Operator
 
@@ -3044,6 +3094,7 @@ surface CommandPrompt {
         OpenCredentialTable(operator) when command = credentials
         OpenScopeTable(operator) when command = scope
         OpenAliasTable(operator) when command = aliases
+        OpenTypeCatalog(operator) when command = types
         CreateResourceTypeAlias(operator, alias, resource_type)
         OpenCustomMetricsView(operator, name) when app.active_region_scope != null
         RunResourceCommand(operator, resource_type) when app.has_active_scope

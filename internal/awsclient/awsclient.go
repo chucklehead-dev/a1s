@@ -387,6 +387,8 @@ func (l CFNSchemaDescriber) DescribeType(ctx context.Context, typeName string) (
 		TypeName:         typeName,
 		Schema:           aws.ToString(out.Schema),
 		ProvisioningType: string(out.ProvisioningType),
+		Description:      aws.ToString(out.Description),
+		DeprecatedStatus: string(out.DeprecatedStatus),
 	}, nil
 }
 
