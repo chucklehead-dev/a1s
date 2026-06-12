@@ -98,6 +98,17 @@ func rootCmd() *cobra.Command {
 				return err
 			}
 
+			// First-launch seeding (the feature-d / R4 posture): when no
+			// config.yaml exists yet, write the materialized defaults —
+			// including the built-in metrics catalog — to disk so the user can
+			// see and edit what they actually run. Seed-only-on-create: an
+			// existing config is authoritative and never overwritten here;
+			// --reset-config is the re-sync path. LoadConfig below then reads
+			// the freshly seeded file (or the user's existing one).
+			if _, err := st.SeedDefaultsIfMissing(); err != nil {
+				return err
+			}
+
 			cfg, err := st.LoadConfig()
 			if err != nil {
 				return err

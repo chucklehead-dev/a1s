@@ -324,6 +324,53 @@ func TestLoadConfigMissingReturnsDefaults(t *testing.T) {
 	}
 }
 
+func TestSeedDefaultsIfMissing(t *testing.T) {
+	st, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	// First launch: no file yet → a seed is written.
+	if exists, err := st.ConfigExists(); err != nil || exists {
+		t.Fatalf("ConfigExists before seed = (%v, %v), want (false, nil)", exists, err)
+	}
+	seeded, err := st.SeedDefaultsIfMissing()
+	if err != nil {
+		t.Fatalf("SeedDefaultsIfMissing: %v", err)
+	}
+	if !seeded {
+		t.Fatal("first SeedDefaultsIfMissing should write a seed")
+	}
+	got, err := st.LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if len(got.Metrics.Views) == 0 {
+		t.Fatal("seeded config carries no metrics views")
+	}
+
+	// A user edit then a second seed call must NOT overwrite (seed-only-on-create).
+	got.Metrics.Views = map[string][]MetricView{
+		"AWS::Custom::Thing": {{Name: "default", Namespace: "X", Charts: []MetricChart{{Metric: "M", Stat: "Sum"}}}},
+	}
+	if err := st.SaveConfig(got); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	seeded, err = st.SeedDefaultsIfMissing()
+	if err != nil {
+		t.Fatalf("second SeedDefaultsIfMissing: %v", err)
+	}
+	if seeded {
+		t.Fatal("SeedDefaultsIfMissing overwrote an existing config")
+	}
+	after, err := st.LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig after: %v", err)
+	}
+	if _, ok := after.Metrics.Views["AWS::Custom::Thing"]; !ok {
+		t.Fatal("user edit was lost: seeding is not create-only")
+	}
+}
+
 func TestLoadConfigRejectsUnsupportedSchemaVersion(t *testing.T) {
 	st, err := NewStore(t.TempDir())
 	if err != nil {
