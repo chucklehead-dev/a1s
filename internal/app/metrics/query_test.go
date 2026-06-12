@@ -8,11 +8,8 @@ import (
 )
 
 func TestBuildBatchLambda(t *testing.T) {
-	tm, ok := ForType("AWS::Lambda::Function")
-	if !ok {
-		t.Fatal("Lambda not catalogued")
-	}
-	charts, queries, dropped := BuildBatch(tm, "my-func", Ranges[DefaultRange])
+	view := builtinView(t, "AWS::Lambda::Function")
+	charts, queries, dropped := BuildBatch(view, "my-func", ScopeTokens{}, Ranges[DefaultRange])
 	if len(dropped) != 0 {
 		t.Fatalf("dropped = %v, want none", dropped)
 	}
@@ -45,19 +42,28 @@ func TestBuildBatchLambda(t *testing.T) {
 }
 
 func TestBuildBatchDropsUnderivable(t *testing.T) {
-	tm, ok := ForType("AWS::SNS::Topic")
-	if !ok {
-		t.Fatal("SNS not catalogued")
-	}
+	view := builtinView(t, "AWS::SNS::Topic")
 	// A malformed ARN (arn: prefix but too few fields) cannot derive the
 	// TopicName dimension, so every SNS metric is dropped from the batch.
-	charts, queries, dropped := BuildBatch(tm, "arn:aws:sns:incomplete", Ranges[DefaultRange])
+	charts, queries, dropped := BuildBatch(view, "arn:aws:sns:incomplete", ScopeTokens{}, Ranges[DefaultRange])
 	if len(queries) != 0 || len(charts) != 0 {
 		t.Fatalf("expected all SNS metrics dropped for bad id, got charts=%d queries=%d", len(charts), len(queries))
 	}
-	if len(dropped) != len(tm.Metrics) {
-		t.Fatalf("dropped %d, want %d", len(dropped), len(tm.Metrics))
+	if len(dropped) != len(view.Charts) {
+		t.Fatalf("dropped %d, want %d", len(dropped), len(view.Charts))
 	}
+}
+
+// builtinView resolves the built-in catalog and returns the first view for a
+// type, failing the test if the type is uncatalogued.
+func builtinView(t *testing.T, typeName string) ResolvedView {
+	t.Helper()
+	cat := builtinCatalog(t)
+	views := cat.ViewsForType(typeName)
+	if len(views) == 0 {
+		t.Fatalf("%s not catalogued", typeName)
+	}
+	return views[0]
 }
 
 func TestRangePeriodMonotonic(t *testing.T) {

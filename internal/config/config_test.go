@@ -324,6 +324,53 @@ func TestLoadConfigMissingReturnsDefaults(t *testing.T) {
 	}
 }
 
+func TestSeedDefaultsIfMissing(t *testing.T) {
+	st, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	// First launch: no file yet → a seed is written.
+	if exists, err := st.ConfigExists(); err != nil || exists {
+		t.Fatalf("ConfigExists before seed = (%v, %v), want (false, nil)", exists, err)
+	}
+	seeded, err := st.SeedDefaultsIfMissing()
+	if err != nil {
+		t.Fatalf("SeedDefaultsIfMissing: %v", err)
+	}
+	if !seeded {
+		t.Fatal("first SeedDefaultsIfMissing should write a seed")
+	}
+	got, err := st.LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if len(got.Metrics.Views) == 0 {
+		t.Fatal("seeded config carries no metrics views")
+	}
+
+	// A user edit then a second seed call must NOT overwrite (seed-only-on-create).
+	got.Metrics.Views = map[string][]MetricView{
+		"AWS::Custom::Thing": {{Name: "default", Namespace: "X", Charts: []MetricChart{{Metric: "M", Stat: "Sum"}}}},
+	}
+	if err := st.SaveConfig(got); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	seeded, err = st.SeedDefaultsIfMissing()
+	if err != nil {
+		t.Fatalf("second SeedDefaultsIfMissing: %v", err)
+	}
+	if seeded {
+		t.Fatal("SeedDefaultsIfMissing overwrote an existing config")
+	}
+	after, err := st.LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig after: %v", err)
+	}
+	if _, ok := after.Metrics.Views["AWS::Custom::Thing"]; !ok {
+		t.Fatal("user edit was lost: seeding is not create-only")
+	}
+}
+
 func TestLoadConfigRejectsUnsupportedSchemaVersion(t *testing.T) {
 	st, err := NewStore(t.TempDir())
 	if err != nil {
@@ -430,6 +477,57 @@ func TestConfig_PreservesKeyCase(t *testing.T) {
 	}
 	if strings.Contains(string(data), "aws::s3::bucket") {
 		t.Errorf("config file contains lowercased duplicate key; got:\n%s", data)
+	}
+}
+
+// TestConfigRoundTrip_MetricsSection locks the metrics: section round-trip:
+// per-type named views, a custom view, per-chart fields, and CloudFormation
+// type-name key case all survive a save/load cycle.
+func TestConfigRoundTrip_MetricsSection(t *testing.T) {
+	st, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	cfg := Config{
+		Version: CurrentConfigVersion,
+		Metrics: MetricsSettings{
+			Views: map[string][]MetricView{
+				"AWS::Lambda::Function": {{
+					Name:      "default",
+					Namespace: "AWS/Lambda",
+					Range:     "3h",
+					Charts: []MetricChart{
+						{Label: "Invocations", Metric: "Invocations", Stat: "Sum", Dimensions: map[string]string{"FunctionName": "{identifier}"}},
+						{Label: "Burn", Namespace: "MyCo/Lambda", Metric: "ErrorBudgetBurn", Stat: "Average", Period: 300, Dimensions: map[string]string{"FunctionName": "{identifier}"}},
+					},
+				}},
+			},
+			Custom: map[string]MetricView{
+				"payments-health": {
+					Range: "24h",
+					Charts: []MetricChart{
+						{Label: "API 5XX", Namespace: "AWS/ApiGateway", Metric: "5XXError", Stat: "Sum", Dimensions: map[string]string{"ApiName": "payments-api"}},
+					},
+				},
+			},
+		},
+	}
+	if err := st.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	got, err := st.LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if !reflect.DeepEqual(got.Metrics, cfg.Metrics) {
+		t.Fatalf("metrics section round-trip\n got: %#v\nwant: %#v", got.Metrics, cfg.Metrics)
+	}
+	data, err := os.ReadFile(st.configPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "AWS::Lambda::Function:") {
+		t.Errorf("config file missing mixed-case metrics type key; got:\n%s", data)
 	}
 }
 

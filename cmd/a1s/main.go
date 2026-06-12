@@ -21,6 +21,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
+	"github.com/chucklehead-dev/a1s/internal/app/metrics"
 	"github.com/chucklehead-dev/a1s/internal/config"
 	appruntime "github.com/chucklehead-dev/a1s/internal/runtime"
 )
@@ -97,6 +98,17 @@ func rootCmd() *cobra.Command {
 				return err
 			}
 
+			// First-launch seeding (the feature-d / R4 posture): when no
+			// config.yaml exists yet, write the materialized defaults —
+			// including the built-in metrics catalog — to disk so the user can
+			// see and edit what they actually run. Seed-only-on-create: an
+			// existing config is authoritative and never overwritten here;
+			// --reset-config is the re-sync path. LoadConfig below then reads
+			// the freshly seeded file (or the user's existing one).
+			if _, err := st.SeedDefaultsIfMissing(); err != nil {
+				return err
+			}
+
 			cfg, err := st.LoadConfig()
 			if err != nil {
 				return err
@@ -130,6 +142,20 @@ func rootCmd() *cobra.Command {
 			// overrides are applied.
 			for _, w := range appkeys.Validate(cfg.Keybindings) {
 				fmt.Fprintln(os.Stderr, w)
+			}
+
+			// Advisory metrics-section validation, same posture as the
+			// keybindings warnings above: metrics.Resolve degrades a partial or
+			// broken metrics: section chart-wise (drops the offending chart/view,
+			// never the app), so a typo'd stat, token, or view name would
+			// otherwise vanish silently. Surface those once here at load time, to
+			// stderr, before the alt-screen takes over. The model re-resolves the
+			// same (pure) catalog for the session; only the warnings are surfaced
+			// here.
+			if _, warnings := metrics.Resolve(config.DefaultMetrics(), cfg.Metrics); len(warnings) > 0 {
+				for _, w := range warnings {
+					fmt.Fprintln(os.Stderr, w)
+				}
 			}
 
 			// A1S_DEBUG tees every tea.Msg to a debug log. The TUI owns the

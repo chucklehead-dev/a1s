@@ -89,6 +89,40 @@ func unsupportedConfigVersionError(version int) error {
 	return fmt.Errorf("unsupported config schema version %d; this build requires version %d. Run \"a1s --reset-config\" to write fresh defaults, or manually convert config.yaml to the v3 scope schema", version, CurrentConfigVersion)
 }
 
+// ConfigExists reports whether config.yaml is present on disk. It is the
+// first-launch discriminator: a missing file means the user has never had a
+// config seeded (LoadConfig returns in-memory defaults for it).
+func (s *Store) ConfigExists() (bool, error) {
+	_, err := os.Stat(s.configPath())
+	if err == nil {
+		return true, nil
+	}
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return false, fmt.Errorf("stat config: %w", err)
+}
+
+// SeedDefaultsIfMissing writes DefaultConfig() to config.yaml when no config
+// file exists yet (first launch), so the materialized defaults — including the
+// built-in metrics catalog — are visible and editable on disk. It is a no-op
+// when a config already exists: the persisted file is authoritative afterwards
+// (seed-only-on-create), so a user's edits or deletions are never overwritten.
+// Returns true when a seed was written.
+func (s *Store) SeedDefaultsIfMissing() (bool, error) {
+	exists, err := s.ConfigExists()
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		return false, nil
+	}
+	if err := s.SaveConfig(DefaultConfig()); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // SaveConfig writes the non-sensitive config back to config.yaml via yaml.v3.
 func (s *Store) SaveConfig(cfg Config) error {
 	if cfg.Version == 0 {

@@ -51,31 +51,52 @@ type Chart struct {
 	Loaded bool
 }
 
-// BuildBatch resolves a catalogued type's preset metrics into a batched
-// GetMetricData query set for one resource identifier over the given range.
-// Metrics whose dimensions cannot be derived from the identifier are dropped
-// (and reported via dropped) rather than querying a bogus series. The returned
-// charts and queries share query ids positionally.
-func BuildBatch(tm TypeMetrics, identifier string, r TimeRange) (charts []Chart, queries []awsclient.MetricQuery, dropped []string) {
-	for i, preset := range tm.Metrics {
-		dims, ok := DeriveDimensions(preset.Dimensions, identifier)
+// BuildBatch resolves a view's charts into a batched GetMetricData query set
+// for one resource identifier (empty for a custom view) over the given range,
+// substituting dimension template tokens against the identifier and scope.
+// Charts whose dimension templates cannot resolve are dropped (and reported via
+// dropped) rather than querying a bogus series. A chart's pinned Period overrides
+// the range-derived period. The returned charts and queries share query ids
+// positionally.
+func BuildBatch(view ResolvedView, identifier string, scope ScopeTokens, r TimeRange) (charts []Chart, queries []awsclient.MetricQuery, dropped []string) {
+	for i, rc := range view.Charts {
+		dims, ok := resolveDimensions(rc.Dimensions, identifier, scope)
 		if !ok {
-			dropped = append(dropped, preset.Label)
+			dropped = append(dropped, rc.Label)
 			continue
+		}
+		period := r.PeriodSecs
+		if rc.Period != 0 {
+			period = rc.Period
 		}
 		// Query ids must be unique and start with a lowercase letter.
 		id := queryID(i)
 		queries = append(queries, awsclient.MetricQuery{
 			ID:         id,
-			Namespace:  tm.Namespace,
-			MetricName: preset.MetricName,
-			Stat:       preset.Stat,
+			Namespace:  rc.Namespace,
+			MetricName: rc.Metric,
+			Stat:       rc.Stat,
 			Dimensions: dims,
-			PeriodSecs: r.PeriodSecs,
+			PeriodSecs: period,
 		})
-		charts = append(charts, Chart{Label: preset.Label, QueryID: id})
+		charts = append(charts, Chart{Label: rc.Label, QueryID: id})
 	}
 	return charts, queries, dropped
+}
+
+// resolveDimensions substitutes each dimension's value template against the row
+// identifier and scope. ok=false when any template cannot resolve — the caller
+// drops that chart from the batch.
+func resolveDimensions(dims []ResolvedDim, identifier string, scope ScopeTokens) ([]awsclient.MetricDimension, bool) {
+	out := make([]awsclient.MetricDimension, 0, len(dims))
+	for _, d := range dims {
+		value, ok := resolveTemplate(d.Template, identifier, scope)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, awsclient.MetricDimension{Name: d.Name, Value: value})
+	}
+	return out, true
 }
 
 // queryID builds the per-batch query id for the i-th preset ("m0".."m3").

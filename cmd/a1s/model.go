@@ -229,9 +229,11 @@ func newModelWithRuntime(rt *appruntime.Runtime) model {
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
 		Styles: m.styles,
 	})
+	metricsCatalog, _ := metrics.Resolve(config.DefaultMetrics(), cfg.Metrics)
 	m.metrics = metrics.New(metrics.Options{
-		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
-		Styles: m.styles,
+		Keys:    appkeys.Default().WithOverrides(cfg.Keybindings),
+		Styles:  m.styles,
+		Catalog: metricsCatalog,
 	})
 	m.sessions = sessions.New(sessions.Options{
 		Keys:   appkeys.Default().WithOverrides(cfg.Keybindings),
