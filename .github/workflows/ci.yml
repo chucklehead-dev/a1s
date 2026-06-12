@@ -112,3 +112,33 @@ jobs:
           args: release --snapshot --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # A red main is easy to miss: PR checks gate merges, but a flake (or a
+  # semantic conflict between two green PRs) can fail the post-merge push run
+  # with nothing in the PR list to show for it. Surface it as an open issue —
+  # the thing humans and agents actually look at — updated in place while the
+  # breakage persists.
+  report-main-failure:
+    name: Report main CI failure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [test, lint, release-snapshot]
+    if: failure() && github.ref == 'refs/heads/main'
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open or update the main-failure issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          title="CI is failing on main"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="$(printf 'CI failed on main at %s.\n\nRun: %s\n\nClose this issue once main is green again.' "$GITHUB_SHA" "$run_url")"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
