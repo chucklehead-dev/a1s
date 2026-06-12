@@ -32,6 +32,9 @@ Use the narrowest durable home for new information.
   controllers.
 - `docs/TESTING.md`: test tiers, golden workflow, integration tests, and live
   smoke test usage.
+- `docs/testing/testworld.md`: the testworld framework — deterministic worlds,
+  the smithy-faithful mock and its fidelity gate, how the test tiers compose,
+  and the relationship to the Allium spec.
 - `docs/testing/bombadil/`: Bombadil terminal-testing manual and project-specific
   guidance for extractors, properties, action generators, and opt-in live AWS
   fuzzing.

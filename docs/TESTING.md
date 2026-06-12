@@ -22,8 +22,8 @@ go test -tags integration -race ./cmd/a1s
 ```
 
 Use live smoke tests when terminal behavior, real AWS behavior, editor
-interaction, or mutation flow must be checked manually. See
-`docs/live-smoke-tests.md`.
+interaction, or mutation flow must be checked manually. See the
+[Live Smoke Tests](#live-smoke-tests) section below.
 
 Use `docs/testing/bombadil/` for the Bombadil terminal-testing plan, including
 the upstream manual, terminal extractors, read-only properties, action-generator
@@ -246,7 +246,7 @@ Manual live smoke tests are intentionally short and high-signal. They cover
 runtime wiring, terminal layout, real AWS calls, editor handoff, and optional
 write-path behavior.
 
-Run them from `docs/live-smoke-tests.md` when a change touches:
+Run them when a change touches:
 
 - Runtime construction.
 - AWS SSO or CloudControl loading.

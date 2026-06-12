@@ -266,16 +266,19 @@ func Generate(opts GenerateOptions) (World, error) {
 	// for any AWS::SQS::Queue rows the corpus picked. Demo profiles seed both
 	// via the dedicated addDemoDynamoType / addDemoSQSType calls above.
 	if profile != ProfileDemo {
+		// Seed SQS queue fixtures so sqs:GetQueueAttributes / ReceiveMessage /
+		// DeleteMessage / SendMessage are served for any AWS::SQS::Queue rows the
+		// world picked from the corpus (a matching DLQ rides along for redrive
+		// testing). Called ONCE: it self-guards by reading the world's SQS list
+		// pages, so it no-ops when the type is absent. (A previous version called
+		// this once per non-DynamoDB type — duplicating fixtures — and skipped it
+		// entirely when AWS::DynamoDB::Table iterated first.)
+		addDemoSQSQueues(&world)
 		for _, rt := range world.ResourceTypes {
 			if rt.TypeName == "AWS::DynamoDB::Table" {
 				addDynamoTableFixtures(&world, world.Regions[0])
 				break
 			}
-			// Seed SQS queue fixtures so sqs:GetQueueAttributes / ReceiveMessage /
-			// DeleteMessage / SendMessage are served for any AWS::SQS::Queue rows
-			// that the demo world picked from the corpus. A matching DLQ is seeded
-			// alongside each standard queue for redrive testing.
-			addDemoSQSQueues(&world)
 		}
 	}
 	// --- SNS (service wave: extras) ---
@@ -571,7 +574,6 @@ func addDemoSQSQueues(world *World) {
 		canonURL := fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, account, queueName)
 		dlqURL := fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, account, dlqName)
 		dlqARN := fmt.Sprintf("arn:aws:sqs:%s:%s:%s", region, account, dlqName)
-		_ = dlqARN
 
 		world.SQSQueues = append(world.SQSQueues,
 			SQSQueueFixture{
