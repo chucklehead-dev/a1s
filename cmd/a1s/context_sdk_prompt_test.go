@@ -14,7 +14,9 @@ func TestContextTableSDKSubmitPersistsCredential(t *testing.T) {
 	m := commandPaletteTargetModel(t)
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contexts.TableCredentials)
+	// 's' opens the profile picker; 'm' falls through to the manual form.
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'm', Text: "m"})
 	m.contexts.Table.Forms.SDK.SetValue(contexts.SDKAliasField, "dev-sdk")
 	m.contexts.Table.Forms.SDK.SetValue(contexts.SDKProfileField, "dev-profile")
 
@@ -54,6 +56,7 @@ func TestContextTableSDKSubmitRejectsAliasConflict(t *testing.T) {
 	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
 	_ = m.openContextTable(contexts.TableCredentials)
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
+	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'm', Text: "m"})
 	m.contexts.Table.Forms.SDK.SetValue(contexts.SDKAliasField, "sdk")
 
 	_ = m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})

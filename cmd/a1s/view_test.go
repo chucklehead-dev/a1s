@@ -43,6 +43,20 @@ func sampleTypeRows() []contexts.TypeRow {
 	}
 }
 
+// sampleSDKProfileRows is a fixed discovered-profile set for the SDK profile
+// picker goldens: kind/region variety, one enrichment-blank row (a profile
+// that failed to load), and one row whose profile already backs a credential
+// (exists, not re-creatable).
+func sampleSDKProfileRows() []contexts.SDKProfileRow {
+	return []contexts.SDKProfileRow{
+		{Item: contexts.SDKProfileItem{Name: "default", Kind: "static", Region: "us-east-1"}, Alias: "default"},
+		{Item: contexts.SDKProfileItem{Name: "prod-admin", Kind: "sso", Region: "us-west-2"}, Alias: "prod-admin"},
+		{Item: contexts.SDKProfileItem{Name: "prod-readonly", Kind: "assume-role", Region: "us-west-2"}, Alias: "prod-readonly"},
+		{Item: contexts.SDKProfileItem{Name: "broken"}, Alias: "broken"},
+		{Item: contexts.SDKProfileItem{Name: "staging", Kind: "static", Region: "eu-west-1"}, Alias: "staging", Exists: true},
+	}
+}
+
 // sampleResource pairs an identifier with a CloudControl Properties JSON blob,
 // so list rows are built through the real parseProps logic (including a nested
 // Arn) rather than hand-faked cells.
@@ -179,6 +193,48 @@ var viewCases = []viewCase{
 			m = step(m, hotkey(ch))
 		}
 		m = step(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // commit: rows narrowed, [/admin] badge
+		return m
+	}},
+	{"context", "sdk_profile_picker", func(t *testing.T) model {
+		// The SDK profile picker populated from discovery: alias defaults,
+		// profile/type/region columns, and an existing-credential row in the
+		// "exists" state.
+		m := commandPaletteTargetModel(t)
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		_ = m.openContextTable(contexts.TableCredentials)
+		m.contexts.Table.SDKProfileFlow.Rows = sampleSDKProfileRows()
+		m.contexts.Table.Mode = contexts.TableModeSDKProfilePicker
+		m.contexts.Table.SDKProfileFlow.RebuildRows(&m.contexts.Table)
+		// Re-propagate the window size: the synthetic mode flip above skips the
+		// real transition's sizing pass for the picker's inner table.
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		return m
+	}},
+	{"context", "sdk_profile_picker_empty", func(t *testing.T) model {
+		// Discovery found nothing (no load in flight): the empty state points
+		// at the manual-entry fallback.
+		m := commandPaletteTargetModel(t)
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		_ = m.openContextTable(contexts.TableCredentials)
+		m.contexts.Table.Mode = contexts.TableModeSDKProfilePicker
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		return m
+	}},
+	{"context", "sdk_profile_picker_filtered", func(t *testing.T) model {
+		// A COMMITTED '/prod' filter: narrowed candidate rows plus the
+		// [/prod] title badge.
+		m := commandPaletteTargetModel(t)
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		_ = m.openContextTable(contexts.TableCredentials)
+		m.contexts.Table.SDKProfileFlow.Rows = sampleSDKProfileRows()
+		m.contexts.Table.Mode = contexts.TableModeSDKProfilePicker
+		m.contexts.Table.SDKProfileFlow.RebuildRows(&m.contexts.Table)
+		m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+		m = step(m, hotkey('/'))
+		for _, ch := range "prod" {
+			m = step(m, hotkey(ch))
+		}
+		m = step(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // commit: rows narrowed, [/prod] badge
 		return m
 	}},
 	{"context", "types", func(t *testing.T) model {

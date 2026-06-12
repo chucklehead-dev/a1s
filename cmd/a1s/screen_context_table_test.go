@@ -76,10 +76,18 @@ func TestContextTableCreationKeysStayTableScoped(t *testing.T) {
 	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 's', Text: "s"})
 
 	if cmd == nil {
-		t.Fatal("SDK create key should focus the alias input")
+		t.Fatal("SDK create key should start profile discovery")
 	}
 	if m.state != screenContextTable || m.overlay != overlayNone {
 		t.Fatalf("state/overlay = %v/%v, want context table screen", m.state, m.overlay)
+	}
+	if m.contexts.Table.Mode != contexts.TableModeSDKProfilePicker {
+		t.Fatal("context table should enter the SDK profile picker")
+	}
+
+	// 'm' inside the picker falls through to the manual two-field form.
+	if cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'm', Text: "m"}); cmd == nil {
+		t.Fatal("manual entry key should focus the alias input")
 	}
 	if m.contexts.Table.Mode != contexts.TableModeSDKPrompt || !m.contexts.Table.Forms.SDK.Focused(contexts.SDKAliasField) {
 		t.Fatal("context table should enter SDK credential prompt with alias focused")

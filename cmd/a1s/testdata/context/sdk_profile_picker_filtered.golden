@@ -1,0 +1,30 @@
+Scope:      n/a                                     <m> manual                                      
+Credential: n/a                                                                                     
+Account:    n/a                                                                                     
+Region:     n/a                                                                                     
+┌───────────────────────────────────────── credentials[1] ─────────────────────────────────────────┐
+│       ┌───────────────────── Create SDK Profile Credentials [/prod] ─────────────────────┐       │
+│       │    Alias           Profile                                          Type         │       │
+│       │    prod-admin      prod-admin                                       sso          │       │
+│       │    prod-readonly   prod-readonly                                    assume-role  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       │                                                                                  │       │
+│       └──────────────────────────────────────────────────────────────────────────────────┘       │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ <credentials>                                                                                      
+↑/k up • ↓/j down • enter select • esc back • space mark • ctrl+space range • ctrl+\ clear marks …  

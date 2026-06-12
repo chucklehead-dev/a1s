@@ -77,6 +77,25 @@ func init() {
 			},
 			TextEntry: func(c *Component) bool { return c.Table.Forms.SDK.AnyFocused() },
 		},
+		TableModeSDKProfilePicker: {
+			Update:     (*Component).updateSDKProfilePicker,
+			PromptView: (*Component).sdkProfilePickerPromptView,
+			SetSize: func(c *Component, w, h int) {
+				c.Table.SDKProfileFlow.Tbl.SetSize(w, h)
+				c.Table.SDKProfileFlow.Tbl.SetColumns(c.Table.sdkProfileColumns())
+			},
+			HelpBindings: func(c *Component, _ Host) []key.Binding {
+				return []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down, c.Session.Keys.Select, key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "manual")), key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")), appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, c.Session.Keys.Back}
+			},
+			HelpLayout: func(c *Component, _ Host) appkeys.HelpLayout {
+				return appkeys.HelpLayout{
+					Header: []key.Binding{key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "manual")), key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))},
+					Footer: tableFooter(c, true, false, true),
+				}
+			},
+			TextEntry:     func(c *Component) bool { return c.Table.SDKProfileFlow.Filter.Active() },
+			LoadingStatus: (*Component).sdkProfilesLoadingStatus,
+		},
 		TableModeAssumeRolePrompt: {
 			Update: (*Component).updateAssumeRolePrompt,
 			PromptView: func(c *Component, _ Host) string {

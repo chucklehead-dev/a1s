@@ -298,6 +298,21 @@ func runSsoAccountRolesStream(id config.CredentialID, fingerprint string, c *SSO
 	send(SSOAccountRolesStreamEvent{SSORegistrationID: id, Fingerprint: fingerprint, Creds: c.CredsSnapshot(), Done: true})
 }
 
+// LoadSDKProfilesCmd runs shared-config profile discovery off the update loop
+// (file I/O) and delivers the result with the picker's generation stamp.
+// discover is the Component's seam (tests inject fixtures; production scans
+// the env-resolved shared config/credentials files).
+func LoadSDKProfilesCmd(gen int, discover func(context.Context) []SDKProfileItem) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+		defer cancel()
+		if discover == nil {
+			return SDKProfilesLoadedMsg{Gen: gen}
+		}
+		return SDKProfilesLoadedMsg{Gen: gen, Items: discover(ctx)}
+	}
+}
+
 func LoadCredentialRegionsCmd(id config.CredentialID, fingerprint string, resolver Resolver, listerFor func(CredentialResolution) awsclient.RegionLister, cache *scopecache.Cache) tea.Cmd {
 	return func() tea.Msg {
 		if resolver == nil {

@@ -1,6 +1,9 @@
 package contexts
 
 import (
+	"context"
+	"os"
+
 	"github.com/aws/aws-sdk-go-v2/service/account"
 
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
@@ -16,6 +19,10 @@ import (
 type Loaders struct {
 	Accounts func(c *SSOClient) awsclient.AccountLister
 	Regions  func(r CredentialResolution) awsclient.RegionLister
+	// SDKProfiles discovers shared-config profiles for the SDK profile
+	// picker; nil falls back to scanning the env-resolved config/credentials
+	// files via awsclient.DiscoverSDKProfiles.
+	SDKProfiles func(ctx context.Context) []awsclient.SDKProfile
 }
 
 // Session carries the cluster's construction-stable dependencies. Keys is an
@@ -148,6 +155,23 @@ func (c *Component) accountLister(client *SSOClient) awsclient.AccountLister {
 		return c.Session.Loaders.Accounts(client)
 	}
 	return client.AccountLister()
+}
+
+// sdkProfileDiscoverer returns the shared-config profile discovery function
+// through the Session's provider seam (tests inject fixtures). Production
+// resolves the file paths from the env (AWS_CONFIG_FILE /
+// AWS_SHARED_CREDENTIALS_FILE over the SDK defaults) and scans them.
+func (c *Component) sdkProfileDiscoverer() func(context.Context) []SDKProfileItem {
+	discover := c.Session.Loaders.SDKProfiles
+	if discover == nil {
+		discover = func(ctx context.Context) []awsclient.SDKProfile {
+			configFile, credentialsFile := awsclient.SharedConfigFilePaths(os.Getenv)
+			return awsclient.DiscoverSDKProfiles(ctx, configFile, credentialsFile)
+		}
+	}
+	return func(ctx context.Context) []SDKProfileItem {
+		return SDKProfileItems(discover(ctx))
+	}
 }
 
 // regionListerFor builds the per-credential region lister through the
