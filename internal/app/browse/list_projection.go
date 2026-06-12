@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/table"
+
+	"github.com/chucklehead-dev/a1s/internal/tui/filterspec"
 )
 
 type columnWindowSpec struct {
@@ -160,10 +162,10 @@ func distributeDataColumnWidths(width, count int) []int {
 func (s *ListScreen) filteredRowIndexes(window columnWindowSpec, rows []table.Row) []int {
 	out := make([]int, 0, len(rows))
 	query := strings.TrimSpace(s.FilterQuery)
-	spec := parseFilterQuery(query)
-	// An empty query or a not-yet-valid regex (spec.err) leaves the filter
+	spec := filterspec.Parse(query)
+	// An empty query or a not-yet-valid regex (inert spec) leaves the filter
 	// inert: every row stays visible.
-	if query == "" || spec.err != nil {
+	if query == "" || spec.Inert() {
 		for i := range rows {
 			out = append(out, i)
 		}
@@ -180,8 +182,8 @@ func (s *ListScreen) filteredRowIndexes(window columnWindowSpec, rows []table.Ro
 // rowMatchesFilter reports whether the row stays visible: any visible cell
 // (mark column excluded) matching the pattern, XOR'd with the spec's `!`
 // inversion — so inverse(X) shows exactly the complement of match(X).
-func rowMatchesFilter(row table.Row, window columnWindowSpec, spec filterSpec) bool {
-	matched := false
+func rowMatchesFilter(row table.Row, window columnWindowSpec, spec filterspec.Spec) bool {
+	cells := make([]string, 0, len(window.indexes))
 	for i, idx := range window.indexes {
 		if i < len(window.columns) && window.columns[i].Title == "M" {
 			continue
@@ -189,12 +191,9 @@ func rowMatchesFilter(row table.Row, window columnWindowSpec, spec filterSpec) b
 		if idx < 0 || idx >= len(row) {
 			continue
 		}
-		if spec.matchCell(row[idx]) {
-			matched = true
-			break
-		}
+		cells = append(cells, row[idx])
 	}
-	return matched != spec.invert
+	return spec.Match(cells)
 }
 
 func (s *ListScreen) visibleRowsForIndexes(rows []table.Row, window columnWindowSpec, indexes []int) []table.Row {
