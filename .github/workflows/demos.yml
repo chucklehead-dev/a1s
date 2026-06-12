@@ -70,7 +70,7 @@ jobs:
       # Recording logs + frames help diagnose a failed or glitched tape.
       - name: Upload recording diagnostics
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: vhs-diagnostics
           path: |
