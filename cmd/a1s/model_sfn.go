@@ -171,3 +171,12 @@ func arnFinalLabel(arn string) string {
 	}
 	return arn
 }
+
+// sfnSurfaceHelpRows returns the documented in-surface keys for the Step
+// Functions executions pane. Single-sourced from the same binding dispatch
+// matches (km.Produce in streams_host.go).
+func sfnSurfaceHelpRows(km keyMap) []helpRow {
+	return []helpRow{
+		{key: km.Produce.Help().Key, desc: "start execution", note: "in the executions pane"},
+	}
+}
