@@ -37,6 +37,13 @@ func newTimingModel(t *testing.T) (model, []browse.PageMsg, []browse.DetailReady
 		t.Fatal(err)
 	}
 	fg := newFakeGetter()
+	// Never closed: background prefetches block instead of completing with
+	// empty JSON on their own goroutines. Without this, a prefetch's Store
+	// races the test's scheduled DetailReadyMsg for the same cache key, and
+	// the frame stops being a pure function of the delivered messages — the
+	// property then fails or passes by goroutine timing, which hegel's
+	// nondeterminism health check rightly rejects.
+	fg.release = make(chan struct{})
 	p := providers{
 		types:     func(*awsSession) typeLister { return &fakeTypeLister{} },
 		resources: func(*awsSession) resourceLister { return &fakeResourceLister{} },
