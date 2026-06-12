@@ -13,7 +13,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -36,8 +35,9 @@ type sfnStartFlow struct {
 	//   "starting" = StartExecution in flight
 	phase string
 
-	// payloadPath is the temp file handed to $EDITOR; stale-close guard.
-	payloadPath string
+	// editor is the shared $EDITOR round-trip (temp file, stale guard, strip,
+	// cleanup — see editbuf.Flow).
+	editor editbuf.Flow
 
 	// starter is the live SFNExecutionStarter from the active stream source.
 	starter awsclient.SFNExecutionStarter
@@ -92,47 +92,46 @@ func (m *model) openSFNStart() tea.Cmd {
 	flow.stateMachineARN = src.StateMachineARN
 	flow.stateMachineName = arnFinalLabel(src.StateMachineARN)
 	flow.starter = m.aws.sfnAdapter()
-	flow.payloadPath = ""
 
 	template := fmt.Sprintf("# Input JSON for state machine: %s\n# Delete this comment before saving.\n{}\n", flow.stateMachineName)
-	path, err := editbuf.WriteTempFile("sfn-start", template)
+	cmd, err := flow.editor.Open("sfn-start", template, func(path string, execErr error) tea.Msg {
+		return sfnStartEditorClosedMsg{Path: path, Err: execErr}
+	})
 	if err != nil {
 		m.status = "⚠ could not create temp file: " + err.Error()
 		flow.phase = ""
 		return nil
 	}
-	flow.payloadPath = path
 	m.status = ""
-	return tea.ExecProcess(editbuf.Command(path), func(execErr error) tea.Msg {
-		return sfnStartEditorClosedMsg{Path: path, Err: execErr}
-	})
+	return cmd
 }
 
 // handleSFNStartEditorClosed processes the $EDITOR exit for the start flow.
+// Stale closes are dropped by the shared flow's path guard; the temp file is
+// removed on every matched outcome.
 func (m *model) handleSFNStartEditorClosed(msg sfnStartEditorClosedMsg) tea.Cmd {
 	flow := &m.sfnStart
-	if flow.phase != "editor" || flow.payloadPath == "" || msg.Path != flow.payloadPath {
+	if flow.phase != "editor" {
 		return nil
 	}
-	if msg.Err != nil {
-		m.status = "⚠ editor failed: " + msg.Err.Error()
+	res := flow.editor.Close(msg.Path, msg.Err, editbuf.StripCommentHeader)
+	switch res.Kind {
+	case editbuf.ResultStale:
+		return nil
+	case editbuf.ResultEditorErr:
+		m.status = "⚠ editor failed: " + res.Err.Error()
 		flow.phase = ""
 		return nil
-	}
-	raw, err := os.ReadFile(flow.payloadPath)
-	if err != nil {
-		m.status = "⚠ could not read input file: " + err.Error()
+	case editbuf.ResultReadErr:
+		m.status = "⚠ could not read input file: " + res.Err.Error()
 		flow.phase = ""
 		return nil
-	}
-	// Strip comment header.
-	body := stripSFNComments(string(raw))
-	if strings.TrimSpace(body) == "" {
+	case editbuf.ResultEmpty:
 		m.status = "start-execution cancelled (empty input)"
 		flow.phase = ""
 		return nil
 	}
-	inputJSON := strings.TrimSpace(body)
+	inputJSON := strings.TrimSpace(res.Body)
 	flow.phase = "starting"
 	m.status = "starting execution…"
 	starter := flow.starter
@@ -161,23 +160,6 @@ func (m *model) handleSFNStartResult(msg sfnStartResultMsg) tea.Cmd {
 		m.status = "execution started: " + label
 	}
 	return cmd
-}
-
-// stripSFNComments removes leading '#' comment lines from a start-execution
-// input payload so the user can write annotations without them ending up in
-// the JSON.
-func stripSFNComments(s string) string {
-	lines := strings.Split(s, "\n")
-	var out []string
-	inHeader := true
-	for _, l := range lines {
-		if inHeader && (strings.HasPrefix(l, "#") || strings.TrimSpace(l) == "") {
-			continue
-		}
-		inHeader = false
-		out = append(out, l)
-	}
-	return strings.Join(out, "\n")
 }
 
 // arnFinalLabel extracts the last segment of an ARN for use as a human-readable

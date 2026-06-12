@@ -3,7 +3,6 @@ package invoke
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -48,8 +47,9 @@ type ModalScreen struct {
 	// or 't' in the confirm step).
 	InvocationType awsclient.InvocationType
 
-	// Editor session state (path-matched for stale-close detection).
-	payloadPath string
+	// editor is the shared $EDITOR round-trip for the payload (temp file,
+	// path-matched stale-close, strip, cleanup — see editbuf.Flow).
+	editor      editbuf.Flow
 	payloadBody string // last valid JSON body from the editor
 
 	// Confirm/invoking state.
@@ -90,76 +90,71 @@ func (c *Component) OpenModal(h Host, functionName, scopeLabel string, invoker a
 	s.InvocationType = awsclient.InvocationTypeRequestResponse
 	s.invoker = invoker
 	s.payloadBody = "{}"
-	s.payloadPath = ""
 	s.result = awsclient.InvokeResult{}
 	s.failure = ""
 	s.note = ""
 
-	path, err := editbuf.WriteTempFile("invoke", s.payloadBody)
+	cmd, err := s.editor.Open("invoke", s.payloadBody, editorClosedMsg)
 	if err != nil {
 		h.SetStatus("⚠ could not create temp file: " + err.Error())
 		h.CloseInvokeOverlay()
 		return nil
 	}
-	s.payloadPath = path
 	h.SetStatus("")
-	return EditorCmd(path)
+	return cmd
 }
 
 // closeModal tears down: bumps generation so in-flight results drop, clears
-// the spinner, removes the temp file, and closes the overlay.
+// the spinner, removes any parked editor temp file, and closes the overlay.
 func (c *Component) closeModal(h Host) {
 	s := &c.Modal
 	s.Gen++
 	s.Phase = PhaseEditor
-	if s.payloadPath != "" {
-		removeIfInvokeTemp(s.payloadPath)
-		s.payloadPath = ""
-	}
+	s.editor.Abort()
 	h.SetBusy(false)
 	h.CloseInvokeOverlay()
 }
 
 // HandleEditorClosed processes the editor exit for the invoke flow. Stale
-// closes (path mismatch) are dropped. On a valid close the body is validated
-// as JSON; an invalid body is annotated in the file and the editor is reopened.
+// closes (path mismatch) are dropped by the shared flow's guard — the
+// documented exception to generation-based staleness (see
+// docs/ARCHITECTURE.md and messages.go). On a valid close the body is
+// validated as JSON; an invalid body is annotated and the editor reopened on
+// the same path (editbuf.Flow.Reopen recreates the file Close removed).
 func (c *Component) HandleEditorClosed(h Host, msg EditorClosedMsg) tea.Cmd {
 	s := &c.Modal
-	// Stale-close detection: path match (the documented exception to
-	// generation-based staleness — see docs/ARCHITECTURE.md and messages.go).
-	if s.payloadPath == "" || msg.Path != s.payloadPath {
+	res := s.editor.Close(msg.Path, msg.Err, editbuf.StripErrorBlock)
+	switch res.Kind {
+	case editbuf.ResultStale:
 		return nil
-	}
-	if msg.Err != nil {
-		h.SetStatus("⚠ editor failed: " + msg.Err.Error())
+	case editbuf.ResultEditorErr:
+		h.SetStatus("⚠ editor failed: " + res.Err.Error())
 		c.closeModal(h)
 		return nil
-	}
-	raw, err := os.ReadFile(msg.Path)
-	if err != nil {
-		h.SetStatus("⚠ could not read payload file: " + err.Error())
+	case editbuf.ResultReadErr:
+		h.SetStatus("⚠ could not read payload file: " + res.Err.Error())
 		c.closeModal(h)
 		return nil
-	}
-	body := editbuf.StripErrorBlock(string(raw))
-	if strings.TrimSpace(body) == "" {
+	case editbuf.ResultEmpty:
 		c.closeModal(h)
 		h.SetStatus("invoke cancelled (empty payload)")
 		return nil
 	}
+	body := res.Body
 	// Validate JSON: the payload must be a valid JSON value.
 	var v any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &v); err != nil {
 		// Annotate the error and reopen the editor.
 		errMsg := "payload must be valid JSON: " + err.Error()
 		annotated := editbuf.AnnotateErrors(body, errMsg)
-		if writeErr := os.WriteFile(msg.Path, []byte(annotated), 0o600); writeErr != nil {
+		cmd, writeErr := s.editor.Reopen(msg.Path, annotated, editorClosedMsg)
+		if writeErr != nil {
 			h.SetStatus("⚠ could not write payload file: " + writeErr.Error())
 			c.closeModal(h)
 			return nil
 		}
 		h.SetStatus("invalid JSON — fix and save")
-		return EditorCmd(msg.Path)
+		return cmd
 	}
 	s.payloadBody = strings.TrimSpace(body)
 	s.Phase = PhaseConfirm
@@ -276,14 +271,5 @@ func (c *Component) ModalHelpBindings() []key.Binding {
 		return []key.Binding{
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
 		}
-	}
-}
-
-// removeIfInvokeTemp removes the file only if it is a known invoke temp file
-// (prefix "a1s-invoke-"). This matches the writeTempFile("invoke", …) pattern
-// so cleanup never touches unrelated paths.
-func removeIfInvokeTemp(path string) {
-	if strings.Contains(path, "a1s-invoke-") {
-		_ = os.Remove(path)
 	}
 }

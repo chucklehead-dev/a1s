@@ -102,18 +102,19 @@ func keyPress(s string) tea.KeyPressMsg {
 	}
 }
 
-func writeTempBody(t *testing.T, content string) string {
+// armEditor arms the publish screen's shared editor round-trip with content
+// (editbuf.Flow writes it to a real temp file) and returns the live path —
+// as if submitForm had opened $EDITOR and the operator saved that buffer.
+func armEditor(t *testing.T, c *Component, content string) string {
 	t.Helper()
-	f, err := os.CreateTemp("", "a1s-sns-publish-*.txt")
-	if err != nil {
-		t.Fatalf("create temp: %v", err)
+	if _, err := c.Publish.editor.Open("sns-publish", content, func(path string, err error) tea.Msg {
+		return EditorClosedMsg{Path: path, Err: err}
+	}); err != nil {
+		t.Fatalf("arm editor: %v", err)
 	}
-	if _, err := f.WriteString(content); err != nil {
-		t.Fatalf("write temp: %v", err)
-	}
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
-	return f.Name()
+	path := c.Publish.editor.Path()
+	t.Cleanup(func() { os.Remove(path) })
+	return path
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
@@ -142,8 +143,7 @@ func TestFullPublishFlow(t *testing.T) {
 	}
 
 	// Simulate editor close with valid body (bypass the real $EDITOR).
-	path := writeTempBody(t, "hello SNS world")
-	c.Publish.bodyPath = path
+	path := armEditor(t, c, "hello SNS world")
 	c.Publish.Phase = PhaseEditor
 
 	cmd := c.HandleEditorClosed(h, EditorClosedMsg{Path: path, Err: nil})
@@ -302,8 +302,6 @@ func TestFIFOTopicWithGroupIDAdvances(t *testing.T) {
 	// that validation doesn't fire when group_id is non-empty, i.e., formErr stays "".
 	// The enter key calls submitForm → if group_id non-empty → WriteTempFile.
 	// This will create a real temp file; clean it up.
-	origPath := c.Publish.bodyPath
-	_ = origPath
 	// Enter triggers submitForm.
 	cmd := c.UpdatePublish(h, keyPress("enter"))
 	if c.Publish.formErr != "" {
@@ -313,9 +311,7 @@ func TestFIFOTopicWithGroupIDAdvances(t *testing.T) {
 	}
 	if cmd != nil {
 		// Advance worked: we got an editor cmd. Clean up the temp file.
-		if c.Publish.bodyPath != "" {
-			os.Remove(c.Publish.bodyPath)
-		}
+		c.Publish.editor.Abort()
 	}
 }
 
@@ -371,8 +367,7 @@ func TestEmptyBodyCancels(t *testing.T) {
 	h := &fakeHost{}
 	c.Publish.Gen = 1
 	c.Publish.Phase = PhaseEditor
-	path := writeTempBody(t, "   \n  ")
-	c.Publish.bodyPath = path
+	path := armEditor(t, c, "   \n  ")
 
 	cmd := c.HandleEditorClosed(h, EditorClosedMsg{Path: path, Err: nil})
 	if cmd != nil {
@@ -393,7 +388,7 @@ func TestStaleEditorCloseDropped(t *testing.T) {
 	h := &fakeHost{}
 	c.Publish.Gen = 1
 	c.Publish.Phase = PhaseEditor
-	c.Publish.bodyPath = "/tmp/a1s-sns-publish-aaa.txt"
+	armEditor(t, c, "live body")
 
 	cmd := c.HandleEditorClosed(h, EditorClosedMsg{Path: "/tmp/a1s-sns-publish-bbb.txt"})
 	if cmd != nil {
@@ -451,14 +446,8 @@ func TestTempFileNamingMatchesCleanupSentinel(t *testing.T) {
 	c.Session.Attributer = &fakeAttributer{}
 
 	// OpenPublish doesn't create the temp file (that happens on form submit);
-	// set one up manually to exercise ClosePublish's cleanup.
-	f, err := os.CreateTemp("", "a1s-sns-publish-*.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	path := f.Name()
-	c.Publish.bodyPath = path
+	// arm the editor round-trip manually to exercise ClosePublish's cleanup.
+	path := armEditor(t, c, "body")
 	c.Publish.Phase = PhaseEditor
 
 	if !strings.Contains(filepath.Base(path), "a1s-sns-publish-") {

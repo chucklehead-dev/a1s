@@ -6,7 +6,6 @@ package dynamodb
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -237,15 +236,4 @@ func parseTableSchema(out *dynamodb.DescribeTableOutput) TableSchema {
 		schema.GSIs = append(schema.GSIs, g)
 	}
 	return schema
-}
-
-// stripCommentLines removes lines starting with '#' (editor header comments).
-func stripCommentLines(s string) string {
-	var lines []string
-	for _, line := range strings.Split(s, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
-			lines = append(lines, line)
-		}
-	}
-	return strings.Join(lines, "\n")
 }

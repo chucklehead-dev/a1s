@@ -15,7 +15,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -36,13 +35,14 @@ type kinesisProduce struct {
 
 	// Phase tracks the step in the produce flow:
 	//   "" = idle
-	//   "editor"  = $EDITOR open (matched by payloadPath on EditorClosedMsg)
+	//   "editor"  = $EDITOR open (stale-close guarded by the editor flow's path)
 	//   "prompt"  = inline partition-key prompt focused
 	//   "putting" = PutRecord in flight
 	phase string
 
-	// payloadPath is the temp file handed to $EDITOR; stale-close guard.
-	payloadPath string
+	// editor is the shared $EDITOR round-trip (temp file, stale guard, strip,
+	// cleanup — see editbuf.Flow).
+	editor editbuf.Flow
 	// payload is the validated body (bytes) after the editor closes.
 	payload []byte
 
@@ -90,53 +90,51 @@ func (m *model) openKinesisProduce() tea.Cmd {
 	prod.streamName = src.StreamName
 	prod.producer = src.Client
 	prod.payload = nil
-	prod.payloadPath = ""
 	prod.partitionKeyPrompt = tuiprompt.New()
 	prod.partitionKeyPrompt.SetValue("")
 	prod.promptFocused = false
 
 	// Write a blank template; content is freeform (JSON, plaintext).
 	template := fmt.Sprintf("# Record body for stream: %s\n# Delete this comment before saving.\n", src.StreamName)
-	path, err := editbuf.WriteTempFile("kinesis-produce", template)
+	cmd, err := prod.editor.Open("kinesis-produce", template, func(path string, execErr error) tea.Msg {
+		return kinesisProduceEditorClosedMsg{Path: path, Err: execErr}
+	})
 	if err != nil {
 		m.status = "⚠ could not create temp file: " + err.Error()
 		prod.phase = ""
 		return nil
 	}
-	prod.payloadPath = path
 	m.status = ""
-	return tea.ExecProcess(editbuf.Command(path), func(execErr error) tea.Msg {
-		return kinesisProduceEditorClosedMsg{Path: path, Err: execErr}
-	})
+	return cmd
 }
 
 // handleKinesisProduceEditorClosed processes the $EDITOR exit for the produce
-// flow. Path-mismatch closes are dropped (stale guard). On a valid close the
-// body has its comment header stripped; an empty body cancels the flow.
+// flow. Path-mismatch closes are dropped (stale guard, owned by the shared
+// flow). On a valid close the body has its comment header stripped; an empty
+// body cancels the flow. The temp file is removed on every matched outcome.
 func (m *model) handleKinesisProduceEditorClosed(msg kinesisProduceEditorClosedMsg) tea.Cmd {
 	prod := &m.kinesisProduce
-	if prod.phase != "editor" || prod.payloadPath == "" || msg.Path != prod.payloadPath {
+	if prod.phase != "editor" {
 		return nil
 	}
-	if msg.Err != nil {
-		m.status = "⚠ editor failed: " + msg.Err.Error()
+	res := prod.editor.Close(msg.Path, msg.Err, editbuf.StripCommentHeader)
+	switch res.Kind {
+	case editbuf.ResultStale:
+		return nil
+	case editbuf.ResultEditorErr:
+		m.status = "⚠ editor failed: " + res.Err.Error()
 		prod.phase = ""
 		return nil
-	}
-	raw, err := os.ReadFile(prod.payloadPath)
-	if err != nil {
-		m.status = "⚠ could not read payload file: " + err.Error()
+	case editbuf.ResultReadErr:
+		m.status = "⚠ could not read payload file: " + res.Err.Error()
 		prod.phase = ""
 		return nil
-	}
-	// Strip the comment header we wrote; user body follows the blank line.
-	body := stripProduceComments(string(raw))
-	if strings.TrimSpace(body) == "" {
+	case editbuf.ResultEmpty:
 		m.status = "produce cancelled (empty body)"
 		prod.phase = ""
 		return nil
 	}
-	prod.payload = []byte(strings.TrimSpace(body))
+	prod.payload = []byte(strings.TrimSpace(res.Body))
 	// Advance to partition-key prompt phase.
 	prod.phase = "prompt"
 	prod.promptFocused = true
@@ -204,20 +202,4 @@ func (m *model) handleKinesisProduceResult(msg kinesisProduceResultMsg) tea.Cmd 
 // owns text entry (suppresses single-char global bindings).
 func (m *model) kinesisProduceFocused() bool {
 	return m.kinesisProduce.promptFocused
-}
-
-// stripProduceComments removes leading '#' comment lines from a produce
-// payload so users can write annotations without them ending up in the record.
-func stripProduceComments(s string) string {
-	lines := strings.Split(s, "\n")
-	var out []string
-	inHeader := true
-	for _, l := range lines {
-		if inHeader && (strings.HasPrefix(l, "#") || strings.TrimSpace(l) == "") {
-			continue
-		}
-		inHeader = false
-		out = append(out, l)
-	}
-	return strings.Join(out, "\n")
 }

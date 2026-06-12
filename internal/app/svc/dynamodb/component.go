@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"github.com/chucklehead-dev/a1s/internal/app/keys"
 	"github.com/chucklehead-dev/a1s/internal/app/theme"
 )
@@ -68,6 +69,8 @@ type QueryForm struct {
 }
 
 // WriteSession holds the transient state of one edit/create → PutItem flow.
+// The temp file being edited is tracked by the component's shared editor
+// flow (editbuf.Flow), not here.
 type WriteSession struct {
 	Active bool
 	// Op is "edit" or "create".
@@ -76,8 +79,6 @@ type WriteSession struct {
 	OriginalJSON string
 	// NewJSON is the validated new item JSON (set before confirm).
 	NewJSON string
-	// TempPath is the temp file being edited.
-	TempPath string
 }
 
 // Component bundles the cluster's state, embedded once in the root model.
@@ -119,6 +120,10 @@ type Component struct {
 
 	// Write is the active edit/create write session.
 	Write WriteSession
+
+	// editor is the shared $EDITOR round-trip for the write flow (temp file,
+	// stale guard, strip, cleanup — see editbuf.Flow).
+	editor editbuf.Flow
 
 	// DiffBefore / DiffAfter are the pre-confirm diff text for the write
 	// confirm phase.
@@ -325,7 +330,13 @@ func (c *Component) HelpBindings() []key.Binding {
 			key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 			key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "item detail")),
 			key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
-			key.NewBinding(key.WithKeys("+"), key.WithHelp("+", "create")),
+			// Create rides the rebindable produce binding (default '+'); the
+			// keys and help hint follow a config rebind, the verb stays
+			// "create" (DynamoDB's produce is creating an item).
+			key.NewBinding(
+				key.WithKeys(c.Keys.Produce.Keys()...),
+				key.WithHelp(c.Keys.Produce.Help().Key, "create"),
+			),
 		}
 		if c.HasMore {
 			binds = append(binds, key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "more")))

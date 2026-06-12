@@ -64,18 +64,17 @@ func keyPress(s string) tea.KeyPressMsg {
 
 // writeTempPayload writes content to a temp file matching the invoke naming
 // convention and returns the path.
-func writeTempPayload(t *testing.T, content string) string {
+// armEditor arms the modal's shared editor round-trip with content
+// (editbuf.Flow writes it to a real temp file) and returns the live path —
+// as if OpenModal had opened $EDITOR and the operator saved that buffer.
+func armEditor(t *testing.T, c *Component, content string) string {
 	t.Helper()
-	f, err := os.CreateTemp("", "a1s-invoke-*.yaml")
-	if err != nil {
-		t.Fatalf("create temp: %v", err)
+	if _, err := c.Modal.editor.Open("invoke", content, editorClosedMsg); err != nil {
+		t.Fatalf("arm editor: %v", err)
 	}
-	if _, err := f.WriteString(content); err != nil {
-		t.Fatalf("write temp: %v", err)
-	}
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
-	return f.Name()
+	path := c.Modal.editor.Path()
+	t.Cleanup(func() { os.Remove(path) })
+	return path
 }
 
 func successInvoker(payload []byte, logTail string) *fakeInvoker {
@@ -99,8 +98,7 @@ func TestConfirmFlowInvokesAndShowsResult(t *testing.T) {
 	c.Modal.FunctionName = "my-function"
 	c.Modal.ScopeLabel = "dev us-east-1"
 	c.Modal.invoker = inv
-	path := writeTempPayload(t, `{"key":"value"}`)
-	c.Modal.payloadPath = path
+	path := armEditor(t, c, `{"key":"value"}`)
 
 	// Simulate editor close with valid JSON.
 	cmd := c.HandleEditorClosed(h, EditorClosedMsg{Path: path})
@@ -261,8 +259,7 @@ func TestInvalidJSONReopensEditor(t *testing.T) {
 	h := &fakeHost{}
 	c.Modal.Gen = 1
 	c.Modal.Phase = PhaseEditor
-	path := writeTempPayload(t, "not-json")
-	c.Modal.payloadPath = path
+	path := armEditor(t, c, "not-json")
 
 	cmd := c.HandleEditorClosed(h, EditorClosedMsg{Path: path})
 	if cmd == nil {
@@ -285,8 +282,7 @@ func TestEmptyPayloadCancels(t *testing.T) {
 	h := &fakeHost{}
 	c.Modal.Gen = 1
 	c.Modal.Phase = PhaseEditor
-	path := writeTempPayload(t, "   ")
-	c.Modal.payloadPath = path
+	path := armEditor(t, c, "   ")
 
 	cmd := c.HandleEditorClosed(h, EditorClosedMsg{Path: path})
 	if cmd != nil {
@@ -303,7 +299,7 @@ func TestStaleEditorCloseDropped(t *testing.T) {
 	h := &fakeHost{}
 	c.Modal.Gen = 1
 	c.Modal.Phase = PhaseEditor
-	c.Modal.payloadPath = "/tmp/a1s-invoke-aaa.yaml"
+	armEditor(t, c, "live payload")
 
 	cmd := c.HandleEditorClosed(h, EditorClosedMsg{Path: "/tmp/a1s-invoke-bbb.yaml"})
 	if cmd != nil {
@@ -381,14 +377,14 @@ func TestTempFileNamingMatchesCleanupSentinel(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("OpenModal returned nil — editor command not issued")
 	}
-	if c.Modal.payloadPath == "" {
-		t.Fatal("payloadPath not set after OpenModal")
+	if c.Modal.editor.Path() == "" {
+		t.Fatal("editor path not set after OpenModal")
 	}
-	if !strings.Contains(filepath.Base(c.Modal.payloadPath), "a1s-invoke-") {
-		t.Errorf("payloadPath %q does not match naming convention", c.Modal.payloadPath)
+	if !strings.Contains(filepath.Base(c.Modal.editor.Path()), "a1s-invoke-") {
+		t.Errorf("editor path %q does not match naming convention", c.Modal.editor.Path())
 	}
 	// Cleanup: closeModal removes the temp file.
-	path := c.Modal.payloadPath
+	path := c.Modal.editor.Path()
 	c.closeModal(h)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("temp file %q not removed by closeModal: %v", path, err)

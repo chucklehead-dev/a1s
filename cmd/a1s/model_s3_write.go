@@ -8,8 +8,6 @@ package main
 // here. Each write is read-only-gated at the dispatch entry point.
 
 import (
-	"os"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
@@ -18,10 +16,11 @@ import (
 )
 
 // s3WriteFlow holds the transient app-side state of an in-progress S3 write that
-// spans an external handoff (editor / filepicker): the editor temp-file path and
-// the open filepicker. Both are cleared on completion or cancel.
+// spans an external handoff (editor / filepicker): the shared editor round-trip
+// (editbuf.Flow: temp file, stale guard, cleanup) and the open filepicker. Both
+// are cleared on completion or cancel.
 type s3WriteFlow struct {
-	editorPath string            // temp file the $EDITOR is editing for a new object
+	editor     editbuf.Flow      // $EDITOR round-trip for a new object body
 	picker     *filepicker.Model // open upload/export filepicker (nil when closed)
 	pickerMode s3PickerMode
 }
@@ -53,47 +52,34 @@ func (m *model) dispatchS3NewObject() (tea.Cmd, bool) {
 	if m.readOnlyGate() {
 		return nil, true
 	}
-	path, err := editbuf.WriteTempFile("s3create", svcs3.NewObjectTemplate())
+	cmd, err := m.s3Write.editor.Open("s3create", svcs3.NewObjectTemplate(), func(path string, execErr error) tea.Msg {
+		return s3EditorClosedMsg{Path: path, Err: execErr}
+	})
 	if err != nil {
 		m.showErrorModal("Could not open editor", err)
 		return nil, true
 	}
-	m.s3Write.editorPath = path
-	return s3EditorCmd(path), true
+	return cmd, true
 }
 
-// s3EditorCmd suspends the TUI and opens path in $EDITOR, returning
-// s3EditorClosedMsg on exit.
-func s3EditorCmd(path string) tea.Cmd {
-	return tea.ExecProcess(editbuf.Command(path), func(err error) tea.Msg {
-		return s3EditorClosedMsg{Path: path, Err: err}
-	})
-}
-
-// handleS3EditorClosed reads the edited body back and opens the key prompt. A
-// path mismatch (stale close) is dropped.
+// handleS3EditorClosed reads the edited body back and opens the key prompt.
+// A path mismatch (stale close) is dropped by the shared flow's guard; the
+// temp file is removed on every matched outcome. No strip and no empty-body
+// cancel: the buffer (sentinel "# key:" line included) is the object body
+// verbatim, and an empty buffer is a valid empty object.
 func (m *model) handleS3EditorClosed(msg s3EditorClosedMsg) tea.Cmd {
-	if msg.Path != m.s3Write.editorPath {
-		return nil // stale close; not our temp file
-	}
-	defer m.clearS3Editor()
-	if msg.Err != nil {
-		m.showErrorModal("Editor failed", msg.Err)
+	res := m.s3Write.editor.Close(msg.Path, msg.Err, nil)
+	switch res.Kind {
+	case editbuf.ResultStale:
+		return nil
+	case editbuf.ResultEditorErr:
+		m.showErrorModal("Editor failed", res.Err)
+		return nil
+	case editbuf.ResultReadErr:
+		m.showErrorModal("Could not read edited object", res.Err)
 		return nil
 	}
-	body, err := os.ReadFile(msg.Path) //nolint:gosec // app-owned temp file
-	if err != nil {
-		m.showErrorModal("Could not read edited object", err)
-		return nil
-	}
-	return m.s3.BeginNewObjectKey(body)
-}
-
-func (m *model) clearS3Editor() {
-	if m.s3Write.editorPath != "" {
-		_ = os.Remove(m.s3Write.editorPath)
-		m.s3Write.editorPath = ""
-	}
+	return m.s3.BeginNewObjectKey([]byte(res.Body))
 }
 
 // --- U upload via filepicker ---

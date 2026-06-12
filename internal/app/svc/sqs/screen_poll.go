@@ -25,7 +25,6 @@ package sqs
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 
@@ -86,8 +85,9 @@ type PollScreen struct {
 	ConfirmKind   ConfirmKind
 	confirmMsgIdx int // index into Messages for ConfirmConsume
 
-	// Produce state (PhaseProduce + path-matched stale-close).
-	producePath string
+	// editor is the shared $EDITOR round-trip for produce (PhaseProduce):
+	// temp file, path-matched stale-close, strip, cleanup (editbuf.Flow).
+	editor editbuf.Flow
 
 	// Dimensions for view rendering.
 	w, h int
@@ -134,7 +134,7 @@ func (c *Component) OpenPoll(h Host, queueURL, queueARN string, isFIFO bool) tea
 	s.Messages = nil
 	s.selected = 0
 	s.ConfirmKind = ConfirmNone
-	s.producePath = ""
+	s.editor.Abort()
 	s.formErr = ""
 	s.maxMessages = 10
 	s.waitSeconds = 0
@@ -266,29 +266,28 @@ func (c *Component) HandleRedriveResult(h Host, msg RedriveResultMsg) tea.Cmd {
 	return nil
 }
 
-// HandleEditorClosed processes the editor exit for the produce flow.
-// Stale closes (path mismatch) are dropped.
+// HandleEditorClosed processes the editor exit for the produce flow. Stale
+// closes (path mismatch) are dropped by the shared flow's guard; the temp
+// file is removed on every matched outcome.
 func (c *Component) HandleEditorClosed(h Host, msg EditorClosedMsg) tea.Cmd {
 	s := &c.Poll
-	if s.producePath == "" || msg.Path != s.producePath {
+	res := s.editor.Close(msg.Path, msg.Err, editbuf.StripErrorBlock)
+	if res.Kind == editbuf.ResultStale {
 		return nil
 	}
-	s.producePath = ""
 	s.Phase = PhaseResults
-	if msg.Err != nil {
-		h.SetStatus("SQS produce: editor error — " + msg.Err.Error())
+	switch res.Kind {
+	case editbuf.ResultEditorErr:
+		h.SetStatus("SQS produce: editor error — " + res.Err.Error())
 		return nil
-	}
-	raw, err := os.ReadFile(msg.Path)
-	if err != nil {
+	case editbuf.ResultReadErr:
 		h.SetStatus("SQS produce: could not read body file")
 		return nil
-	}
-	body := strings.TrimSpace(editbuf.StripErrorBlock(string(raw)))
-	if body == "" {
+	case editbuf.ResultEmpty:
 		h.SetStatus("SQS produce: cancelled (empty body)")
 		return nil
 	}
+	body := strings.TrimSpace(res.Body)
 	// FIFO: first line starting with "# GroupID:" sets the group ID.
 	var groupID, dedupID string
 	if s.IsFIFO {
@@ -298,7 +297,6 @@ func (c *Component) HandleEditorClosed(h Host, msg EditorClosedMsg) tea.Cmd {
 			return nil
 		}
 	}
-	h.SetBusy(true)
 	return tea.Batch(
 		h.SetBusy(true),
 		SendCmd(c.Session.Sender, s.Gen, s.QueueURL, body, groupID, dedupID),

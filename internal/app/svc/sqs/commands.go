@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
 )
 
@@ -82,12 +81,4 @@ func RedriveCmd(redriver awsclient.SQSRedriver, gen int, sourceARN string) tea.C
 		handle, err := redriver.StartMessageMoveTask(ctx, sourceARN)
 		return RedriveResultMsg{Gen: gen, TaskHandle: handle, Err: err}
 	}
-}
-
-// EditorCmd suspends the TUI and opens path in $EDITOR via tea.ExecProcess,
-// returning EditorClosedMsg when the editor exits. Mirrors invoke.EditorCmd.
-func EditorCmd(path string) tea.Cmd {
-	return tea.ExecProcess(editbuf.Command(path), func(err error) tea.Msg {
-		return EditorClosedMsg{Path: path, Err: err}
-	})
 }

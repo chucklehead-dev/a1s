@@ -14,7 +14,6 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"github.com/chucklehead-dev/a1s/internal/tui/form"
 )
 
@@ -27,18 +26,19 @@ func (c *Component) updateResults(h Host, msg tea.Msg) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	switch km.String() {
-	case "esc":
+	ks := km.String()
+	switch {
+	case ks == "esc":
 		c.ClosePoll(h)
-	case "up", "k":
+	case ks == "up", ks == "k":
 		if s.selected > 0 {
 			s.selected--
 		}
-	case "down", "j":
+	case ks == "down", ks == "j":
 		if s.selected < len(s.Messages)-1 {
 			s.selected++
 		}
-	case "x":
+	case ks == "x":
 		// Consume (delete) — confirm-gated; blocked in read-only mode.
 		if h.ReadOnly() {
 			h.SetStatus("read-only mode: consume disabled")
@@ -49,15 +49,16 @@ func (c *Component) updateResults(h Host, msg tea.Msg) tea.Cmd {
 		}
 		s.ConfirmKind = ConfirmConsume
 		s.confirmMsgIdx = s.selected
-	case "+":
-		// Produce (SendMessage) — open $EDITOR; blocked in read-only mode. '+'
-		// is the unified produce hotkey; consume stays on 'x', redrive on 'r'.
+	case key.Matches(km, c.Session.Keys.Produce):
+		// Produce (SendMessage) — open $EDITOR; blocked in read-only mode. The
+		// rebindable produce binding (default '+') is the unified produce
+		// hotkey; consume stays on 'x', redrive on 'r'.
 		if h.ReadOnly() {
 			h.SetStatus("read-only mode: produce disabled")
 			return nil
 		}
 		return c.openProduce(h)
-	case "r":
+	case ks == "r":
 		// DLQ redrive — confirm-gated; blocked in read-only mode. Only
 		// meaningful if this is a DLQ (sourceARN known). Document side-effect.
 		if h.ReadOnly() {
@@ -112,14 +113,15 @@ func (c *Component) openProduce(h Host) tea.Cmd {
 			"# GroupID: <message-group-id>  (required for FIFO)\n" +
 			"# DedupID: <dedup-id>           (optional; empty = content-based)\n\n"
 	}
-	path, err := editbuf.WriteTempFile("sqs-produce", stub)
+	cmd, err := s.editor.Open("sqs-produce", stub, func(path string, execErr error) tea.Msg {
+		return EditorClosedMsg{Path: path, Err: execErr}
+	})
 	if err != nil {
 		h.SetStatus("SQS produce: could not create temp file — " + err.Error())
 		return nil
 	}
-	s.producePath = path
 	s.Phase = PhaseProduce
-	return EditorCmd(path)
+	return cmd
 }
 
 // HelpBindings reports the surface's live key help for the footer.
@@ -146,7 +148,9 @@ func (c *Component) HelpBindings() []key.Binding {
 		bindings := []key.Binding{
 			key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 			key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
-			key.NewBinding(key.WithKeys("+"), key.WithHelp("+", "produce")),
+			// The rebindable produce binding (default '+'): keys and help hint
+			// follow a config rebind instead of advertising a stale literal.
+			c.Session.Keys.Produce,
 			key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "consume")),
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "redrive")),
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "close")),

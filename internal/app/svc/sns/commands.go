@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/chucklehead-dev/a1s/internal/app/editbuf"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
 )
 
@@ -35,12 +34,4 @@ func PublishCmd(publisher awsclient.SNSPublisher, gen int, topicARN, message, su
 		msgID, err := publisher.Publish(ctx, topicARN, message, subject, messageGroupID, deduplicationID)
 		return PublishResultMsg{Gen: gen, MessageID: msgID, Err: err}
 	}
-}
-
-// EditorCmd suspends the TUI and opens path in $EDITOR via tea.ExecProcess,
-// returning EditorClosedMsg when the editor exits. Mirrors invoke.EditorCmd.
-func EditorCmd(path string) tea.Cmd {
-	return tea.ExecProcess(editbuf.Command(path), func(err error) tea.Msg {
-		return EditorClosedMsg{Path: path, Err: err}
-	})
 }

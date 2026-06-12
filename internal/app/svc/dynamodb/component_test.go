@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,6 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	appkeys "github.com/chucklehead-dev/a1s/internal/app/keys"
 	svcdynamo "github.com/chucklehead-dev/a1s/internal/app/svc/dynamodb"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
 	"github.com/chucklehead-dev/a1s/internal/testworld"
@@ -747,5 +749,36 @@ func TestCloseResetsState(t *testing.T) {
 	}
 	if !h.closed {
 		t.Error("CloseDynamoOverlay should be called on Close")
+	}
+}
+
+// TestProduceRebindHonoredInHelpAndView verifies the results help bindings and
+// footer hint derive from the rebindable produce binding (default '+') rather
+// than a hand-written literal, so a config rebind shows up everywhere the
+// create-item key is advertised (refactor-plan F7 / R1.3).
+func TestProduceRebindHonoredInHelpAndView(t *testing.T) {
+	c := svcdynamo.New(svcdynamo.Options{
+		Keys: appkeys.Default().WithOverrides(map[string][]string{"produce": {"P"}}),
+	})
+	c.Phase = svcdynamo.PhaseResults
+
+	found := false
+	for _, b := range c.HelpBindings() {
+		if b.Help().Desc == "create" {
+			found = true
+			if b.Help().Key != "P" {
+				t.Errorf("create help hint = %q, want the rebound key %q", b.Help().Key, "P")
+			}
+			if got := b.Keys(); len(got) != 1 || got[0] != "P" {
+				t.Errorf("create binding keys = %v, want [P]", got)
+			}
+		}
+	}
+	if !found {
+		t.Error("no create entry in the results help bindings")
+	}
+
+	if view := c.View(); !strings.Contains(view, "P create") {
+		t.Errorf("results footer does not advertise the rebound produce key:\n%s", view)
 	}
 }
