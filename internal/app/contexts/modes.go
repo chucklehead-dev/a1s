@@ -105,14 +105,15 @@ func init() {
 				c.Table.SSORoleFlow.Tbl.SetColumns(c.Table.a1sAccountRoleColumns())
 			},
 			HelpBindings: func(c *Component, _ Host) []key.Binding {
-				return []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down, c.Session.Keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, c.Session.Keys.Back}
+				return []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down, c.Session.Keys.Select, key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")), appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, c.Session.Keys.Back}
 			},
 			HelpLayout: func(c *Component, _ Host) appkeys.HelpLayout {
 				return appkeys.HelpLayout{
-					Header: []key.Binding{key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename"))},
+					Header: []key.Binding{key.NewBinding(key.WithKeys("R"), key.WithHelp("shift+r", "rename")), key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))},
 					Footer: tableFooter(c, true, false, true),
 				}
 			},
+			TextEntry: func(c *Component) bool { return c.Table.SSORoleFlow.Filter.Active() },
 			LoadingStatus: (*Component).ssoRolesLoadingStatus,
 		},
 		TableModeA1SSOAliasPrompt: {
@@ -143,11 +144,15 @@ func init() {
 				c.Table.RegionFlow.CredentialTbl.SetColumns(c.Table.resCredentialColumns())
 			},
 			HelpBindings: func(c *Component, _ Host) []key.Binding {
-				return []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down, c.Session.Keys.Select, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, c.Session.Keys.Back}
+				return []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down, c.Session.Keys.Select, key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")), appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, c.Session.Keys.Back}
 			},
 			HelpLayout: func(c *Component, _ Host) appkeys.HelpLayout {
-				return appkeys.HelpLayout{Footer: tableFooter(c, true, false, true)}
+				return appkeys.HelpLayout{
+					Header: []key.Binding{key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))},
+					Footer: tableFooter(c, true, false, true),
+				}
 			},
+			TextEntry: func(c *Component) bool { return c.Table.RegionFlow.CredentialFilter.Active() },
 		},
 		TableModeResourceRegionPicker: {
 			Update:     (*Component).updateRegionScopePrompt,
@@ -157,11 +162,15 @@ func init() {
 				c.Table.RegionFlow.RegionTbl.SetColumns(c.Table.resRegionColumns())
 			},
 			HelpBindings: func(c *Component, _ Host) []key.Binding {
-				return []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down, c.Session.Keys.Select, appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, c.Session.Keys.Back}
+				return []key.Binding{c.Session.Keys.Up, c.Session.Keys.Down, c.Session.Keys.Select, key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")), appkeys.RowMark, appkeys.RowMarkRange, appkeys.RowClearMarks, c.Session.Keys.Back}
 			},
 			HelpLayout: func(c *Component, _ Host) appkeys.HelpLayout {
-				return appkeys.HelpLayout{Footer: tableFooter(c, true, false, true)}
+				return appkeys.HelpLayout{
+					Header: []key.Binding{key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))},
+					Footer: tableFooter(c, true, false, true),
+				}
 			},
+			TextEntry:     func(c *Component) bool { return c.Table.RegionFlow.RegionFilter.Active() },
 			LoadingStatus: (*Component).regionPickerLoadingStatus,
 		},
 		TableModeSSORegistrationModal: {
