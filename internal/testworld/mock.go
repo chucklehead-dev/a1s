@@ -80,6 +80,34 @@ func (s *MockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// EKS is restJson1 routed by HTTP verb/path (GET /clusters/{name}), not
+	// X-Amz-Target. Like Lambda it is intercepted before the generic
+	// body-consuming dispatch; the handler lives in mock_eks.go.
+	if clusterName, ok := routeEKSDescribeCluster(r); ok {
+		auth := r.Header.Get("Authorization")
+		_, region := parseCredentialScope(auth)
+		world := s.worldSnapshot()
+		if region == "" {
+			region = firstRegion(world)
+		}
+		status, errText := s.eksDescribeCluster(w, world, region, clusterName)
+		s.recordCall(CallRecord{
+			Timestamp:            time.Now().UTC().Format(time.RFC3339Nano),
+			Method:               r.Method,
+			Path:                 r.URL.Path,
+			Service:              "eks",
+			Operation:            "DescribeCluster",
+			Region:               region,
+			SigningName:          "eks",
+			AuthorizationPresent: auth != "",
+			Request:              map[string]any{"name": clusterName},
+			Status:               status,
+			Matched:              errText == "",
+			Error:                errText,
+		})
+		return
+	}
+
 	// S3 is restXml routed by HTTP verb/path/query, not X-Amz-Target. Like
 	// Lambda it is intercepted before the generic body-consuming dispatch.
 	if bucket, key, ok := routeS3(r); ok {
@@ -187,7 +215,7 @@ func serviceForRequest(r *http.Request, operation string) (string, string, strin
 	switch signingName {
 	case "cloudcontrolapi":
 		return "cloudcontrol", signingName, region
-	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs", "secretsmanager", "sns", "ecs":
+	case "cloudformation", "sts", "cloudtrail", "logs", "ssm", "lambda", "kinesis", "dynamodb", "sqs", "secretsmanager", "sns", "ecs", "eks":
 		return signingName, signingName, region
 	case "states":
 		// SFN's signing name is "states".

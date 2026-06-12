@@ -155,6 +155,12 @@ type World struct {
 	// deterministic session payload per (cluster, task, container); the
 	// websocket data channel is NOT modeled (live-tier-only per the design).
 	ECSTaskFixtures []ECSTaskFixture `json:"ecsTaskFixtures,omitempty"`
+	// EKSClusters back the EKS kubeconfig + k9s handoff surface:
+	// eks:DescribeCluster only. Each cluster carries the connection material
+	// a kubeconfig embeds (endpoint, base64 CA data, status). The Kubernetes
+	// API channel and the k9s handoff are NOT modeled — the handoff is the
+	// untestable-headless boundary, exercised against a fake k9s binary.
+	EKSClusters []EKSClusterFixture `json:"eksClusters,omitempty"`
 	// SSOPageSize, when positive, splits the SSO portal listings
 	// (ListAccounts, ListAccountRoles) into nextToken-chained pages of at
 	// most this many entries; zero serves complete listings.
@@ -549,3 +555,27 @@ type ECSContainerFixture struct {
 }
 
 // --- end ECS ---
+
+// --- EKS (service wave slice 6) ---
+
+// EKSClusterFixture seeds one EKS cluster for eks:DescribeCluster: exactly
+// the connection material `aws eks update-kubeconfig` reads. Status values
+// are the generated eks/types.ClusterStatus enum strings (ACTIVE, CREATING,
+// UPDATING, DELETING, FAILED, PENDING); empty defaults to ACTIVE. The CA data
+// is a deterministic base64 stand-in, never a real certificate.
+type EKSClusterFixture struct {
+	Region string `json:"region"`
+	// Name is the cluster name (the AWS::EKS::Cluster identifier).
+	Name string `json:"name"`
+	// ARN is optional; the mock derives a deterministic one when empty.
+	ARN string `json:"arn,omitempty"`
+	// Endpoint is optional; the mock derives a deterministic one when empty.
+	Endpoint string `json:"endpoint,omitempty"`
+	// CertificateAuthorityData is optional base64 CA data; the mock derives a
+	// deterministic stand-in when empty.
+	CertificateAuthorityData string `json:"certificateAuthorityData,omitempty"`
+	Status                   string `json:"status,omitempty"`
+	Version                  string `json:"version,omitempty"`
+}
+
+// --- end EKS ---
