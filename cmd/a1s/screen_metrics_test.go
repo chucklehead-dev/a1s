@@ -13,6 +13,7 @@ import (
 
 	"github.com/chucklehead-dev/a1s/internal/app/metrics"
 	"github.com/chucklehead-dev/a1s/internal/awsclient"
+	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
 // fakeMetricsGetter is a canned MetricsGetter that echoes one series per
@@ -158,5 +159,72 @@ func TestMetricsEscCloses(t *testing.T) {
 	m = step(m, keyName(tea.KeyEscape))
 	if m.overlay != overlayNone {
 		t.Fatalf("overlay = %v after esc, want none", m.overlay)
+	}
+}
+
+// withTwoLambdaViews installs a resolved catalog where Lambda has two views
+// (default + a 3h "concurrency" view) so the cycling path can be exercised.
+func withTwoLambdaViews(t *testing.T, m model) model {
+	t.Helper()
+	user := config.MetricsSettings{
+		Views: map[string][]config.MetricView{
+			"AWS::Lambda::Function": {{
+				Name:      "concurrency",
+				Namespace: "AWS/Lambda",
+				Range:     "3h",
+				Charts: []config.MetricChart{
+					{Label: "Concurrent", Metric: "ConcurrentExecutions", Stat: "Maximum", Dimensions: map[string]string{"FunctionName": "{identifier}"}},
+				},
+			}},
+		},
+	}
+	cat, warnings := metrics.Resolve(config.DefaultMetrics(), user)
+	if len(warnings) != 0 {
+		t.Fatalf("unexpected resolve warnings: %v", warnings)
+	}
+	m.metrics.Session.Catalog = cat
+	return m
+}
+
+func TestMetricsCyclesViews(t *testing.T) {
+	m := withTwoLambdaViews(t, browsingMetrics(t, "AWS::Lambda::Function", &fakeMetricsGetter{}))
+	m = step(m, hotkey('M'))
+	if got := len(m.metrics.Pane.Views); got != 2 {
+		t.Fatalf("pane has %d views, want 2", got)
+	}
+	if got := m.metrics.Pane.CurrentView().Name; got != "default" {
+		t.Fatalf("opens on %q, want default", got)
+	}
+	if got := m.metrics.Pane.Range().Label; got != "1h" {
+		t.Fatalf("default view opens at %q, want 1h", got)
+	}
+	// tab advances to the appended view, opening at its 3h rung.
+	m = step(m, keyName(tea.KeyTab))
+	if got := m.metrics.Pane.CurrentView().Name; got != "concurrency" {
+		t.Fatalf("after tab on %q, want concurrency", got)
+	}
+	if got := m.metrics.Pane.Range().Label; got != "3h" {
+		t.Fatalf("concurrency view opens at %q, want 3h", got)
+	}
+	if got := len(m.metrics.Pane.Charts); got != 1 {
+		t.Fatalf("concurrency view has %d charts, want 1", got)
+	}
+	// shift+tab wraps back to default.
+	m = step(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if got := m.metrics.Pane.CurrentView().Name; got != "default" {
+		t.Fatalf("after shift+tab, view = %q, want default", got)
+	}
+}
+
+func TestMetricsSingleViewTabNoOp(t *testing.T) {
+	m := browsingMetrics(t, "AWS::Lambda::Function", &fakeMetricsGetter{})
+	m = step(m, hotkey('M'))
+	gen := m.metrics.Pane.Gen
+	m = step(m, keyName(tea.KeyTab))
+	if m.metrics.Pane.Gen != gen {
+		t.Fatalf("tab bumped the generation on a single-view pane (gen %d -> %d)", gen, m.metrics.Pane.Gen)
+	}
+	if m.metrics.Pane.CurrentView().Name != "default" {
+		t.Fatalf("single-view tab changed the view to %q", m.metrics.Pane.CurrentView().Name)
 	}
 }

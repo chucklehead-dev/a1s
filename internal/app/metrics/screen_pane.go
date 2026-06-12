@@ -69,6 +69,10 @@ func (s *PaneScreen) view() ResolvedView {
 	return s.Views[s.ViewIx]
 }
 
+// CurrentView returns the currently visible resolved view (test/diagnostic
+// accessor; the field set is exported but the visible-view selection is not).
+func (s *PaneScreen) CurrentView() ResolvedView { return s.view() }
+
 func NewPaneScreen() PaneScreen {
 	return PaneScreen{RangeIx: DefaultRange}
 }
@@ -194,6 +198,27 @@ func (c *Component) shiftRange(h Host, delta int) tea.Cmd {
 	return c.Refresh(h)
 }
 
+// cycleView moves to the next (+1) / previous (-1) view in the merged list,
+// wrapping, and rebuilds the batch at the new view's opening range under a fresh
+// generation — exactly like a range change. A single-view pane is a no-op (tab
+// cycles nothing). The visible view loads only its own batch (one call), so the
+// one-batched-call invariant survives cycling.
+func (c *Component) cycleView(h Host, delta int) tea.Cmd {
+	s := &c.Pane
+	n := len(s.Views)
+	if n <= 1 {
+		return nil
+	}
+	s.ViewIx = ((s.ViewIx+delta)%n + n) % n
+	s.Gen++
+	s.Err = ""
+	if load := s.buildAndLoad(s.view().RangeIx); load != nil {
+		return tea.Batch(h.SetBusy(true), load)
+	}
+	// The new view's charts all dropped: show the no-data state, no call.
+	return nil
+}
+
 // Pane-local help-only bindings (handled below, not in the global Map).
 var (
 	RefreshKey = key.NewBinding(
@@ -204,9 +229,14 @@ var (
 		key.WithKeys("[", "]"),
 		key.WithHelp("[/]", "range"),
 	)
+	CycleViewKey = key.NewBinding(
+		key.WithKeys("tab", "shift+tab"),
+		key.WithHelp("tab", "view"),
+	)
 )
 
-// UpdatePane drives the pane. Esc closes it; [/] step the range; r refreshes.
+// UpdatePane drives the pane. Esc closes it; [/] step the range; r refreshes;
+// tab/shift+tab cycle a type's views (no-op with one view).
 func (c *Component) UpdatePane(h Host, msg tea.Msg) tea.Cmd {
 	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
@@ -220,6 +250,10 @@ func (c *Component) UpdatePane(h Host, msg tea.Msg) tea.Cmd {
 		return c.shiftRange(h, 1) // wider range
 	case "]":
 		return c.shiftRange(h, -1) // narrower range
+	case "tab":
+		return c.cycleView(h, 1)
+	case "shift+tab":
+		return c.cycleView(h, -1)
 	case "esc":
 		c.ClosePane(h)
 		return nil

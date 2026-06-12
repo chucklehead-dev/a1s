@@ -41,11 +41,16 @@ func (s *PaneScreen) cells() []chart.Cell {
 	return cells
 }
 
-// headerLine summarizes the pane state: type, target, range, and load state.
-// Pure function of screen state.
+// headerLine summarizes the pane state: type, target, range, the view segment
+// (when a type has more than one view), and load state. Pure function of screen
+// state.
 func (s *PaneScreen) headerLine(styles theme.Styles) string {
 	label := fmt.Sprintf("metrics(%s)[%s]", s.Target, s.Range().Label)
-	state := fmt.Sprintf("%d charts", len(s.Charts))
+	state := ""
+	if len(s.Views) > 1 {
+		state += fmt.Sprintf("view:%s (%d/%d) · ", s.view().Name, s.ViewIx+1, len(s.Views))
+	}
+	state += fmt.Sprintf("%d charts", len(s.Charts))
 	if s.Loading {
 		state += " · loading…"
 	}
@@ -90,17 +95,27 @@ func (c *Component) PaneView() string {
 	return lipgloss.JoinVertical(lipgloss.Left, head, body)
 }
 
-// PaneHelpBindings is the pane's live binding set in footer display order.
+// PaneHelpBindings is the pane's live binding set in footer display order. The
+// view-cycle hint appears only when the pane holds more than one view.
 func (c *Component) PaneHelpBindings() []key.Binding {
 	km := c.Session.Keys
-	return []key.Binding{km.Back, RefreshKey, RangeKey}
+	bindings := []key.Binding{km.Back, RefreshKey, RangeKey}
+	if len(c.Pane.Views) > 1 {
+		bindings = append(bindings, CycleViewKey)
+	}
+	return bindings
 }
 
 // PaneHelpLayout splits pane help into header actions and footer navigation.
+// The view-cycle hint joins the header actions only with more than one view.
 func (c *Component) PaneHelpLayout() keys.HelpLayout {
 	km := c.Session.Keys
+	header := []key.Binding{RefreshKey, RangeKey}
+	if len(c.Pane.Views) > 1 {
+		header = append(header, CycleViewKey)
+	}
 	return keys.HelpLayout{
-		Header: []key.Binding{RefreshKey, RangeKey},
+		Header: header,
 		Footer: []key.Binding{km.Back},
 	}
 }
