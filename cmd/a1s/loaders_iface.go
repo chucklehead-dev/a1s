@@ -31,6 +31,11 @@ type ecsExecAPI = awsclient.ECSExecAPI
 
 // --- end ECS ---
 
+// --- EKS (service wave slice 6) ---
+type eksDescriberAPI = awsclient.EKSClusterDescriber
+
+// --- end EKS ---
+
 // --- SQS (service wave) ---
 type sqsPollerAPI = awsclient.SQSPoller
 type sqsConsumerAPI = awsclient.SQSConsumer
@@ -136,6 +141,9 @@ type providers struct {
 	// --- ECS (ECS exec extra) ---
 	ecs func(*awsSession) ecsExecAPI
 	// --- end ECS ---
+	// --- EKS (service wave slice 6) ---
+	eks func(*awsSession) eksDescriberAPI
+	// --- end EKS ---
 }
 
 func (m *model) accountLister(c *contexts.SSOClient) accountLister {
@@ -285,6 +293,17 @@ func (m *model) ecsExecClient() ecsExecAPI {
 }
 
 // --- end ECS ---
+// --- EKS (service wave slice 6) ---
+
+func (m *model) eksDescriberActive() eksDescriberAPI {
+	// eksDescriberFromRuntime (aws_eks.go) stands in for a RegionRuntime
+	// accessor: the contexts package is fenced to another in-flight branch, so
+	// the runtime client is built app-side from the runtime's exported
+	// credentials + region (one DescribeCluster per handoff; no cache needed).
+	return resolveActive(m, m.providers.eks, eksDescriberFromRuntime, (*awsSession).eksDescriber, false)
+}
+
+// --- end EKS ---
 
 func (m *model) primaryGroupMember() *contexts.RegionRuntime {
 	if len(m.activeGroupMembers) == 0 {

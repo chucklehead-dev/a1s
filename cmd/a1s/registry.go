@@ -355,6 +355,14 @@ var overlayRegistry = map[overlayKind]overlayEntry{
 		// global hotkeys while it is open (mirrors overlayS3FilePicker).
 		filterActive: func(m *model) bool { return m.filePicker.picker != nil },
 	},
+	// --- EKS handoff ---
+	overlayEKS: {
+		get:    func(m *model) screenController { return eksModalAdapter{m} },
+		label:  "k9s handoff",
+		render: overlayRenderCenteredModal,
+		// filterActive nil: no text-entry inputs in the EKS handoff modal.
+	},
+	// --- end EKS handoff ---
 }
 
 // overlayEntry registers one modal picker layered over the resource browser. The

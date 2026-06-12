@@ -257,3 +257,13 @@ func (m *model) ecsExecClientForScope(scope browseScope) (ecsExecAPI, error) {
 }
 
 // --- end ECS ---
+// --- EKS (service wave slice 6) ---
+
+// eksDescriberForScope resolves the DescribeCluster client through the row's
+// origin scope (group rows describe through their member region, never the
+// group), so a cluster from one region always gets that region's kubeconfig.
+func (m *model) eksDescriberForScope(scope browseScope) (eksDescriberAPI, error) {
+	return resolveForScope(m, scope, m.providers.eks, eksDescriberFromRuntime, m.eksDescriberActive)
+}
+
+// --- end EKS ---

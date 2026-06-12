@@ -179,6 +179,7 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 		{"Secrets Manager", 1},         // reveal secret value (confirm-gated)
 		{"SNS", 1},                     // publish
 		{"ECS", 1},                     // exec (ECS exec extra)
+		{"EKS", 1},                     // kubeconfig + k9s handoff (enter on cluster row)
 	}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %d, want %d: %+v", len(sections), len(want), sections)
@@ -210,6 +211,9 @@ func TestServiceHelpSectionsGroupByRegistry(t *testing.T) {
 	}
 	if note := sections[10].rows[0].note; note != "ECS service rows only" {
 		t.Fatalf("ECS note = %q, want the ECS constraint", note)
+	}
+	if note := sections[11].rows[0].note; note != "EKS cluster rows only" {
+		t.Fatalf("EKS note = %q, want the EKS constraint", note)
 	}
 }
 

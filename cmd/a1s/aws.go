@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ecssdk "github.com/aws/aws-sdk-go-v2/service/ecs"
+	ekssdk "github.com/aws/aws-sdk-go-v2/service/eks"
 	kinesissdk "github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -93,6 +94,10 @@ type awsSession struct {
 	ecsSvc *ecssdk.Client
 	ecsKey clientKey
 	// --- end ECS ---
+	// --- EKS (service wave slice 6: kubeconfig + k9s handoff) ---
+	eksSvc *ekssdk.Client
+	eksKey clientKey
+	// --- end EKS ---
 }
 
 // clientKey captures the inputs a memoized client was built from, so an
