@@ -22,6 +22,13 @@ updates:
     groups:
       go-minor:
         update-types: ["minor", "patch"]
+    ignore:
+      # cloudwatch >= 1.59 migrates the service to the Smithy RPC-v2-CBOR
+      # protocol; the testworld mock still speaks the Query protocol for
+      # CloudWatch, so the smithy fidelity gate (correctly) fails the bump.
+      # Remove this ignore once the mock handles rpc-v2-cbor for the
+      # monitoring scope (DescribeAlarms/DescribeAlarmHistory/GetMetricData).
+      - dependency-name: "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 
   - package-ecosystem: npm
     directory: /
