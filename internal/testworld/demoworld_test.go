@@ -65,7 +65,14 @@ func TestIngestDemoStoryProducesProcessedObjectAfterPolicyFix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListObjectsV2 processed/: %v", err)
 		}
-		if got := len(out.Contents); got != want {
+		got := 0
+		for _, obj := range out.Contents {
+			if aws.ToString(obj.Key) == "processed/" {
+				continue
+			}
+			got++
+		}
+		if got != want {
 			t.Fatalf("processed objects = %d, want %d", got, want)
 		}
 	}

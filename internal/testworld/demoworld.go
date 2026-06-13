@@ -65,6 +65,7 @@ func addIngestS3(world *World, scope, accountID, region string) {
 		Name:   ingestBucketName,
 		Objects: []S3ObjectFixture{
 			{Key: ingestIncomingKey, Body: `{"orderId":"order-042","status":"uploaded"}`, ContentType: "application/json"},
+			{Key: "processed/", Body: "", ContentType: "application/x-directory"},
 		},
 	})
 }
