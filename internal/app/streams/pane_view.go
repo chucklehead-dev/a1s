@@ -162,6 +162,9 @@ func (s *PaneScreen) rebuildRows() {
 		rows = append(rows, s.rowFor(e))
 	}
 	cursor := s.Tbl.Cursor()
+	// Changing between stream kinds can change the column count. Clear stale
+	// rows first so bubbles/table never renders old rows against new columns.
+	s.Tbl.SetRows(nil)
 	s.Tbl.SetColumns(s.columns())
 	s.Tbl.SetRows(rows)
 	if cursor >= len(rows) {
