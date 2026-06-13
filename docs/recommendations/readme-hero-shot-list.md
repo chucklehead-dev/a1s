@@ -7,9 +7,11 @@ It targets the opt-in ingest story world added in
 
 ## Status
 
-Proposed. Use this as the script target before writing or revising VHS tapes.
-The story world has been generated and unit-tested, but the TUI flow still
-needs a manual dry run before final tape authoring.
+Validated as a script target before writing or revising VHS tapes. The story
+world has unit coverage for the policy-update/invoke state transition and
+integration-tier model coverage for the read-only startup, alarm peek, S3 root
+listing, Lambda metrics/logs, and read-only invoke guard. Manual VHS rendering
+is still pending.
 
 ## Story Setup
 
@@ -39,9 +41,11 @@ Stable story fixtures:
 - Alarm: `lambda-s3-processor-errors`.
 - Useful aliases: `buckets`, `lambda`, `policies`, `execution-policy`.
 
-The story driver keeps `processed/` empty until the policy is updated to include
-`s3:PutObject` and `s3-processor-dev` is invoked. After that invoke, the mock
-adds `processed/order-042.json` and appends a success log event.
+The story driver seeds a `processed/` folder marker so the S3 browser can show
+the empty output prefix before the fix. It keeps `processed/` empty until the
+policy is updated to include `s3:PutObject` and `s3-processor-dev` is invoked.
+After that invoke, the mock adds `processed/order-042.json` and appends a
+success log event.
 
 ## Hero Montage
 
@@ -73,10 +77,12 @@ Recording shape:
     source tests/vhs/.demo-env.sh && a1s_demo --readonly=false
     ```
 
-13. Switch to `:execution-policy`; open `s3-processed-write-policy` detail.
+13. Switch to `:execution-policy dev-admin`; open
+    `s3-processed-write-policy` detail.
 14. Press `e`, add `s3:PutObject`, save, and confirm the diff.
-15. Switch to `:lambda`, filter `/s3-p`, invoke `s3-processor-dev` with an S3
-    payload for `incoming/order-042.json`, and confirm success.
+15. Switch to `:lambda dev-admin`, filter `/s3-p`, invoke
+    `s3-processor-dev` with an S3 payload for `incoming/order-042.json`, and
+    confirm success.
 16. Cut or restart read-only again:
 
     ```bash
@@ -96,6 +102,9 @@ Editing guidance:
   frame.
 - Keep command palette text visible long enough to teach aliases without making
   the clip feel like typing practice.
+- At narrow terminal widths, the alarm-event table can truncate long alarm
+  names. Pause on the summary row and the opened detail instead of depending on
+  the full alarm name fitting in the table.
 
 ## Chapter GIFs
 
@@ -112,10 +121,14 @@ Scenario:
 2. Show `▲ N alarms` in the header.
 3. Run `:alarms`.
 4. Select `lambda-s3-processor-errors`.
-5. Press `y` to peek `HistoryData`.
+5. Press `enter` to peek the event detail.
 6. Close back to the resource list.
 
 Shows: alarm badge, `:alarms`, state-transition pane, peek detail.
+
+Validated note: the event-stream row text includes
+`Alarm updated from OK to ALARM`, and the detail view exposes `oldState` and
+`newState`.
 
 ### S3 Before/After
 
@@ -133,6 +146,10 @@ Scenario:
 
 Shows: aliases, S3 object browser, prefix drill, incident before/after.
 
+Validated note: the root bucket listing shows `incoming/` and `processed/`
+before the fix. The `processed/` marker keeps the folder visible while the
+output object is absent.
+
 ### Lambda Metrics And Logs
 
 README target: Metrics and Logs sections.
@@ -147,6 +164,9 @@ Scenario:
 6. Pause on `AccessDenied: s3:PutObject`.
 
 Shows: resource filter, metrics pane, log pane, operator diagnosis loop.
+
+Validated note: the logs pane title is
+`logs(/aws/lambda/s3-processor-dev)`, and the metrics pane shows `Errors`.
 
 ### Read-Only Guard
 
@@ -169,7 +189,7 @@ README target: Writing Resources and hero support.
 Scenario:
 
 1. Launch `a1s_demo --readonly=false`.
-2. Run `:execution-policy`.
+2. Run `:execution-policy dev-admin`.
 3. Open `s3-processed-write-policy`.
 4. Press `e`.
 5. In `$EDITOR`, add `s3:PutObject` beside `s3:GetObject`.
@@ -185,7 +205,7 @@ README target: Lambda Invoke and S3 sections.
 Scenario:
 
 1. Continue in admin mode after policy edit.
-2. Run `:lambda`; filter `/s3-p`.
+2. Run `:lambda dev-admin`; filter `/s3-p`.
 3. Press `i`.
 4. Enter payload:
 
@@ -234,5 +254,15 @@ This shot list is based on:
 - `internal/testworld/demoworld.go` story fixtures and state transition.
 - `internal/testworld/demoworld_test.go` coverage for policy update -> Lambda
   invoke -> processed S3 object.
+- `cmd/a1s/vt_demo_story_test.go` integration coverage for read-only startup,
+  alarm event detail, S3 root folder visibility, Lambda metrics/logs, and the
+  read-only invoke guard.
 
-Manual TUI dry run and VHS validation are still pending.
+Validated commands:
+
+```bash
+go test ./internal/testworld -run TestIngestDemoStoryProducesProcessedObjectAfterPolicyFix -count=1
+go test -tags integration ./cmd/a1s -run 'TestIntegration_IngestDemoStory' -count=1
+```
+
+Manual VHS rendering is still pending.
