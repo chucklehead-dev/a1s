@@ -26,10 +26,21 @@ vhs tests/vhs/tapes/related.tape
 tests/vhs/stop-related-world.sh
 ```
 
+The ingest incident story tape is opt-in and self-contained while the README
+hero sequence is still being built out:
+
+```
+vhs tests/vhs/tapes/ingest-readonly.tape
+```
+
+It starts `tests/vhs/start-demo-world.sh --demo-story ingest` in a hidden setup
+block, records against `a1s_demo --readonly`, and writes
+`docs/demo/ingest-readonly.gif`.
+
 ## Tapes with hidden setup
 
-Two tapes run a hidden shell step (a `Hide` block) before launching a1s; both
-work standalone against a started demo world, but the setup is worth knowing:
+Some tapes run a hidden shell step (a `Hide` block) before launching a1s. The
+setup is worth knowing:
 
 - **`sqs-produce.tape`** points `$HOME` at a fresh temp dir holding one source
   file (`demo-message.json`) so the shared produce-from-file picker — which
@@ -44,6 +55,11 @@ work standalone against a started demo world, but the setup is worth knowing:
   re-running `record-all.sh` — which regenerates the config — re-adds it
   cleanly. The mock synthesizes `GetMetricData` series for any query, so the
   charts populate.
+- **`ingest-readonly.tape`** starts its own ingest story world with
+  `tests/vhs/start-demo-world.sh --demo-story ingest`, then launches
+  `a1s_demo --readonly`. It is not part of `record-all.sh` yet because the
+  remaining admin repair and hero montage tapes still need to be recorded in
+  story order.
 
 ## Required fonts
 

@@ -85,10 +85,11 @@ mock_port_file="$demo_root/aws-mock-port.json"
 calls_path="$demo_root/aws-mock-calls.jsonl"
 rm -f "$mock_port_file"
 : > "$calls_path"
-"$mock_exe" \
+nohup "$mock_exe" \
   --scenario "$scenario_dir/scenario.json" \
   --port-file "$mock_port_file" \
-  --calls "$calls_path" &
+  --calls "$calls_path" \
+  > "$demo_root/aws-mock.log" 2>&1 &
 echo "$!" > "$demo_root/aws-mock.pid"
 
 wait_for_port_file "$mock_port_file" "AWS mock"
@@ -109,6 +110,10 @@ export AWS_ENDPOINT_URL="$base_url"
 export AWS_ENDPOINT_URL_STS="$base_url"
 export AWS_ENDPOINT_URL_CLOUDCONTROL="$base_url"
 export AWS_ENDPOINT_URL_CLOUDFORMATION="$base_url"
+export AWS_ENDPOINT_URL_CLOUDWATCH="$base_url"
+export AWS_ENDPOINT_URL_CLOUDWATCH_LOGS="$base_url"
+export AWS_ENDPOINT_URL_LAMBDA="$base_url"
+export AWS_ENDPOINT_URL_S3="$base_url"
 export AWS_ENDPOINT_URL_SSO_OIDC="$base_url"
 export AWS_ENDPOINT_URL_SSO="$base_url"
 export AWS_ENDPOINT_URL_ACCOUNT="$base_url"
