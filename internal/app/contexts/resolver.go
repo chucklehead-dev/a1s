@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 
+	"github.com/chucklehead-dev/a1s/internal/awsclient"
 	"github.com/chucklehead-dev/a1s/internal/config"
 )
 
@@ -82,7 +83,9 @@ func NewCredentialResolver(index config.ScopeIndex, creds config.Creds) *Credent
 			return awsconfig.LoadDefaultConfig(ctx, opts...)
 		},
 		stsClientFactory: func(cfg aws.Config) STSAPI {
-			return sts.NewFromConfig(cfg)
+			return sts.NewFromConfig(cfg, func(o *sts.Options) {
+				awsclient.ApplyBaseEndpoint(&o.BaseEndpoint, "STS")
+			})
 		},
 	}
 }
