@@ -107,11 +107,17 @@ func (s *MockServer) invokeLambda(w http.ResponseWriter, world World, region str
 	// Event invocations return 202 with no body; RequestResponse returns 200.
 	if invType == "Event" {
 		w.WriteHeader(http.StatusAccepted)
+		if s.ingest != nil {
+			s.ingest.afterLambdaInvoke(s, region, functionName)
+		}
 		return http.StatusAccepted, ""
 	}
 
 	// Echo the request payload as the response payload.
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(payload)
+	if s.ingest != nil {
+		s.ingest.afterLambdaInvoke(s, region, functionName)
+	}
 	return http.StatusOK, ""
 }

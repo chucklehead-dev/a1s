@@ -43,15 +43,25 @@ type GenerateOptions struct {
 	// the :alarms stream source. Opt-in: an always-on ALARM badge would
 	// repaint every existing harness frame.
 	Alarms bool
+	// DemoStory selects an opt-in story driver layered onto the generated
+	// world. It is intended for README/VHS narratives, not broad fuzzing.
+	DemoStory string
 }
 
 func Generate(opts GenerateOptions) (World, error) {
 	profile := opts.Profile
 	if profile == "" {
-		profile = ProfileListBasic
+		if opts.DemoStory != "" {
+			profile = ProfileDemo
+		} else {
+			profile = ProfileListBasic
+		}
 	}
 	if !knownProfile(profile) {
 		return World{}, fmt.Errorf("unknown swarm profile %q", profile)
+	}
+	if opts.DemoStory != "" && opts.DemoStory != DemoStoryIngest {
+		return World{}, fmt.Errorf("unknown demo story %q", opts.DemoStory)
 	}
 	seed := opts.Seed
 	if seed == 0 {
@@ -107,6 +117,7 @@ func Generate(opts GenerateOptions) (World, error) {
 		Seed:         seed,
 		SwarmProfile: profile,
 		Features:     features,
+		DemoStory:    opts.DemoStory,
 		Accounts:     []Account{{ID: "111111111111", Name: "Mock"}},
 		Regions:      []string{"us-east-1"},
 		Oracle: Oracle{
@@ -300,8 +311,14 @@ func Generate(opts GenerateOptions) (World, error) {
 		addAlarmFixtures(&world)
 	}
 	// --- end stream sources wave ---
+	if opts.DemoStory == DemoStoryIngest {
+		addIngestDemoWorld(&world)
+	}
 	world.Config = buildConfig(world)
-	if len(world.Regions) > 1 {
+	if opts.DemoStory == DemoStoryIngest {
+		world.Oracle.ActiveScope = "dev-ro"
+		world.Oracle.ActiveScopeKind = "region"
+	} else if len(world.Regions) > 1 {
 		world.Oracle.ActiveScope = "mock-group"
 		world.Oracle.ActiveScopeKind = "group"
 	} else {
@@ -1523,41 +1540,68 @@ func buildConfig(world World) ConfigFiles {
 			Profile: "a1s-mock",
 		},
 	}}
-	for _, region := range world.Regions {
-		id := config.RegionScopeID(scopeID(region))
-		alias := scopeID(region)
-		cfg.RegionScopes = append(cfg.RegionScopes, config.RegionScope{
-			ID:           id,
-			Alias:        alias,
-			CredentialID: credentialID,
-			Region:       region,
-		})
-		cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
-			Alias:     alias,
-			OwnerKind: config.AliasOwnerRegionScope,
-			OwnerID:   string(id),
-		})
-	}
-	if len(world.Regions) > 1 {
-		cfg.GroupScopes = []config.GroupScope{{
-			ID:             "mock-group",
-			Alias:          "mock-group",
-			RegionScopeIDs: []config.RegionScopeID{"mock-us-east-1", "mock-us-west-2"},
-		}}
-		cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
-			Alias:     "mock-group",
-			OwnerKind: config.AliasOwnerGroupScope,
-			OwnerID:   "mock-group",
-		})
-		cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindGroup, ID: "mock-group", ResourceType: world.ResourceTypes[0].TypeName}
+	if world.DemoStory == DemoStoryIngest {
+		cfg.RegionScopes = []config.RegionScope{
+			{
+				ID:           "dev-ro",
+				Alias:        "dev-ro",
+				CredentialID: credentialID,
+				Region:       world.Regions[0],
+				Accent:       "blue",
+			},
+			{
+				ID:           "dev-admin",
+				Alias:        "dev-admin",
+				CredentialID: credentialID,
+				Region:       world.Regions[0],
+				Accent:       "red",
+			},
+		}
+		cfg.ScopeAliasReservations = []config.ScopeAliasReservation{
+			{Alias: "dev-ro", OwnerKind: config.AliasOwnerRegionScope, OwnerID: "dev-ro"},
+			{Alias: "dev-admin", OwnerKind: config.AliasOwnerRegionScope, OwnerID: "dev-admin"},
+		}
+		cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindRegion, ID: "dev-ro", ResourceType: world.ResourceTypes[0].TypeName}
 	} else {
-		cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindRegion, ID: scopeID(world.Regions[0]), ResourceType: world.ResourceTypes[0].TypeName}
+		for _, region := range world.Regions {
+			id := config.RegionScopeID(scopeID(region))
+			alias := scopeID(region)
+			cfg.RegionScopes = append(cfg.RegionScopes, config.RegionScope{
+				ID:           id,
+				Alias:        alias,
+				CredentialID: credentialID,
+				Region:       region,
+			})
+			cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
+				Alias:     alias,
+				OwnerKind: config.AliasOwnerRegionScope,
+				OwnerID:   string(id),
+			})
+		}
+		if len(world.Regions) > 1 {
+			cfg.GroupScopes = []config.GroupScope{{
+				ID:             "mock-group",
+				Alias:          "mock-group",
+				RegionScopeIDs: []config.RegionScopeID{"mock-us-east-1", "mock-us-west-2"},
+			}}
+			cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
+				Alias:     "mock-group",
+				OwnerKind: config.AliasOwnerGroupScope,
+				OwnerID:   "mock-group",
+			})
+			cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindGroup, ID: "mock-group", ResourceType: world.ResourceTypes[0].TypeName}
+		} else {
+			cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindRegion, ID: scopeID(world.Regions[0]), ResourceType: world.ResourceTypes[0].TypeName}
+		}
 	}
 	cfg.ResourceTypeAliases = map[string]string{}
 	for _, rt := range world.ResourceTypes {
 		if rt.Alias != "" {
 			cfg.ResourceTypeAliases[rt.Alias] = rt.TypeName
 		}
+	}
+	for alias, typeName := range world.Oracle.Aliases {
+		cfg.ResourceTypeAliases[alias] = typeName
 	}
 	cfg.Views = map[string]config.View{world.ResourceTypes[0].TypeName: {Columns: append([]string(nil), world.Oracle.ExpectedColumns...)}}
 	cfg.Fetch.PageSize = 2

@@ -115,6 +115,9 @@ func (s *MockServer) updateResource(w http.ResponseWriter, region string, params
 	// A mutation shaped to fail never rewrites the world's rows.
 	if s.mutationFailureLocked(cctypes.OperationUpdate, typeName) == nil {
 		s.applyUpdateLocked(region, typeName, identifier, updated)
+		if s.ingest != nil {
+			s.ingest.afterCloudControlUpdateLocked(&s.world, typeName, identifier, updated)
+		}
 	}
 	event := s.registerMutationLocked(cctypes.OperationUpdate, typeName, identifier, updated)
 	s.mu.Unlock()

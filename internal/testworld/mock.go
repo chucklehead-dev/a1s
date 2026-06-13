@@ -22,6 +22,7 @@ type MockServer struct {
 	world     World
 	callsPath string
 	mu        sync.Mutex
+	ingest    *ingestDemoDriver
 	// errorHits counts matches per world.Errors index so Times-bounded
 	// (transient) errors stop firing once consumed. Guarded by mu.
 	errorHits map[int]int
@@ -47,7 +48,11 @@ type MockServer struct {
 }
 
 func NewMockHandler(world World, callsPath string) http.Handler {
-	return &MockServer{world: world, callsPath: callsPath}
+	server := &MockServer{world: world, callsPath: callsPath}
+	if world.DemoStory == DemoStoryIngest {
+		server.ingest = newIngestDemoDriver(world)
+	}
+	return server
 }
 
 func (s *MockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {

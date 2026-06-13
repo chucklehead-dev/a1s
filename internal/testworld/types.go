@@ -30,6 +30,14 @@ const (
 	ProfileSwarm = "swarm"
 )
 
+const (
+	// DemoStoryIngest builds the README hero incident world: an S3 ingest
+	// pipeline with a Lambda processor, an alarm, a missing IAM permission,
+	// and a mock-side story transition that produces the processed object
+	// after the policy is fixed and the function is invoked.
+	DemoStoryIngest = "ingest"
+)
+
 var Profiles = []string{
 	ProfileListBasic,
 	ProfileDetailHeavy,
@@ -86,6 +94,7 @@ type World struct {
 	// Features is the drawn feature vector for ProfileSwarm worlds (nil for
 	// curated profiles) — the run's identity for trigger/suppressor mining.
 	Features      *SwarmFeatures  `json:"swarmFeatures,omitempty"`
+	DemoStory     string          `json:"demoStory,omitempty"`
 	Accounts      []Account       `json:"accounts"`
 	Regions       []string        `json:"regions"`
 	ResourceTypes []ResourceType  `json:"resourceTypes"`
