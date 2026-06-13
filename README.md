@@ -3,8 +3,8 @@
 > Note: this codebase is AI-generated, under active development and testing, and
 > should be used at your own peril.
 
-`a1s` is a k9s-style terminal UI for AWS: browse, edit, and observe resources
-across accounts and regions, powered by the CloudControl API.
+`a1s` is a k9s-style terminal UI for AWS: browse, edit, create, and observe [1000+ resources](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html)
+across accounts and regions, powered by the [CloudControl API](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/what-is-cloudcontrolapi.html#cloudcontrolapi-feature-overview).
 
 <!-- TODO: hero gif — scope switch → browse → drill → metrics montage; highest-leverage demo asset, belongs here under the pitch -->
 
@@ -35,11 +35,15 @@ across accounts and regions, powered by the CloudControl API.
 - **Multiple credential types**: SDK profiles, assumed roles (with chaining), and
   self-managed IAM Identity Center SSO registrations.
 - **Scopes**: one credential in one region, or a named group of region scopes.
+- **Customizable views**: persisted, per-resource type views with custom columns
+  (including tag columns) and sorting.
+- **Export resource information**: Export individual or bulk resource details from
+  your custom views to JSON(L)
 - **Related-resource jump**: press `o` on any row to see jumpable references;
   `enter` on a reference peeks that resource read-only, and peeks chain.
   References that use a secondary key (one that is not the target type's primary
   identifier) are resolved on demand by a bounded, cancellable scan of the
-  target type before the peek opens.
+  target type before the peek opens. The reference catalog is user-extendable.
 - **Write resources**: `+` creates from a schema-derived YAML skeleton, `e` edits
   the live YAML with a diff/confirm step, bulk-delete via marked rows.
 - **Type catalogue**: `:types` opens a sorted catalogue of every known
@@ -63,6 +67,8 @@ across accounts and regions, powered by the CloudControl API.
   Kinesis shard tailer, SQS poll modal, SNS publish, Step Functions executions,
   Secrets Manager reveal, ECS exec, Lambda invoke, SSM sessions, CloudFormation
   stack events, EKS → k9s handoff.
+  > Note: the service-specific interfaces are the most likely place you will find
+  > bugs or broken functionality..
 
 ## Install
 
