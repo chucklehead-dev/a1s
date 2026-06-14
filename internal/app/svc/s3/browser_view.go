@@ -25,7 +25,7 @@ func (s *BrowserScreen) rebuildRows() {
 	}
 	s.Tbl.SetColumns(s.columns())
 	s.Tbl.SetRows(rows)
-	if c := s.Tbl.Cursor(); c >= len(rows) {
+	if c := s.Tbl.Cursor(); c < 0 || c >= len(rows) {
 		s.Tbl.SetCursor(maxInt(0, len(rows)-1))
 	}
 }
