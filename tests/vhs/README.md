@@ -68,6 +68,11 @@ setup is worth knowing:
   source. It clears `/tmp/saved-dynamo-item.json`, saves the selected item
   there with `ctrl+s`, previews `demo-order.json` via `U`, then cancels before
   confirming the write so the shared demo world remains unchanged.
+- **`profile-picker.tape`** launches `a1s_demo_fresh` with tape-local
+  `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` paths containing three
+  deterministic static profiles. The override is scoped to that launch so the
+  SDK profile picker can demonstrate discovery and batch credential creation
+  without changing the shared demo world's AWS files.
 - **`ingest-readonly.tape`** starts its own ingest story world with
   `tests/vhs/start-demo-world.sh --demo-story ingest`, then launches
   `a1s_demo --readonly`. It is not part of `record-all.sh` yet because the

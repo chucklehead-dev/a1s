@@ -601,7 +601,7 @@ original manual two-field form; esc there returns to the picker.
 | `esc` | Picker | Cancel back to the credentials table |
 | `esc` | Manual form | Return to the picker |
 
-<!-- TODO: tape — profile picker clip (s → discovered rows → mark + enter → new credentials) -->
+![SDK profile picker discovery and batch credential creation](docs/demo/profile-picker.gif)
 
 ## SSO Credentials
 
