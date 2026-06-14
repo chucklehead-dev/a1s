@@ -435,3 +435,71 @@ func TestGenerateRelationPairWithDerivation(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateSecondaryRelationPair(t *testing.T) {
+	dir := t.TempDir()
+	writeSchema(t, dir, "AWS::Redshift::Cluster", "ClusterName", []string{"IamRoles", "NodeType"})
+	writeSchema(t, dir, "AWS::IAM::Role", "RoleName", []string{"Arn", "Path"})
+
+	world, err := Generate(GenerateOptions{Seed: 5, CorpusDir: dir, SecondaryRelationPair: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := world.Relation
+	if rel == nil || rel.SourceType != "AWS::Redshift::Cluster" || rel.TargetType != "AWS::IAM::Role" {
+		t.Fatalf("relation = %+v, want Redshift.Cluster.IamRoles -> IAM::Role", rel)
+	}
+	if rel.Property != "IamRoles" {
+		t.Fatalf("relation property = %q, want IamRoles", rel.Property)
+	}
+
+	targetARNByScope := map[string]string{}
+	for _, d := range world.Details {
+		if d.TypeName != rel.TargetType {
+			continue
+		}
+		var props map[string]any
+		if err := json.Unmarshal([]byte(d.Properties), &props); err != nil {
+			t.Fatal(err)
+		}
+		targetARNByScope[d.Scope], _ = props["Arn"].(string)
+	}
+	for _, d := range world.Details {
+		if d.TypeName != rel.SourceType {
+			continue
+		}
+		var props map[string]any
+		if err := json.Unmarshal([]byte(d.Properties), &props); err != nil {
+			t.Fatal(err)
+		}
+		seeded, _ := props[rel.Property].(string)
+		if seeded == "" || seeded != targetARNByScope[d.Scope] {
+			t.Fatalf("source %s seeded %q, want target Arn %q", d.Identifier, seeded, targetARNByScope[d.Scope])
+		}
+		rows := refs.Extract(refs.ForType(rel.SourceType), d.Properties)
+		found := false
+		for _, row := range rows {
+			field, ok := row.SecondaryKeyField()
+			if row.Target == rel.TargetType && row.Value == seeded && !row.Jumpable && ok && field == "Arn" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("extraction rows %+v missing scannable secondary row for %q", rows, seeded)
+		}
+	}
+	for _, page := range world.ListResources {
+		if page.TypeName != rel.TargetType {
+			continue
+		}
+		for _, row := range page.Resources {
+			var props map[string]any
+			if err := json.Unmarshal([]byte(row.Properties), &props); err != nil {
+				t.Fatal(err)
+			}
+			if props["Arn"] == "" {
+				t.Fatalf("target list row %s missing Arn needed by secondary-key scan: %s", row.Identifier, row.Properties)
+			}
+		}
+	}
+}

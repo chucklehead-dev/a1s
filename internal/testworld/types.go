@@ -198,11 +198,10 @@ type World struct {
 }
 
 // RelationSeed describes the related-resource pair a RelationPair world
-// carries: every SourceType detail's Property holds an existing TargetType
-// identifier from the same scope, and the embedded reference catalog
-// (internal/refs) marks Path as a jumpable reference to TargetType — so the
-// o -> related-table -> enter -> peek flow resolves end to end against the
-// mock.
+// carries: every SourceType detail's Property holds a value from an existing
+// TargetType row in the same scope. Jumpable pairs seed the target identifier;
+// secondary-key pairs seed the targetPath value, so the related overlay must
+// list-scan the target type before peeking the matching identifier.
 type RelationSeed struct {
 	SourceType string `json:"sourceType"`
 	// Property is the top-level source detail property carrying the value.

@@ -38,6 +38,10 @@ type GenerateOptions struct {
 	// scope. Recorded on World.Relation. Independent of the swarm feature
 	// vector so existing swarm seeds keep their worlds.
 	RelationPair bool
+	// SecondaryRelationPair is the non-jumpable counterpart used by demos that
+	// need to exercise related-reference list-scan fallback: the selected pair
+	// carries a top-level secondary-key reference with a pinned targetPath.
+	SecondaryRelationPair bool
 	// Alarms seeds the deterministic CloudWatch alarm fixtures (two alarms in
 	// ALARM state with StateUpdate history, one OK) for the alarm badge and
 	// the :alarms stream source. Opt-in: an always-on ALARM badge would
@@ -99,8 +103,11 @@ func Generate(opts GenerateOptions) (World, error) {
 	}
 	selected := pickTypes(corpus, rng, profile, typeCount)
 	var relationRef refs.Ref
-	if opts.RelationPair {
-		source, target, pairRef, err := relationPairTypes(corpus)
+	if opts.RelationPair && opts.SecondaryRelationPair {
+		return World{}, fmt.Errorf("RelationPair and SecondaryRelationPair are mutually exclusive")
+	}
+	if opts.RelationPair || opts.SecondaryRelationPair {
+		source, target, pairRef, err := relationPairTypes(corpus, opts.SecondaryRelationPair)
 		if err != nil {
 			return World{}, err
 		}
@@ -248,7 +255,7 @@ func Generate(opts GenerateOptions) (World, error) {
 			})
 		}
 	}
-	if opts.RelationPair {
+	if opts.RelationPair || opts.SecondaryRelationPair {
 		seedRelation(&world, selected[0], selected[1], relationRef)
 	}
 	if profile == ProfileDemo {
@@ -1169,20 +1176,23 @@ func rowsForProfile(profile string) int {
 }
 
 // relationPairTypes returns the first (corpus-order, hence deterministic)
-// pair of corpus types where the embedded reference catalog marks a
-// TOP-LEVEL source property as a jumpable reference to the target's primary
-// identifier — directly, or via an ARN derivation recipe (the seeded value
-// then embeds the identifier in ARN form). Top-level keeps the seeding a
-// single property write; jumpable is what makes the o -> enter -> peek flow
-// resolvable.
-func relationPairTypes(corpus []CorpusType) (source, target CorpusType, pairRef refs.Ref, err error) {
+// pair of corpus types where the embedded reference catalog marks a TOP-LEVEL
+// source property as either a jumpable reference to the target's primary
+// identifier or, when secondary is true, a non-jumpable secondary-key
+// reference with a pinned targetPath. Top-level keeps the seeding a single
+// property write.
+func relationPairTypes(corpus []CorpusType, secondary bool) (source, target CorpusType, pairRef refs.Ref, err error) {
 	byName := make(map[string]CorpusType, len(corpus))
 	for _, doc := range corpus {
 		byName[doc.TypeName] = doc
 	}
 	for _, doc := range corpus {
 		for _, ref := range refs.ForType(doc.TypeName) {
-			if !ref.Jumpable {
+			if secondary {
+				if ref.Jumpable || ref.TargetPath == "" {
+					continue
+				}
+			} else if !ref.Jumpable {
 				continue
 			}
 			name := strings.TrimPrefix(ref.Path, "/properties/")
@@ -1199,25 +1209,41 @@ func relationPairTypes(corpus []CorpusType) (source, target CorpusType, pairRef 
 			return doc, tgt, ref, nil
 		}
 	}
-	return CorpusType{}, CorpusType{}, refs.Ref{}, fmt.Errorf("no jumpable relation pair found in corpus")
+	kind := "jumpable"
+	if secondary {
+		kind = "secondary-key"
+	}
+	return CorpusType{}, CorpusType{}, refs.Ref{}, fmt.Errorf("no %s relation pair found in corpus", kind)
 }
 
 // seedRelation overwrites every source detail's reference property with a
-// value resolving to the first generated target identifier in the same
-// scope (region rows must reference same-region targets — peek fetches in
-// the row's origin scope) and records the seed on World.Relation. For a
-// reference carrying an ARN derivation recipe the seeded value is a mock
-// ARN EMBEDDING the identifier as its final resource segment, so extraction
-// derives back exactly the target identifier.
+// value resolving to the first generated target in the same scope (region rows
+// must reference same-region targets). Jumpable refs use the target identifier;
+// secondary-key refs use the targetPath value from the target detail so the
+// related overlay has to list-scan the target type to find the identifier. For
+// a reference carrying an ARN derivation recipe the seeded value is a mock ARN
+// EMBEDDING the identifier as its final resource segment, so extraction derives
+// back exactly the target identifier.
 func seedRelation(world *World, source, target CorpusType, pairRef refs.Ref) {
 	prop := strings.TrimPrefix(pairRef.Path, "/properties/")
 	byScope := map[string]string{}
+	valueByScope := map[string]string{}
+	targetValues := map[string]map[string]string{}
 	for _, d := range world.Details {
 		if d.TypeName == target.TypeName {
-			if _, ok := byScope[d.Scope]; !ok {
+			value := relationReferenceValue(d, pairRef)
+			if targetValues[d.Scope] == nil {
+				targetValues[d.Scope] = map[string]string{}
+			}
+			targetValues[d.Scope][d.Identifier] = value
+			if _, ok := byScope[d.Scope]; !ok || !pairRef.Jumpable {
 				byScope[d.Scope] = d.Identifier
+				valueByScope[d.Scope] = value
 			}
 		}
+	}
+	if field := relationTargetField(pairRef); field != "" {
+		seedRelationListTargetField(world, target.TypeName, field, targetValues)
 	}
 	for i := range world.Details {
 		d := &world.Details[i]
@@ -1228,8 +1254,11 @@ func seedRelation(world *World, source, target CorpusType, pairRef refs.Ref) {
 		if json.Unmarshal([]byte(d.Properties), &props) != nil {
 			continue
 		}
-		value := byScope[d.Scope]
-		if pairRef.Derive != "" {
+		value := valueByScope[d.Scope]
+		if value == "" {
+			value = byScope[d.Scope]
+		}
+		if pairRef.Jumpable && pairRef.Derive != "" {
 			value = fmt.Sprintf("arn:aws:mock:%s:111111111111:%s/%s",
 				d.Region, shortTypeName(target.TypeName), value)
 		}
@@ -1243,6 +1272,57 @@ func seedRelation(world *World, source, target CorpusType, pairRef refs.Ref) {
 		TargetType:              target.TypeName,
 		TargetIdentifierByScope: byScope,
 	}
+}
+
+func seedRelationListTargetField(world *World, targetType, field string, values map[string]map[string]string) {
+	for i := range world.ListResources {
+		page := &world.ListResources[i]
+		if page.TypeName != targetType {
+			continue
+		}
+		for j := range page.Resources {
+			row := &page.Resources[j]
+			value := values[page.Scope][row.Identifier]
+			if value == "" {
+				continue
+			}
+			var props map[string]any
+			if json.Unmarshal([]byte(row.Properties), &props) != nil {
+				continue
+			}
+			props[field] = value
+			row.Properties = mustJSON(props)
+		}
+	}
+}
+
+func relationReferenceValue(d Detail, pairRef refs.Ref) string {
+	if pairRef.Jumpable || pairRef.TargetPath == "" {
+		return d.Identifier
+	}
+	field := relationTargetField(pairRef)
+	if field == "" {
+		return d.Identifier
+	}
+	var props map[string]any
+	if json.Unmarshal([]byte(d.Properties), &props) != nil {
+		return d.Identifier
+	}
+	if value, ok := props[field].(string); ok && value != "" {
+		return value
+	}
+	return d.Identifier
+}
+
+func relationTargetField(pairRef refs.Ref) string {
+	if pairRef.Jumpable || pairRef.TargetPath == "" {
+		return ""
+	}
+	field := strings.TrimPrefix(pairRef.TargetPath, "/properties/")
+	if strings.Contains(field, "/") {
+		return ""
+	}
+	return field
 }
 
 func pickTypes(corpus []CorpusType, rng *rand.Rand, profile string, count int) []CorpusType {
