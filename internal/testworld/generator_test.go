@@ -58,13 +58,14 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if len(world.Regions) != 1 {
 		t.Errorf("regions = %v, want a single region", world.Regions)
 	}
-	// Demo worlds carry six types: one primary photogenic type (the active
+	// Demo worlds carry seven types: one primary photogenic type (the active
 	// type) plus the synthetic AWS::Lambda::Function (invoke demo),
 	// AWS::Kinesis::Stream (shard tailer demo), AWS::S3::Bucket
 	// (object-browser drill), AWS::DynamoDB::Table (query-first viewer demo),
-	// and AWS::SQS::Queue (poll-modal demo) secondaries.
-	if len(world.ResourceTypes) != 6 {
-		t.Errorf("types = %d, want 6 (primary + Lambda + Kinesis + S3 + DynamoDB + SQS)", len(world.ResourceTypes))
+	// AWS::SQS::Queue (poll-modal demo), and AWS::CloudFormation::Stack
+	// (stack-events demo) secondaries.
+	if len(world.ResourceTypes) != 7 {
+		t.Errorf("types = %d, want 7 (primary + Lambda + Kinesis + S3 + DynamoDB + SQS + CloudFormation Stack)", len(world.ResourceTypes))
 	}
 	if !hasType(world, "AWS::Lambda::Function") {
 		t.Errorf("demo world missing AWS::Lambda::Function secondary type")
@@ -81,8 +82,14 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if !hasType(world, "AWS::SQS::Queue") {
 		t.Errorf("demo world missing AWS::SQS::Queue secondary type")
 	}
+	if !hasType(world, "AWS::CloudFormation::Stack") {
+		t.Errorf("demo world missing AWS::CloudFormation::Stack secondary type")
+	}
 	if got := len(world.Oracle.Identifiers); got != 8 {
 		t.Errorf("rows = %d, want 8", got)
+	}
+	if len(world.StackEvents) == 0 {
+		t.Errorf("demo world missing stack event fixtures")
 	}
 	friendly := regexp.MustCompile(`^[a-z]+-[a-z]+$`)
 	for _, id := range world.Oracle.Identifiers {

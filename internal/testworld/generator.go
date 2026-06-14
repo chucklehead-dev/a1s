@@ -279,6 +279,9 @@ func Generate(opts GenerateOptions) (World, error) {
 		// Append a minimal AWS::SQS::Queue type with seeded messages so the
 		// demo tape can open the poll modal and show message bodies.
 		addDemoSQSType(&world)
+		// Append a minimal AWS::CloudFormation::Stack type so the stack-events
+		// tape can open DescribeStackEvents history from a stack row.
+		addDemoCloudFormationStackType(&world)
 		// Seed a Secrets Manager fixture with a FAKE value so the demo world
 		// can exercise the value-reveal flow.
 		addDemoSecretsFixture(&world)
@@ -981,6 +984,69 @@ func addDemoSQSType(world *World) {
 		Schema:           demoSQSSchema,
 	})
 	world.Oracle.Aliases[demoSQSAlias] = typeName
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: accountID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
+}
+
+const demoCloudFormationStackSchema = `{
+  "typeName": "AWS::CloudFormation::Stack",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/StackName"],
+  "readOnlyProperties": ["/properties/StackId"],
+  "properties": {
+    "StackName": {"type": "string"},
+    "StackId": {"type": "string"},
+    "StackStatus": {"type": "string"},
+    "Description": {"type": "string"}
+  },
+  "additionalProperties": false
+}`
+
+const demoCloudFormationStackAlias = "cloudformation-stacks"
+
+// addDemoCloudFormationStackType appends a minimal stack type to demo worlds.
+// The generic addStackEventFixtures helper later seeds deterministic
+// DescribeStackEvents history for each row.
+func addDemoCloudFormationStackType(world *World) {
+	const typeName = "AWS::CloudFormation::Stack"
+	region := world.Regions[0]
+	scope := scopeID(region)
+	accountID := world.Accounts[0].ID
+	stacks := []string{"payments-api-dev", "ingest-pipeline-dev"}
+
+	var pageResources []Resource
+	for _, name := range stacks {
+		stackID := "arn:aws:cloudformation:" + region + ":" + accountID + ":stack/" + name + "/mock-stack-id"
+		props := mustJSON(map[string]any{
+			"StackName":   name,
+			"StackId":     stackID,
+			"StackStatus": "CREATE_COMPLETE",
+			"Description": "Demo stack for a1s stack event history.",
+		})
+		pageResources = append(pageResources, Resource{Identifier: name, Properties: props})
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  accountID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: name,
+			Properties: props,
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, name)
+	}
+
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoCloudFormationStackAlias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoCloudFormationStackSchema,
+	})
+	world.Oracle.Aliases[demoCloudFormationStackAlias] = typeName
 	world.ListResources = append(world.ListResources, ListPage{
 		Scope:     scope,
 		AccountID: accountID,
