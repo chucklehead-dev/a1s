@@ -285,7 +285,8 @@ with `:metrics <name>` from the command palette — bare `:metrics` lists the
 configured names. See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ![2×2 metrics sparklines for a Lambda function](docs/demo/metrics.gif)
-<!-- TODO: metrics custom-views clip — :metrics <name> + tab view-cycling sells the config depth -->
+
+![Opening a named custom CloudWatch metrics view](docs/demo/metrics-custom.gif)
 
 ## Service-Specific Features
 
