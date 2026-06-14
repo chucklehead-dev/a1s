@@ -10,8 +10,9 @@ It targets the opt-in ingest story world added in
 Validated as a script target before writing or revising VHS tapes. The story
 world has unit coverage for the policy-update/invoke state transition and
 integration-tier model coverage for the read-only startup, alarm peek, S3 root
-listing, Lambda metrics/logs, and read-only invoke guard. Manual VHS rendering
-is still pending.
+listing, Lambda metrics/logs, and read-only invoke guard. The first chapter
+tapes now cover read-only triage, admin repair/invoke, and final S3
+processed-object verification.
 
 ## Story Setup
 

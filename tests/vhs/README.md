@@ -32,13 +32,17 @@ hero sequence is still being built out:
 ```
 vhs tests/vhs/tapes/ingest-readonly.tape
 vhs tests/vhs/tapes/ingest-admin-repair.tape
+vhs tests/vhs/tapes/ingest-s3-after.tape
 ```
 
 Each tape starts `tests/vhs/start-demo-world.sh --demo-story ingest` in a
 hidden setup block. `ingest-readonly.tape` records against
 `a1s_demo --readonly` and writes `docs/demo/ingest-readonly.gif`.
 `ingest-admin-repair.tape` records against `a1s_demo --readonly=false` and
-writes `docs/demo/ingest-admin-repair.gif`.
+writes `docs/demo/ingest-admin-repair.gif`. `ingest-s3-after.tape` uses
+`tests/vhs/scripts/prepare-ingest-after.sh` to apply the policy fix and invoke
+the processor before launching read-only, then writes
+`docs/demo/ingest-s3-after.gif`.
 
 ## Tapes with hidden setup
 
@@ -68,6 +72,10 @@ setup is worth knowing:
   processor, and tails the success log. It intentionally stops at the success
   log; a shorter S3-after verification tape should own the processed-object
   browser proof.
+- **`ingest-s3-after.tape`** starts its own ingest story world, runs
+  `tests/vhs/scripts/prepare-ingest-after.sh` to mutate that world into the
+  post-repair state, then launches `a1s_demo --readonly` and shows
+  `processed/order-042.json` in the S3 browser.
 
 ## Required fonts
 
