@@ -6,7 +6,7 @@
 `a1s` is a k9s-style terminal UI for AWS: browse, edit, create, and observe [1000+ resources](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html)
 across accounts and regions, powered by the [CloudControl API](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/what-is-cloudcontrolapi.html#cloudcontrolapi-feature-overview).
 
-<!-- TODO: hero gif — scope switch → browse → drill → metrics montage; highest-leverage demo asset, belongs here under the pitch -->
+![Read-only incident triage across alarms, S3, Lambda metrics, and logs](docs/demo/ingest-readonly.gif)
 
 ## Contents
 
@@ -221,6 +221,8 @@ shows a diff and asks for confirmation before patching via CloudControl. Press
 
 ![Editing a resource and cancelling the diff](docs/demo/edit-cancel.gif)
 
+![Repairing a Lambda execution policy and invoking the processor](docs/demo/ingest-admin-repair.gif)
+
 ## Observability
 
 ### Logs and CloudTrail
@@ -266,8 +268,6 @@ region's `DescribeAlarmHistory` StateUpdate items merged into the shared
 event-stream pane (Timestamp | Alarm | Summary columns), windowed and
 navigable with `[`/`]` like the other history feeds. The peek shows the raw
 HistoryData JSON for each transition. Requires an active scope.
-
-<!-- TODO: tape — alarms feed clip (badge → :alarms pane → peek detail) -->
 
 ### CloudWatch Metrics
 
@@ -315,6 +315,8 @@ The breadcrumb `s3://bucket › folder › subfolder ›` reflects the current p
 stack.
 
 ![S3 object browser: prefix drill, open JSON, presign URL](docs/demo/s3.gif)
+
+![Verifying a processed S3 object after a Lambda repair](docs/demo/ingest-s3-after.gif)
 
 ### DynamoDB
 
@@ -530,7 +532,7 @@ Start with `a1s --readonly` (or set `readOnly: true` in `config.yaml`) to
 disable resource create, edit, and delete for the session. The header shows
 an `[RO]` marker; `--readonly=false` lifts a read-only config for one run.
 
-<!-- TODO: read-only screenshot — [RO] header next to a blocked-action toast; cheap and reassuring for prod-minded readers -->
+![Read-only incident triage with the RO scope marker visible](docs/demo/ingest-readonly.gif)
 
 ## Theming
 
