@@ -76,8 +76,33 @@ func TestIngestDemoStoryProducesProcessedObjectAfterPolicyFix(t *testing.T) {
 			t.Fatalf("processed objects = %d, want %d", got, want)
 		}
 	}
+	assertRootProcessedPrefix := func() {
+		t.Helper()
+		out, err := s3Client.ListObjectsV2(ctx, &s3sdk.ListObjectsV2Input{
+			Bucket:    aws.String(ingestBucketName),
+			Delimiter: aws.String("/"),
+		})
+		if err != nil {
+			t.Fatalf("ListObjectsV2 root: %v", err)
+		}
+		hasPrefix := false
+		for _, prefix := range out.CommonPrefixes {
+			if aws.ToString(prefix.Prefix) == "processed/" {
+				hasPrefix = true
+			}
+		}
+		if !hasPrefix {
+			t.Fatal("root listing missing processed/ common prefix")
+		}
+		for _, obj := range out.Contents {
+			if aws.ToString(obj.Key) == "processed/" {
+				t.Fatal("root listing should expose processed/ as a common prefix, not as an object")
+			}
+		}
+	}
 
 	assertProcessedCount(0)
+	assertRootProcessedPrefix()
 
 	_, err = lambdaClient.Invoke(ctx, &lambda.InvokeInput{
 		FunctionName:   aws.String(ingestFunctionName),
@@ -108,6 +133,7 @@ func TestIngestDemoStoryProducesProcessedObjectAfterPolicyFix(t *testing.T) {
 		t.Fatalf("Invoke after policy fix: %v", err)
 	}
 	assertProcessedCount(1)
+	assertRootProcessedPrefix()
 
 	get, err := s3Client.GetObject(ctx, &s3sdk.GetObjectInput{
 		Bucket: aws.String(ingestBucketName),

@@ -302,6 +302,13 @@ func appendIngestProcessedObjectLocked(world *World, region string) {
 		if bucket.Region != region || bucket.Name != ingestBucketName {
 			continue
 		}
+		objects := bucket.Objects[:0]
+		for _, obj := range bucket.Objects {
+			if obj.Key != "processed/" {
+				objects = append(objects, obj)
+			}
+		}
+		bucket.Objects = objects
 		for _, obj := range bucket.Objects {
 			if obj.Key == ingestProcessedKey {
 				return
