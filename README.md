@@ -529,7 +529,7 @@ a blocked-action notice, because `enter` has a non-mutating meaning on any row.
 | `n` / `esc` | Confirm modal | Cancel |
 | `esc` | Preparing | Cancel kubeconfig build |
 
-<!-- TODO: tape — EKS handoff clip (enter → confirm modal → k9s launch + TUI resume) -->
+![EKS k9s handoff confirmation, kubeconfig handoff, and TUI resume](docs/demo/eks-handoff.gif)
 
 ## Read-Only Mode
 

@@ -73,6 +73,10 @@ setup is worth knowing:
   deterministic static profiles. The override is scoped to that launch so the
   SDK profile picker can demonstrate discovery and batch credential creation
   without changing the shared demo world's AWS files.
+- **`eks-handoff.tape`** creates tape-local fake `k9s` and `aws` binaries in a
+  temp directory and prepends it to `PATH` for that launch. The fake `k9s`
+  clears the terminal, prints the `KUBECONFIG` handoff path, waits briefly, and
+  exits so a1s can repaint with the cleanup status.
 - **`ingest-readonly.tape`** starts its own ingest story world with
   `tests/vhs/start-demo-world.sh --demo-story ingest`, then launches
   `a1s_demo --readonly`. It is not part of `record-all.sh` yet because the
