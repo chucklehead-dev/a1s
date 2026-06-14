@@ -347,8 +347,7 @@ runs a `Scan` with a 1-page cap; `m` loads the next page.
 | `U` | Results | Create item from a file |
 | `esc` | Results / detail | Back to query form / results |
 
-![DynamoDB query form, results, and item JSON detail](docs/demo/dynamodb.gif)
-<!-- TODO: re-record dynamodb.gif — predates the scan-key move (now shift+s) and save/from-file; verify the tape exercises shift+s -->
+![DynamoDB query form, item detail, save, create-from-file review, and scan warning](docs/demo/dynamodb.gif)
 
 ### Kinesis
 

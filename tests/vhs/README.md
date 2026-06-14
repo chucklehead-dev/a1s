@@ -63,6 +63,11 @@ setup is worth knowing:
   re-running `record-all.sh` — which regenerates the config — re-adds it
   cleanly. The mock synthesizes `GetMetricData` series for any query, so the
   charts populate.
+- **`dynamodb.tape`** points `$HOME` at a fresh temp dir holding one item file
+  (`demo-order.json`) so the create-from-file picker shows a deterministic
+  source. It clears `/tmp/saved-dynamo-item.json`, saves the selected item
+  there with `ctrl+s`, previews `demo-order.json` via `U`, then cancels before
+  confirming the write so the shared demo world remains unchanged.
 - **`ingest-readonly.tape`** starts its own ingest story world with
   `tests/vhs/start-demo-world.sh --demo-story ingest`, then launches
   `a1s_demo --readonly`. It is not part of `record-all.sh` yet because the

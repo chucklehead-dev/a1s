@@ -14,12 +14,14 @@ the resource list. It is a full-screen overlay (`overlayDynamo`,
 ```
 PhaseLoadingSchema  → (DescribeTable completes) → PhaseQueryForm
 PhaseQueryForm      → (enter / run query)       → PhaseResults
-                    → (ctrl+s / scan)            → PhaseScanWarning
+                    → (shift+s / scan)           → PhaseScanWarning
 PhaseScanWarning    → (y / enter confirm)        → PhaseResults
                     → (n / esc cancel)           → PhaseQueryForm
 PhaseResults        → (y)                        → PhaseItemDetail
                     → (e, read-only gated)       → PhaseEditing
                     → (+, read-only gated)       → PhaseEditing
+                    → (ctrl+s)                   → PhaseSavePath
+                    → (U, read-only gated)       → file picker → PhaseConfirmWrite
                     → (esc)                      → PhaseQueryForm
 PhaseItemDetail     → (esc)                      → PhaseResults
 PhaseEditing        → (editor closes / save)     → PhaseConfirmWrite
@@ -44,7 +46,7 @@ Submitting issues a `Query` with a `KeyConditionExpression`. The stale-guard
 `Gen` and `QueryID` fields prevent a stale async response from clobbering a
 newer query.
 
-**Scan** is the explicit fallback: `ctrl+s` on the query form shows a cost
+**Scan** is the explicit fallback: `shift+s` on the query form shows a cost
 warning. Confirming (`y`) issues a `Scan` with `Limit: 100` (1-page cap per
 design). Load-more (`m`) fetches the next page. Scan results use a separate
 stale guard (`ScanID`).
@@ -91,7 +93,7 @@ credentials (origin-scope discipline: never the active browser scope).
 | `enter` | resource list (`AWS::DynamoDB::Table`) | open viewer |
 | `tab` | PhaseQueryForm | cycle field focus |
 | `enter` | PhaseQueryForm | run query |
-| `ctrl+s` | PhaseQueryForm | show scan warning |
+| `shift+s` | PhaseQueryForm | show scan warning |
 | `y` / `enter` | PhaseScanWarning | confirm scan |
 | `n` / `esc` | PhaseScanWarning | cancel scan |
 | `↑` / `k` | PhaseResults | cursor up |
@@ -99,8 +101,12 @@ credentials (origin-scope discipline: never the active browser scope).
 | `y` | PhaseResults | item JSON detail |
 | `e` | PhaseResults | edit item in $EDITOR |
 | `+` | PhaseResults | create new item |
+| `ctrl+s` | PhaseResults | save selected item JSON to a file |
+| `U` | PhaseResults | create item from a picked JSON file |
 | `m` | PhaseResults (HasMore) | load next page |
+| `enter` | PhaseSavePath | save item JSON |
 | `esc` | PhaseResults | back to query form |
+| `esc` | PhaseSavePath | cancel save |
 | `esc` | PhaseItemDetail | back to results |
 | `y` / `enter` | PhaseConfirmWrite | confirm PutItem |
 | `n` / `esc` | PhaseConfirmWrite | cancel write |
