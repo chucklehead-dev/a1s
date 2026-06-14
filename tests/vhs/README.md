@@ -31,11 +31,14 @@ hero sequence is still being built out:
 
 ```
 vhs tests/vhs/tapes/ingest-readonly.tape
+vhs tests/vhs/tapes/ingest-admin-repair.tape
 ```
 
-It starts `tests/vhs/start-demo-world.sh --demo-story ingest` in a hidden setup
-block, records against `a1s_demo --readonly`, and writes
-`docs/demo/ingest-readonly.gif`.
+Each tape starts `tests/vhs/start-demo-world.sh --demo-story ingest` in a
+hidden setup block. `ingest-readonly.tape` records against
+`a1s_demo --readonly` and writes `docs/demo/ingest-readonly.gif`.
+`ingest-admin-repair.tape` records against `a1s_demo --readonly=false` and
+writes `docs/demo/ingest-admin-repair.gif`.
 
 ## Tapes with hidden setup
 
@@ -60,6 +63,11 @@ setup is worth knowing:
   `a1s_demo --readonly`. It is not part of `record-all.sh` yet because the
   remaining admin repair and hero montage tapes still need to be recorded in
   story order.
+- **`ingest-admin-repair.tape`** starts its own ingest story world, launches
+  `a1s_demo --readonly=false`, edits the execution policy, invokes the Lambda
+  processor, and tails the success log. It intentionally stops at the success
+  log; a shorter S3-after verification tape should own the processed-object
+  browser proof.
 
 ## Required fonts
 
