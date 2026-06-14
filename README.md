@@ -497,10 +497,10 @@ what operators look for when diagnosing a failed deployment. Window keys
 | `enter` | Resource list | Open stack event history |
 | `[` / `]` | Event pane | Widen / narrow time window |
 | `r` | Event pane | Refresh |
-| `y` | Event pane | Peek event detail (status reason) |
+| `enter` | Event pane | Peek event detail (status reason) |
 | `esc` | Event pane | Close |
 
-<!-- TODO: tape — stack events clip (enter on stack row → event pane → peek with status reason) -->
+![CloudFormation stack event history and status-reason peek](docs/demo/stack-events.gif)
 
 ### EKS
 
