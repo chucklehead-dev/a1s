@@ -282,6 +282,9 @@ func Generate(opts GenerateOptions) (World, error) {
 		// Append a minimal AWS::CloudFormation::Stack type so the stack-events
 		// tape can open DescribeStackEvents history from a stack row.
 		addDemoCloudFormationStackType(&world)
+		// Append a minimal AWS::EKS::Cluster type with DescribeCluster fixtures
+		// so the EKS handoff tape can launch through a fake k9s binary.
+		addDemoEKSType(&world)
 		// Seed a Secrets Manager fixture with a FAKE value so the demo world
 		// can exercise the value-reveal flow.
 		addDemoSecretsFixture(&world)
@@ -1047,6 +1050,93 @@ func addDemoCloudFormationStackType(world *World) {
 		Schema:           demoCloudFormationStackSchema,
 	})
 	world.Oracle.Aliases[demoCloudFormationStackAlias] = typeName
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: accountID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
+}
+
+const demoEKSSchema = `{
+  "typeName": "AWS::EKS::Cluster",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/Name"],
+  "readOnlyProperties": ["/properties/Arn", "/properties/Endpoint"],
+  "properties": {
+    "Name": {"type": "string"},
+    "Arn": {"type": "string"},
+    "Endpoint": {"type": "string"},
+    "Version": {"type": "string"},
+    "Status": {"type": "string"},
+    "RoleArn": {"type": "string"}
+  },
+  "additionalProperties": false
+}`
+
+const demoEKSAlias = "eks-clusters"
+
+// addDemoEKSType appends a minimal EKS cluster type to demo worlds. The rows
+// are browseable through CloudControl, and matching EKSClusterFixture entries
+// back eks:DescribeCluster for the kubeconfig + k9s handoff.
+func addDemoEKSType(world *World) {
+	const typeName = "AWS::EKS::Cluster"
+	region := world.Regions[0]
+	scope := scopeID(region)
+	accountID := world.Accounts[0].ID
+	clusters := []string{"platform-dev", "payments-dev"}
+
+	var pageResources []Resource
+	for _, name := range clusters {
+		arn := "arn:aws:eks:" + region + ":" + accountID + ":cluster/" + name
+		endpoint := "https://" + deterministicSuffix(name+"|"+region) + ".gr7." + region + ".eks.amazonaws.com"
+		props := mustJSON(map[string]any{
+			"Name":     name,
+			"Arn":      arn,
+			"Endpoint": endpoint,
+			"Version":  "1.32",
+			"Status":   "ACTIVE",
+			"RoleArn":  "arn:aws:iam::" + accountID + ":role/a1s-demo-eks",
+		})
+		pageResources = append(pageResources, Resource{Identifier: name, Properties: props})
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  accountID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: name,
+			Properties: props,
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, name)
+		world.EKSClusters = append(world.EKSClusters, EKSClusterFixture{
+			Region:                   region,
+			Name:                     name,
+			ARN:                      arn,
+			Endpoint:                 endpoint,
+			CertificateAuthorityData: "bW9jay1kZW1vLWNh",
+			Status:                   "ACTIVE",
+			Version:                  "1.32",
+		})
+	}
+
+	found := false
+	for _, svc := range world.AWSMock.AllowedServices {
+		if svc == "eks" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		world.AWSMock.AllowedServices = append(world.AWSMock.AllowedServices, "eks")
+	}
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoEKSAlias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoEKSSchema,
+	})
+	world.Oracle.Aliases[demoEKSAlias] = typeName
 	world.ListResources = append(world.ListResources, ListPage{
 		Scope:     scope,
 		AccountID: accountID,
