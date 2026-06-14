@@ -126,6 +126,8 @@ Create a scope:
 
 ![Creating an SDK credential and region scopes](docs/demo/scopes.gif)
 
+![Filtering the region picker while creating scopes](docs/demo/picker-filter.gif)
+
 Browse resources:
 
 - Open the command palette with `:`.
@@ -243,6 +245,8 @@ On the CloudTrail tables (`H` and `:changes`), `c` opens a column picker for the
 event columns, just like the resource table.
 
 ![CloudWatch Logs and CloudTrail history panes](docs/demo/streams.gif)
+
+![CloudTrail history column picker](docs/demo/events-columns.gif)
 
 ### Change watch
 
@@ -406,6 +410,8 @@ Polling is allowed in read-only mode; consume (`x`), produce (`+`), and redrive
 
 ![SQS poll form, results, and receiveCount warning](docs/demo/sqs.gif)
 
+![SQS message save and produce-from-file flow](docs/demo/sqs-produce.gif)
+
 ### SNS
 
 Press `+` on an `AWS::SNS::Topic` row to **publish**. a1s opens a parameter form
@@ -561,6 +567,8 @@ Run `aliases` from the command palette to open the alias table: `+` adds an
 alias, `enter` edits the selected one, and `ctrl+d` deletes it (with
 confirmation). Aliases are also stored in `config.yaml` under
 `resourceTypeAliases`, where they can be edited directly.
+
+![Resource type alias table add, edit, and delete](docs/demo/aliases.gif)
 
 ## SDK Profile Discovery
 
