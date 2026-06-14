@@ -162,8 +162,7 @@ Browse resources:
 Press `o` to open the selected resource's related references; `enter` on a
 jumpable row peeks the referenced resource read-only, and peeks chain.
 
-![Related references modal and read-only peek](docs/demo/related.gif)
-<!-- TODO: re-record related.gif to show secondary-key resolution ("searching <type>… (page N)" status) -->
+![Related references modal, secondary-key search, and read-only peek](docs/demo/related.gif)
 
 ### Type catalogue
 

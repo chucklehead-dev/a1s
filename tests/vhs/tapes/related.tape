@@ -1,9 +1,12 @@
 # related.tape — the related-references flow: `o` on a row opens the related
-# references modal, `enter` on a jumpable row peeks the referenced resource as
+# references modal, `enter` on a secondary-key row scans the target type until
+# it finds the matching primary identifier, peeks the referenced resource as
 # read-only YAML, and `esc` unwinds back to the list.
 #
 # Uses the relation-pair world (tests/vhs/start-related-world.sh) which seeds
-# every source row's detail with a jumpable RoleArn reference to an IAM role.
+# every Redshift cluster detail with an IAM role ARN. The ARN is a secondary key
+# for AWS::IAM::Role, so the recording shows the "searching … (page N)" status
+# before the role peek opens.
 #
 # Run from the repo root with the related world up, or via record-all.sh.
 
@@ -32,8 +35,8 @@ Sleep 2s
 Type "o"
 Sleep 3s
 
-# The modal shows the RoleArn reference as a jumpable row.
-# Press enter to peek the IAM role.
+# The modal shows the IamRoles reference as a secondary-key row.
+# Press enter to scan for and peek the IAM role.
 Enter
 Sleep 4s
 

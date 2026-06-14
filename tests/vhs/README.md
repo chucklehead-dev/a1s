@@ -18,7 +18,8 @@ vhs tests/vhs/tapes/browse.tape
 tests/vhs/stop-demo-world.sh
 ```
 
-`related.tape` uses a separate world:
+`related.tape` uses a separate world with a Redshift cluster → IAM role
+secondary-key reference:
 
 ```
 tests/vhs/start-related-world.sh
