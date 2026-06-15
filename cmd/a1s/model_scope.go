@@ -25,9 +25,6 @@ func (m *model) openColumnPicker() tea.Cmd {
 	m.overlay = overlayColumns
 	m.status = ""
 	current := m.browse.List.Cols
-	if m.activeGroupScopeID != "" {
-		current = browse.WithMetadataColumns(current)
-	}
 	key := m.schemaKey(m.aws.typeName)
 	avail, cached := m.browse.Session.SchemaCols[key]
 	if !cached {
@@ -129,16 +126,10 @@ func (m *model) reloadResourceList() tea.Cmd {
 // persists the choice for the resource type, re-renders rows from cached detail,
 // ensures any newly-needed details are fetched, and closes the picker.
 func (m *model) applyColumns(cols []string) tea.Cmd {
-	liveCols := slices.Clone(cols)
-	savedCols := slices.Clone(cols)
-	if m.activeGroupScopeID != "" {
-		liveCols = browse.WithMetadataColumns(cols)
-		savedCols = browse.PropertyColumns(cols)
-	}
-	m.browse.List.Cols = liveCols
+	m.browse.List.Cols = slices.Clone(cols)
 	m.browse.List.ColumnOffset = 0
 	view := m.cfg.View(m.aws.typeName)
-	view.Columns = savedCols
+	view.Columns = slices.Clone(cols)
 	m.cfg.SetView(m.aws.typeName, view)
 	m.persistConfig()
 	m.classifyPrefetch()
@@ -293,14 +284,17 @@ func (m *model) columnsForType(typeName string) []string {
 }
 
 // columnsForActiveScope returns the selected columns for the active scope. Group
-// browsing always surfaces origin metadata as real columns; single RegionScope
-// browsing can opt into those same columns through the column picker.
+// browsing defaults to origin metadata columns, but an explicit saved view is
+// exact so the picker can hide or reorder AccountID and Region.
 func (m *model) columnsForActiveScope(typeName string) []string {
-	cols := m.columnsForType(typeName)
-	if m.activeGroupScopeID == "" {
-		return cols
+	if saved := m.cfg.View(typeName).Columns; len(saved) > 0 {
+		return slices.Clone(saved)
 	}
-	return browse.WithMetadataColumns(cols)
+	cols := slices.Clone(defaultColumns)
+	if m.activeGroupScopeID != "" {
+		return browse.WithMetadataColumns(cols)
+	}
+	return cols
 }
 
 func (m *model) persistConfig() {

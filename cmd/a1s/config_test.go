@@ -32,7 +32,7 @@ func TestColumnsForType_Default(t *testing.T) {
 	}
 }
 
-func TestColumnsForActiveScope_GroupAddsOriginMetadata(t *testing.T) {
+func TestColumnsForActiveScope_GroupDefaultsToOriginMetadata(t *testing.T) {
 	m := newTestModel(t)
 	m.activeGroupScopeID = "both"
 
@@ -41,5 +41,22 @@ func TestColumnsForActiveScope_GroupAddsOriginMetadata(t *testing.T) {
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("group columns = %v, want %v", got, want)
+	}
+}
+
+func TestColumnsForActiveScope_GroupUsesSavedColumnsExactly(t *testing.T) {
+	m := newTestModel(t)
+	m.activeGroupScopeID = "both"
+	m.cfg.Views = map[string]config.View{
+		"AWS::EC2::Instance": {
+			Columns: []string{browse.ColumnRegion, "Arn", browse.ColumnAccountID},
+		},
+	}
+
+	got := m.columnsForActiveScope("AWS::EC2::Instance")
+	want := []string{browse.ColumnRegion, "Arn", browse.ColumnAccountID}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("group saved columns = %v, want %v", got, want)
 	}
 }

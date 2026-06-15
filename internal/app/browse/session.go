@@ -64,7 +64,8 @@ type ListCacheEntry struct {
 	NextToken *string  // nil once pagination is complete
 }
 
-// MetadataColumn names for the synthetic origin columns group browsing adds.
+// MetadataColumn names for the synthetic origin columns available in resource
+// tables.
 const (
 	ColumnAccountID = "AccountID"
 	ColumnRegion    = "Region"
