@@ -244,6 +244,47 @@ func TestFilterScopesToCurrentPrefix(t *testing.T) {
 	}
 }
 
+func TestFilteredPrefixCanBeDrilled(t *testing.T) {
+	fake := newFakeS3()
+	fake.add("incoming/order-042.json", "1", "application/json")
+	fake.add("processed/order-042.json", "2", "application/json")
+
+	c := testComponent(5 << 20)
+	h := &fakeHost{}
+	driveListRoot(t, &c, h, fake)
+
+	c.UpdateBrowser(h, keyMsg("/"))
+	for _, r := range "processed" {
+		c.UpdateBrowser(h, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	c.UpdateBrowser(h, keyMsg("enter"))
+	vis := c.Browser.visibleEntries()
+	if len(vis) != 1 || !vis[0].IsPrefix || vis[0].Key != "processed/" {
+		t.Fatalf("filtered entries = %+v, want processed/ prefix", vis)
+	}
+	selected, ok := c.Browser.SelectedEntry()
+	if !ok {
+		t.Fatalf("filtered selection missing; cursor=%d entries=%+v", c.Browser.Tbl.Cursor(), vis)
+	}
+	if !selected.IsPrefix || selected.Key != "processed/" {
+		t.Fatalf("filtered selection = %+v, want processed/ prefix", selected)
+	}
+
+	cmd := c.drillSelected(h)
+	for _, m := range flattenCmd(cmd) {
+		if lr, ok := m.(ListResultMsg); ok {
+			c.UpdateBrowser(h, lr)
+		}
+	}
+	if got := c.Browser.ActivePrefix(); got != "processed/" {
+		t.Fatalf("active prefix after filtered drill: want processed/, got %q", got)
+	}
+	vis = c.Browser.visibleEntries()
+	if len(vis) != 1 || vis[0].IsPrefix || vis[0].Key != "processed/order-042.json" {
+		t.Fatalf("processed prefix listing = %+v, want processed/order-042.json object", vis)
+	}
+}
+
 func TestStaleListResultDropped(t *testing.T) {
 	fake := newFakeS3()
 	fake.add("x.txt", "1", "text/plain")

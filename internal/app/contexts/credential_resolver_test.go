@@ -3,6 +3,8 @@ package contexts
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +13,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
+	"gopkg.in/yaml.v3"
 
 	"github.com/chucklehead-dev/a1s/internal/config"
+	"github.com/chucklehead-dev/a1s/internal/testworld"
 )
 
 func a1sSSOResolverFixture(t *testing.T, creds config.Creds) *CredentialResolver {
@@ -351,6 +355,60 @@ func TestContextCredentialResolverSDKUsesProviderAccountID(t *testing.T) {
 	}
 	if stsClient.identityCalls != 0 {
 		t.Fatalf("GetCallerIdentity calls = %d, want 0", stsClient.identityCalls)
+	}
+}
+
+func TestContextCredentialResolverSDKHonorsSTSEndpointOverride(t *testing.T) {
+	dir := t.TempDir()
+	world, err := testworld.Generate(testworld.GenerateOptions{Seed: 1, DemoStory: testworld.DemoStoryIngest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := testworld.Materialize(dir, world); err != nil {
+		t.Fatal(err)
+	}
+	callsPath := filepath.Join(dir, "calls.jsonl")
+	srv := httptest.NewServer(testworld.NewMockHandler(world, callsPath))
+	t.Cleanup(srv.Close)
+	for key, value := range map[string]string{
+		"AWS_CONFIG_FILE":                     filepath.Join(dir, "aws", "config"),
+		"AWS_SHARED_CREDENTIALS_FILE":         filepath.Join(dir, "aws", "credentials"),
+		"AWS_PROFILE":                         "a1s-mock",
+		"AWS_SDK_LOAD_CONFIG":                 "1",
+		"AWS_EC2_METADATA_DISABLED":           "true",
+		"AWS_REGION":                          "us-east-1",
+		"AWS_DEFAULT_REGION":                  "us-east-1",
+		"AWS_ENDPOINT_URL_STS":                srv.URL,
+		"AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "false",
+	} {
+		t.Setenv(key, value)
+	}
+	var cfg config.Config
+	if err := yaml.Unmarshal([]byte(world.Config.ConfigYAML), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	idx, issues := cfg.ScopeIndex(nil)
+	if len(issues) != 0 {
+		t.Fatalf("ScopeIndex issues: %v", issues)
+	}
+	resolver := NewCredentialResolver(idx, config.Creds{})
+
+	got, err := resolver.ResolveCredential(context.Background(), "mock-sdk")
+	if err != nil {
+		t.Fatalf("ResolveCredential: %v", err)
+	}
+	if got.Identity.AccountID != "111111111111" {
+		t.Fatalf("identity account = %q, want mock account", got.Identity.AccountID)
+	}
+	calls, err := testworld.LoadCalls(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || calls[0].Service != "sts" || calls[0].Operation != "GetCallerIdentity" {
+		t.Fatalf("mock calls = %#v, want one sts.GetCallerIdentity", calls)
+	}
+	if !calls[0].Matched {
+		t.Fatalf("STS call was not matched by mock: %#v", calls[0])
 	}
 }
 

@@ -58,13 +58,15 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if len(world.Regions) != 1 {
 		t.Errorf("regions = %v, want a single region", world.Regions)
 	}
-	// Demo worlds carry six types: one primary photogenic type (the active
+	// Demo worlds carry eight types: one primary photogenic type (the active
 	// type) plus the synthetic AWS::Lambda::Function (invoke demo),
 	// AWS::Kinesis::Stream (shard tailer demo), AWS::S3::Bucket
 	// (object-browser drill), AWS::DynamoDB::Table (query-first viewer demo),
-	// and AWS::SQS::Queue (poll-modal demo) secondaries.
-	if len(world.ResourceTypes) != 6 {
-		t.Errorf("types = %d, want 6 (primary + Lambda + Kinesis + S3 + DynamoDB + SQS)", len(world.ResourceTypes))
+	// AWS::SQS::Queue (poll-modal demo), and AWS::CloudFormation::Stack
+	// (stack-events demo), and AWS::EKS::Cluster (k9s handoff demo)
+	// secondaries.
+	if len(world.ResourceTypes) != 8 {
+		t.Errorf("types = %d, want 8 (primary + Lambda + Kinesis + S3 + DynamoDB + SQS + CloudFormation Stack + EKS)", len(world.ResourceTypes))
 	}
 	if !hasType(world, "AWS::Lambda::Function") {
 		t.Errorf("demo world missing AWS::Lambda::Function secondary type")
@@ -81,8 +83,20 @@ func TestDemoProfileGeneratesPhotogenicWorld(t *testing.T) {
 	if !hasType(world, "AWS::SQS::Queue") {
 		t.Errorf("demo world missing AWS::SQS::Queue secondary type")
 	}
+	if !hasType(world, "AWS::CloudFormation::Stack") {
+		t.Errorf("demo world missing AWS::CloudFormation::Stack secondary type")
+	}
+	if !hasType(world, "AWS::EKS::Cluster") {
+		t.Errorf("demo world missing AWS::EKS::Cluster secondary type")
+	}
 	if got := len(world.Oracle.Identifiers); got != 8 {
 		t.Errorf("rows = %d, want 8", got)
+	}
+	if len(world.StackEvents) == 0 {
+		t.Errorf("demo world missing stack event fixtures")
+	}
+	if len(world.EKSClusters) == 0 {
+		t.Errorf("demo world missing EKS cluster fixtures")
 	}
 	friendly := regexp.MustCompile(`^[a-z]+-[a-z]+$`)
 	for _, id := range world.Oracle.Identifiers {
@@ -432,6 +446,74 @@ func TestGenerateRelationPairWithDerivation(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("extraction rows %+v missing a jumpable derived row for %q", rows, want)
+		}
+	}
+}
+
+func TestGenerateSecondaryRelationPair(t *testing.T) {
+	dir := t.TempDir()
+	writeSchema(t, dir, "AWS::Redshift::Cluster", "ClusterName", []string{"IamRoles", "NodeType"})
+	writeSchema(t, dir, "AWS::IAM::Role", "RoleName", []string{"Arn", "Path"})
+
+	world, err := Generate(GenerateOptions{Seed: 5, CorpusDir: dir, SecondaryRelationPair: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := world.Relation
+	if rel == nil || rel.SourceType != "AWS::Redshift::Cluster" || rel.TargetType != "AWS::IAM::Role" {
+		t.Fatalf("relation = %+v, want Redshift.Cluster.IamRoles -> IAM::Role", rel)
+	}
+	if rel.Property != "IamRoles" {
+		t.Fatalf("relation property = %q, want IamRoles", rel.Property)
+	}
+
+	targetARNByScope := map[string]string{}
+	for _, d := range world.Details {
+		if d.TypeName != rel.TargetType {
+			continue
+		}
+		var props map[string]any
+		if err := json.Unmarshal([]byte(d.Properties), &props); err != nil {
+			t.Fatal(err)
+		}
+		targetARNByScope[d.Scope], _ = props["Arn"].(string)
+	}
+	for _, d := range world.Details {
+		if d.TypeName != rel.SourceType {
+			continue
+		}
+		var props map[string]any
+		if err := json.Unmarshal([]byte(d.Properties), &props); err != nil {
+			t.Fatal(err)
+		}
+		seeded, _ := props[rel.Property].(string)
+		if seeded == "" || seeded != targetARNByScope[d.Scope] {
+			t.Fatalf("source %s seeded %q, want target Arn %q", d.Identifier, seeded, targetARNByScope[d.Scope])
+		}
+		rows := refs.Extract(refs.ForType(rel.SourceType), d.Properties)
+		found := false
+		for _, row := range rows {
+			field, ok := row.SecondaryKeyField()
+			if row.Target == rel.TargetType && row.Value == seeded && !row.Jumpable && ok && field == "Arn" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("extraction rows %+v missing scannable secondary row for %q", rows, seeded)
+		}
+	}
+	for _, page := range world.ListResources {
+		if page.TypeName != rel.TargetType {
+			continue
+		}
+		for _, row := range page.Resources {
+			var props map[string]any
+			if err := json.Unmarshal([]byte(row.Properties), &props); err != nil {
+				t.Fatal(err)
+			}
+			if props["Arn"] == "" {
+				t.Fatalf("target list row %s missing Arn needed by secondary-key scan: %s", row.Identifier, row.Properties)
+			}
 		}
 	}
 }

@@ -38,20 +38,34 @@ type GenerateOptions struct {
 	// scope. Recorded on World.Relation. Independent of the swarm feature
 	// vector so existing swarm seeds keep their worlds.
 	RelationPair bool
+	// SecondaryRelationPair is the non-jumpable counterpart used by demos that
+	// need to exercise related-reference list-scan fallback: the selected pair
+	// carries a top-level secondary-key reference with a pinned targetPath.
+	SecondaryRelationPair bool
 	// Alarms seeds the deterministic CloudWatch alarm fixtures (two alarms in
 	// ALARM state with StateUpdate history, one OK) for the alarm badge and
 	// the :alarms stream source. Opt-in: an always-on ALARM badge would
 	// repaint every existing harness frame.
 	Alarms bool
+	// DemoStory selects an opt-in story driver layered onto the generated
+	// world. It is intended for README/VHS narratives, not broad fuzzing.
+	DemoStory string
 }
 
 func Generate(opts GenerateOptions) (World, error) {
 	profile := opts.Profile
 	if profile == "" {
-		profile = ProfileListBasic
+		if opts.DemoStory != "" {
+			profile = ProfileDemo
+		} else {
+			profile = ProfileListBasic
+		}
 	}
 	if !knownProfile(profile) {
 		return World{}, fmt.Errorf("unknown swarm profile %q", profile)
+	}
+	if opts.DemoStory != "" && opts.DemoStory != DemoStoryIngest {
+		return World{}, fmt.Errorf("unknown demo story %q", opts.DemoStory)
 	}
 	seed := opts.Seed
 	if seed == 0 {
@@ -89,8 +103,11 @@ func Generate(opts GenerateOptions) (World, error) {
 	}
 	selected := pickTypes(corpus, rng, profile, typeCount)
 	var relationRef refs.Ref
-	if opts.RelationPair {
-		source, target, pairRef, err := relationPairTypes(corpus)
+	if opts.RelationPair && opts.SecondaryRelationPair {
+		return World{}, fmt.Errorf("RelationPair and SecondaryRelationPair are mutually exclusive")
+	}
+	if opts.RelationPair || opts.SecondaryRelationPair {
+		source, target, pairRef, err := relationPairTypes(corpus, opts.SecondaryRelationPair)
 		if err != nil {
 			return World{}, err
 		}
@@ -107,6 +124,7 @@ func Generate(opts GenerateOptions) (World, error) {
 		Seed:         seed,
 		SwarmProfile: profile,
 		Features:     features,
+		DemoStory:    opts.DemoStory,
 		Accounts:     []Account{{ID: "111111111111", Name: "Mock"}},
 		Regions:      []string{"us-east-1"},
 		Oracle: Oracle{
@@ -237,7 +255,7 @@ func Generate(opts GenerateOptions) (World, error) {
 			})
 		}
 	}
-	if opts.RelationPair {
+	if opts.RelationPair || opts.SecondaryRelationPair {
 		seedRelation(&world, selected[0], selected[1], relationRef)
 	}
 	if profile == ProfileDemo {
@@ -261,6 +279,12 @@ func Generate(opts GenerateOptions) (World, error) {
 		// Append a minimal AWS::SQS::Queue type with seeded messages so the
 		// demo tape can open the poll modal and show message bodies.
 		addDemoSQSType(&world)
+		// Append a minimal AWS::CloudFormation::Stack type so the stack-events
+		// tape can open DescribeStackEvents history from a stack row.
+		addDemoCloudFormationStackType(&world)
+		// Append a minimal AWS::EKS::Cluster type with DescribeCluster fixtures
+		// so the EKS handoff tape can launch through a fake k9s binary.
+		addDemoEKSType(&world)
 		// Seed a Secrets Manager fixture with a FAKE value so the demo world
 		// can exercise the value-reveal flow.
 		addDemoSecretsFixture(&world)
@@ -300,8 +324,14 @@ func Generate(opts GenerateOptions) (World, error) {
 		addAlarmFixtures(&world)
 	}
 	// --- end stream sources wave ---
+	if opts.DemoStory == DemoStoryIngest {
+		addIngestDemoWorld(&world)
+	}
 	world.Config = buildConfig(world)
-	if len(world.Regions) > 1 {
+	if opts.DemoStory == DemoStoryIngest {
+		world.Oracle.ActiveScope = "dev-ro"
+		world.Oracle.ActiveScopeKind = "region"
+	} else if len(world.Regions) > 1 {
 		world.Oracle.ActiveScope = "mock-group"
 		world.Oracle.ActiveScopeKind = "group"
 	} else {
@@ -966,6 +996,156 @@ func addDemoSQSType(world *World) {
 	})
 }
 
+const demoCloudFormationStackSchema = `{
+  "typeName": "AWS::CloudFormation::Stack",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/StackName"],
+  "readOnlyProperties": ["/properties/StackId"],
+  "properties": {
+    "StackName": {"type": "string"},
+    "StackId": {"type": "string"},
+    "StackStatus": {"type": "string"},
+    "Description": {"type": "string"}
+  },
+  "additionalProperties": false
+}`
+
+const demoCloudFormationStackAlias = "cloudformation-stacks"
+
+// addDemoCloudFormationStackType appends a minimal stack type to demo worlds.
+// The generic addStackEventFixtures helper later seeds deterministic
+// DescribeStackEvents history for each row.
+func addDemoCloudFormationStackType(world *World) {
+	const typeName = "AWS::CloudFormation::Stack"
+	region := world.Regions[0]
+	scope := scopeID(region)
+	accountID := world.Accounts[0].ID
+	stacks := []string{"payments-api-dev", "ingest-pipeline-dev"}
+
+	var pageResources []Resource
+	for _, name := range stacks {
+		stackID := "arn:aws:cloudformation:" + region + ":" + accountID + ":stack/" + name + "/mock-stack-id"
+		props := mustJSON(map[string]any{
+			"StackName":   name,
+			"StackId":     stackID,
+			"StackStatus": "CREATE_COMPLETE",
+			"Description": "Demo stack for a1s stack event history.",
+		})
+		pageResources = append(pageResources, Resource{Identifier: name, Properties: props})
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  accountID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: name,
+			Properties: props,
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, name)
+	}
+
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoCloudFormationStackAlias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoCloudFormationStackSchema,
+	})
+	world.Oracle.Aliases[demoCloudFormationStackAlias] = typeName
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: accountID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
+}
+
+const demoEKSSchema = `{
+  "typeName": "AWS::EKS::Cluster",
+  "provisioningType": "FULLY_MUTABLE",
+  "primaryIdentifier": ["/properties/Name"],
+  "readOnlyProperties": ["/properties/Arn", "/properties/Endpoint"],
+  "properties": {
+    "Name": {"type": "string"},
+    "Arn": {"type": "string"},
+    "Endpoint": {"type": "string"},
+    "Version": {"type": "string"},
+    "Status": {"type": "string"},
+    "RoleArn": {"type": "string"}
+  },
+  "additionalProperties": false
+}`
+
+const demoEKSAlias = "eks-clusters"
+
+// addDemoEKSType appends a minimal EKS cluster type to demo worlds. The rows
+// are browseable through CloudControl, and matching EKSClusterFixture entries
+// back eks:DescribeCluster for the kubeconfig + k9s handoff.
+func addDemoEKSType(world *World) {
+	const typeName = "AWS::EKS::Cluster"
+	region := world.Regions[0]
+	scope := scopeID(region)
+	accountID := world.Accounts[0].ID
+	clusters := []string{"platform-dev", "payments-dev"}
+
+	var pageResources []Resource
+	for _, name := range clusters {
+		arn := "arn:aws:eks:" + region + ":" + accountID + ":cluster/" + name
+		endpoint := "https://" + deterministicSuffix(name+"|"+region) + ".gr7." + region + ".eks.amazonaws.com"
+		props := mustJSON(map[string]any{
+			"Name":     name,
+			"Arn":      arn,
+			"Endpoint": endpoint,
+			"Version":  "1.32",
+			"Status":   "ACTIVE",
+			"RoleArn":  "arn:aws:iam::" + accountID + ":role/a1s-demo-eks",
+		})
+		pageResources = append(pageResources, Resource{Identifier: name, Properties: props})
+		world.Details = append(world.Details, Detail{
+			Scope:      scope,
+			AccountID:  accountID,
+			Region:     region,
+			TypeName:   typeName,
+			Identifier: name,
+			Properties: props,
+		})
+		world.Oracle.AllIdentifiers = append(world.Oracle.AllIdentifiers, name)
+		world.EKSClusters = append(world.EKSClusters, EKSClusterFixture{
+			Region:                   region,
+			Name:                     name,
+			ARN:                      arn,
+			Endpoint:                 endpoint,
+			CertificateAuthorityData: "bW9jay1kZW1vLWNh",
+			Status:                   "ACTIVE",
+			Version:                  "1.32",
+		})
+	}
+
+	found := false
+	for _, svc := range world.AWSMock.AllowedServices {
+		if svc == "eks" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		world.AWSMock.AllowedServices = append(world.AWSMock.AllowedServices, "eks")
+	}
+	world.ResourceTypes = append(world.ResourceTypes, ResourceType{TypeName: typeName, Alias: demoEKSAlias})
+	world.Schemas = append(world.Schemas, SchemaFixture{
+		TypeName:         typeName,
+		ProvisioningType: "FULLY_MUTABLE",
+		Schema:           demoEKSSchema,
+	})
+	world.Oracle.Aliases[demoEKSAlias] = typeName
+	world.ListResources = append(world.ListResources, ListPage{
+		Scope:     scope,
+		AccountID: accountID,
+		Region:    region,
+		TypeName:  typeName,
+		Resources: pageResources,
+	})
+}
+
 // SchemalessTypeName is the synthetic registry type ProvisioningVariants
 // appends: DescribeType knows it but returns no Schema document, the shape
 // some real registry types publish.
@@ -1152,20 +1332,23 @@ func rowsForProfile(profile string) int {
 }
 
 // relationPairTypes returns the first (corpus-order, hence deterministic)
-// pair of corpus types where the embedded reference catalog marks a
-// TOP-LEVEL source property as a jumpable reference to the target's primary
-// identifier — directly, or via an ARN derivation recipe (the seeded value
-// then embeds the identifier in ARN form). Top-level keeps the seeding a
-// single property write; jumpable is what makes the o -> enter -> peek flow
-// resolvable.
-func relationPairTypes(corpus []CorpusType) (source, target CorpusType, pairRef refs.Ref, err error) {
+// pair of corpus types where the embedded reference catalog marks a TOP-LEVEL
+// source property as either a jumpable reference to the target's primary
+// identifier or, when secondary is true, a non-jumpable secondary-key
+// reference with a pinned targetPath. Top-level keeps the seeding a single
+// property write.
+func relationPairTypes(corpus []CorpusType, secondary bool) (source, target CorpusType, pairRef refs.Ref, err error) {
 	byName := make(map[string]CorpusType, len(corpus))
 	for _, doc := range corpus {
 		byName[doc.TypeName] = doc
 	}
 	for _, doc := range corpus {
 		for _, ref := range refs.ForType(doc.TypeName) {
-			if !ref.Jumpable {
+			if secondary {
+				if ref.Jumpable || ref.TargetPath == "" {
+					continue
+				}
+			} else if !ref.Jumpable {
 				continue
 			}
 			name := strings.TrimPrefix(ref.Path, "/properties/")
@@ -1182,25 +1365,41 @@ func relationPairTypes(corpus []CorpusType) (source, target CorpusType, pairRef 
 			return doc, tgt, ref, nil
 		}
 	}
-	return CorpusType{}, CorpusType{}, refs.Ref{}, fmt.Errorf("no jumpable relation pair found in corpus")
+	kind := "jumpable"
+	if secondary {
+		kind = "secondary-key"
+	}
+	return CorpusType{}, CorpusType{}, refs.Ref{}, fmt.Errorf("no %s relation pair found in corpus", kind)
 }
 
 // seedRelation overwrites every source detail's reference property with a
-// value resolving to the first generated target identifier in the same
-// scope (region rows must reference same-region targets — peek fetches in
-// the row's origin scope) and records the seed on World.Relation. For a
-// reference carrying an ARN derivation recipe the seeded value is a mock
-// ARN EMBEDDING the identifier as its final resource segment, so extraction
-// derives back exactly the target identifier.
+// value resolving to the first generated target in the same scope (region rows
+// must reference same-region targets). Jumpable refs use the target identifier;
+// secondary-key refs use the targetPath value from the target detail so the
+// related overlay has to list-scan the target type to find the identifier. For
+// a reference carrying an ARN derivation recipe the seeded value is a mock ARN
+// EMBEDDING the identifier as its final resource segment, so extraction derives
+// back exactly the target identifier.
 func seedRelation(world *World, source, target CorpusType, pairRef refs.Ref) {
 	prop := strings.TrimPrefix(pairRef.Path, "/properties/")
 	byScope := map[string]string{}
+	valueByScope := map[string]string{}
+	targetValues := map[string]map[string]string{}
 	for _, d := range world.Details {
 		if d.TypeName == target.TypeName {
-			if _, ok := byScope[d.Scope]; !ok {
+			value := relationReferenceValue(d, pairRef)
+			if targetValues[d.Scope] == nil {
+				targetValues[d.Scope] = map[string]string{}
+			}
+			targetValues[d.Scope][d.Identifier] = value
+			if _, ok := byScope[d.Scope]; !ok || !pairRef.Jumpable {
 				byScope[d.Scope] = d.Identifier
+				valueByScope[d.Scope] = value
 			}
 		}
+	}
+	if field := relationTargetField(pairRef); field != "" {
+		seedRelationListTargetField(world, target.TypeName, field, targetValues)
 	}
 	for i := range world.Details {
 		d := &world.Details[i]
@@ -1211,8 +1410,11 @@ func seedRelation(world *World, source, target CorpusType, pairRef refs.Ref) {
 		if json.Unmarshal([]byte(d.Properties), &props) != nil {
 			continue
 		}
-		value := byScope[d.Scope]
-		if pairRef.Derive != "" {
+		value := valueByScope[d.Scope]
+		if value == "" {
+			value = byScope[d.Scope]
+		}
+		if pairRef.Jumpable && pairRef.Derive != "" {
 			value = fmt.Sprintf("arn:aws:mock:%s:111111111111:%s/%s",
 				d.Region, shortTypeName(target.TypeName), value)
 		}
@@ -1226,6 +1428,57 @@ func seedRelation(world *World, source, target CorpusType, pairRef refs.Ref) {
 		TargetType:              target.TypeName,
 		TargetIdentifierByScope: byScope,
 	}
+}
+
+func seedRelationListTargetField(world *World, targetType, field string, values map[string]map[string]string) {
+	for i := range world.ListResources {
+		page := &world.ListResources[i]
+		if page.TypeName != targetType {
+			continue
+		}
+		for j := range page.Resources {
+			row := &page.Resources[j]
+			value := values[page.Scope][row.Identifier]
+			if value == "" {
+				continue
+			}
+			var props map[string]any
+			if json.Unmarshal([]byte(row.Properties), &props) != nil {
+				continue
+			}
+			props[field] = value
+			row.Properties = mustJSON(props)
+		}
+	}
+}
+
+func relationReferenceValue(d Detail, pairRef refs.Ref) string {
+	if pairRef.Jumpable || pairRef.TargetPath == "" {
+		return d.Identifier
+	}
+	field := relationTargetField(pairRef)
+	if field == "" {
+		return d.Identifier
+	}
+	var props map[string]any
+	if json.Unmarshal([]byte(d.Properties), &props) != nil {
+		return d.Identifier
+	}
+	if value, ok := props[field].(string); ok && value != "" {
+		return value
+	}
+	return d.Identifier
+}
+
+func relationTargetField(pairRef refs.Ref) string {
+	if pairRef.Jumpable || pairRef.TargetPath == "" {
+		return ""
+	}
+	field := strings.TrimPrefix(pairRef.TargetPath, "/properties/")
+	if strings.Contains(field, "/") {
+		return ""
+	}
+	return field
 }
 
 func pickTypes(corpus []CorpusType, rng *rand.Rand, profile string, count int) []CorpusType {
@@ -1523,41 +1776,68 @@ func buildConfig(world World) ConfigFiles {
 			Profile: "a1s-mock",
 		},
 	}}
-	for _, region := range world.Regions {
-		id := config.RegionScopeID(scopeID(region))
-		alias := scopeID(region)
-		cfg.RegionScopes = append(cfg.RegionScopes, config.RegionScope{
-			ID:           id,
-			Alias:        alias,
-			CredentialID: credentialID,
-			Region:       region,
-		})
-		cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
-			Alias:     alias,
-			OwnerKind: config.AliasOwnerRegionScope,
-			OwnerID:   string(id),
-		})
-	}
-	if len(world.Regions) > 1 {
-		cfg.GroupScopes = []config.GroupScope{{
-			ID:             "mock-group",
-			Alias:          "mock-group",
-			RegionScopeIDs: []config.RegionScopeID{"mock-us-east-1", "mock-us-west-2"},
-		}}
-		cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
-			Alias:     "mock-group",
-			OwnerKind: config.AliasOwnerGroupScope,
-			OwnerID:   "mock-group",
-		})
-		cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindGroup, ID: "mock-group", ResourceType: world.ResourceTypes[0].TypeName}
+	if world.DemoStory == DemoStoryIngest {
+		cfg.RegionScopes = []config.RegionScope{
+			{
+				ID:           "dev-ro",
+				Alias:        "dev-ro",
+				CredentialID: credentialID,
+				Region:       world.Regions[0],
+				Accent:       "blue",
+			},
+			{
+				ID:           "dev-admin",
+				Alias:        "dev-admin",
+				CredentialID: credentialID,
+				Region:       world.Regions[0],
+				Accent:       "red",
+			},
+		}
+		cfg.ScopeAliasReservations = []config.ScopeAliasReservation{
+			{Alias: "dev-ro", OwnerKind: config.AliasOwnerRegionScope, OwnerID: "dev-ro"},
+			{Alias: "dev-admin", OwnerKind: config.AliasOwnerRegionScope, OwnerID: "dev-admin"},
+		}
+		cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindRegion, ID: "dev-ro", ResourceType: world.ResourceTypes[0].TypeName}
 	} else {
-		cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindRegion, ID: scopeID(world.Regions[0]), ResourceType: world.ResourceTypes[0].TypeName}
+		for _, region := range world.Regions {
+			id := config.RegionScopeID(scopeID(region))
+			alias := scopeID(region)
+			cfg.RegionScopes = append(cfg.RegionScopes, config.RegionScope{
+				ID:           id,
+				Alias:        alias,
+				CredentialID: credentialID,
+				Region:       region,
+			})
+			cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
+				Alias:     alias,
+				OwnerKind: config.AliasOwnerRegionScope,
+				OwnerID:   string(id),
+			})
+		}
+		if len(world.Regions) > 1 {
+			cfg.GroupScopes = []config.GroupScope{{
+				ID:             "mock-group",
+				Alias:          "mock-group",
+				RegionScopeIDs: []config.RegionScopeID{"mock-us-east-1", "mock-us-west-2"},
+			}}
+			cfg.ScopeAliasReservations = append(cfg.ScopeAliasReservations, config.ScopeAliasReservation{
+				Alias:     "mock-group",
+				OwnerKind: config.AliasOwnerGroupScope,
+				OwnerID:   "mock-group",
+			})
+			cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindGroup, ID: "mock-group", ResourceType: world.ResourceTypes[0].TypeName}
+		} else {
+			cfg.ActiveScope = config.ActiveScope{Kind: config.ScopeKindRegion, ID: scopeID(world.Regions[0]), ResourceType: world.ResourceTypes[0].TypeName}
+		}
 	}
 	cfg.ResourceTypeAliases = map[string]string{}
 	for _, rt := range world.ResourceTypes {
 		if rt.Alias != "" {
 			cfg.ResourceTypeAliases[rt.Alias] = rt.TypeName
 		}
+	}
+	for alias, typeName := range world.Oracle.Aliases {
+		cfg.ResourceTypeAliases[alias] = typeName
 	}
 	cfg.Views = map[string]config.View{world.ResourceTypes[0].TypeName: {Columns: append([]string(nil), world.Oracle.ExpectedColumns...)}}
 	cfg.Fetch.PageSize = 2

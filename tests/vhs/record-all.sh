@@ -63,10 +63,11 @@ done
 #   - mutate.tape writes a new row into the (in-memory) mock world, and
 #     sqs-produce.tape sends a message into it (a `U` produce-from-file), so
 #     both record LAST among demo-world tapes.
-#   - fresh-config tapes (scopes, sso, picker-filter) never touch the shared
-#     scenario config — each runs against its own a1s_demo_fresh config.
+#   - fresh-config tapes (scopes, sso, picker-filter, profile-picker) never
+#     touch the shared scenario config — each runs against its own
+#     a1s_demo_fresh config.
 #   - related.tape uses the separate relation-pair world.
-demo_tapes=(browse theme streams events-columns help metrics metrics-custom invoke s3 kinesis dynamodb sqs scopes sso picker-filter edit-cancel tags aliases mutate sqs-produce)
+demo_tapes=(browse theme streams events-columns stack-events eks-handoff help metrics metrics-custom invoke s3 kinesis dynamodb sqs scopes sso picker-filter profile-picker edit-cancel tags aliases mutate sqs-produce)
 related_tapes=(related)
 
 all_tapes=("${demo_tapes[@]}" "${related_tapes[@]}")

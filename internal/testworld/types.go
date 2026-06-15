@@ -30,6 +30,14 @@ const (
 	ProfileSwarm = "swarm"
 )
 
+const (
+	// DemoStoryIngest builds the README hero incident world: an S3 ingest
+	// pipeline with a Lambda processor, an alarm, a missing IAM permission,
+	// and a mock-side story transition that produces the processed object
+	// after the policy is fixed and the function is invoked.
+	DemoStoryIngest = "ingest"
+)
+
 var Profiles = []string{
 	ProfileListBasic,
 	ProfileDetailHeavy,
@@ -86,6 +94,7 @@ type World struct {
 	// Features is the drawn feature vector for ProfileSwarm worlds (nil for
 	// curated profiles) — the run's identity for trigger/suppressor mining.
 	Features      *SwarmFeatures  `json:"swarmFeatures,omitempty"`
+	DemoStory     string          `json:"demoStory,omitempty"`
 	Accounts      []Account       `json:"accounts"`
 	Regions       []string        `json:"regions"`
 	ResourceTypes []ResourceType  `json:"resourceTypes"`
@@ -189,11 +198,10 @@ type World struct {
 }
 
 // RelationSeed describes the related-resource pair a RelationPair world
-// carries: every SourceType detail's Property holds an existing TargetType
-// identifier from the same scope, and the embedded reference catalog
-// (internal/refs) marks Path as a jumpable reference to TargetType — so the
-// o -> related-table -> enter -> peek flow resolves end to end against the
-// mock.
+// carries: every SourceType detail's Property holds a value from an existing
+// TargetType row in the same scope. Jumpable pairs seed the target identifier;
+// secondary-key pairs seed the targetPath value, so the related overlay must
+// list-scan the target type before peeking the matching identifier.
 type RelationSeed struct {
 	SourceType string `json:"sourceType"`
 	// Property is the top-level source detail property carrying the value.

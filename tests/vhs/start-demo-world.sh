@@ -19,15 +19,20 @@ repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
 
 seed="${A1S_DEMO_SEED:-1}"
+demo_story="${A1S_DEMO_STORY:-}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --seed)
       seed="$2"
       shift 2
       ;;
+    --demo-story)
+      demo_story="$2"
+      shift 2
+      ;;
     *)
       echo "unknown argument: $1" >&2
-      echo "usage: $0 [--seed N]" >&2
+      echo "usage: $0 [--seed N] [--demo-story NAME]" >&2
       exit 2
       ;;
   esac
@@ -51,10 +56,11 @@ a1s_exe="$demo_root/a1s"
 mock_exe="$demo_root/aws-mock"
 go build -o "$a1s_exe" ./cmd/a1s
 go build -o "$mock_exe" ./internal/testworld/cmd/aws-mock
-go run ./internal/testworld/cmd/gen-scenario \
-  --seed "$seed" \
-  --profile demo \
-  --out "$scenario_dir" > "$demo_root/scenario-summary.json"
+gen_args=(--seed "$seed" --profile demo --out "$scenario_dir")
+if [[ -n "$demo_story" ]]; then
+  gen_args+=(--demo-story "$demo_story")
+fi
+go run ./internal/testworld/cmd/gen-scenario "${gen_args[@]}" > "$demo_root/scenario-summary.json"
 
 wait_for_port_file() {
   local port_file="$1" what="$2"
@@ -79,10 +85,11 @@ mock_port_file="$demo_root/aws-mock-port.json"
 calls_path="$demo_root/aws-mock-calls.jsonl"
 rm -f "$mock_port_file"
 : > "$calls_path"
-"$mock_exe" \
+nohup "$mock_exe" \
   --scenario "$scenario_dir/scenario.json" \
   --port-file "$mock_port_file" \
-  --calls "$calls_path" &
+  --calls "$calls_path" \
+  > "$demo_root/aws-mock.log" 2>&1 &
 echo "$!" > "$demo_root/aws-mock.pid"
 
 wait_for_port_file "$mock_port_file" "AWS mock"
@@ -103,6 +110,10 @@ export AWS_ENDPOINT_URL="$base_url"
 export AWS_ENDPOINT_URL_STS="$base_url"
 export AWS_ENDPOINT_URL_CLOUDCONTROL="$base_url"
 export AWS_ENDPOINT_URL_CLOUDFORMATION="$base_url"
+export AWS_ENDPOINT_URL_CLOUDWATCH="$base_url"
+export AWS_ENDPOINT_URL_CLOUDWATCH_LOGS="$base_url"
+export AWS_ENDPOINT_URL_LAMBDA="$base_url"
+export AWS_ENDPOINT_URL_S3="$base_url"
 export AWS_ENDPOINT_URL_SSO_OIDC="$base_url"
 export AWS_ENDPOINT_URL_SSO="$base_url"
 export AWS_ENDPOINT_URL_ACCOUNT="$base_url"
@@ -148,7 +159,11 @@ a1s_demo_fresh() {
 }
 EOF
 
-echo "demo world up (seed $seed)"
+story_note=""
+if [[ -n "$demo_story" ]]; then
+  story_note=", story $demo_story"
+fi
+echo "demo world up (seed $seed$story_note)"
 echo "  aws mock: $base_url"
 echo "  scenario: $scenario_dir"
 echo "  env file: $env_file"

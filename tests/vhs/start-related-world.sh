@@ -2,8 +2,9 @@
 #
 # start-related-world.sh — build and launch a relation-pair demo world for the
 # related.tape VHS recording. Like start-demo-world.sh but uses
-# gen-related-scenario to seed source→target reference pairs so the `o` key →
-# related references modal → enter → peek flow resolves end to end.
+# gen-related-scenario to seed a Redshift cluster → IAM role secondary-key
+# reference so the `o` key → related references modal → enter → list-scan →
+# peek flow resolves end to end.
 #
 # Writes tests/vhs/.related-env.sh with launch helpers a1s_related and
 # a1s_related_fresh. PIDs are stored separately from the main demo world so
@@ -121,7 +122,7 @@ export A1S_RELATED_SCENARIO_DIR="$scenario_dir"
 
 a1s_related_flags() {
   printf '%s\n' \
-    --page-size 25 \
+    --page-size 1 \
     --prefetch-pages 2 \
     --prefetch-ahead 25 \
     --detail-fetchers 4 \

@@ -17,6 +17,7 @@ func main() {
 	flag.StringVar(&opts.CorpusDir, "corpus-dir", "", "CloudFormation schema corpus directory")
 	flag.IntVar(&opts.TypeCount, "type-count", 0, "number of resource types to include")
 	flag.IntVar(&opts.RowsPerType, "rows", 0, "rows per type and region")
+	flag.StringVar(&opts.DemoStory, "demo-story", "", "opt-in demo story to layer onto the world")
 	flag.StringVar(&out, "out", "", "directory to materialize scenario files into")
 	flag.Parse()
 

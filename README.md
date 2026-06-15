@@ -6,7 +6,7 @@
 `a1s` is a k9s-style terminal UI for AWS: browse, edit, create, and observe [1000+ resources](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html)
 across accounts and regions, powered by the [CloudControl API](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/what-is-cloudcontrolapi.html#cloudcontrolapi-feature-overview).
 
-<!-- TODO: hero gif — scope switch → browse → drill → metrics montage; highest-leverage demo asset, belongs here under the pitch -->
+![Read-only incident triage across alarms, S3, Lambda metrics, and logs](docs/demo/ingest-readonly.gif)
 
 ## Contents
 
@@ -126,6 +126,8 @@ Create a scope:
 
 ![Creating an SDK credential and region scopes](docs/demo/scopes.gif)
 
+![Filtering the region picker while creating scopes](docs/demo/picker-filter.gif)
+
 Browse resources:
 
 - Open the command palette with `:`.
@@ -162,8 +164,7 @@ Browse resources:
 Press `o` to open the selected resource's related references; `enter` on a
 jumpable row peeks the referenced resource read-only, and peeks chain.
 
-![Related references modal and read-only peek](docs/demo/related.gif)
-<!-- TODO: re-record related.gif to show secondary-key resolution ("searching <type>… (page N)" status) -->
+![Related references modal, secondary-key search, and read-only peek](docs/demo/related.gif)
 
 ### Type catalogue
 
@@ -221,6 +222,8 @@ shows a diff and asks for confirmation before patching via CloudControl. Press
 
 ![Editing a resource and cancelling the diff](docs/demo/edit-cancel.gif)
 
+![Repairing a Lambda execution policy and invoking the processor](docs/demo/ingest-admin-repair.gif)
+
 ## Observability
 
 ### Logs and CloudTrail
@@ -242,6 +245,8 @@ On the CloudTrail tables (`H` and `:changes`), `c` opens a column picker for the
 event columns, just like the resource table.
 
 ![CloudWatch Logs and CloudTrail history panes](docs/demo/streams.gif)
+
+![CloudTrail history column picker](docs/demo/events-columns.gif)
 
 ### Change watch
 
@@ -267,8 +272,6 @@ event-stream pane (Timestamp | Alarm | Summary columns), windowed and
 navigable with `[`/`]` like the other history feeds. The peek shows the raw
 HistoryData JSON for each transition. Requires an active scope.
 
-<!-- TODO: tape — alarms feed clip (badge → :alarms pane → peek detail) -->
-
 ### CloudWatch Metrics
 
 Press `M` on any row whose resource type has catalogued metrics to open a 2×2
@@ -285,7 +288,8 @@ with `:metrics <name>` from the command palette — bare `:metrics` lists the
 configured names. See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ![2×2 metrics sparklines for a Lambda function](docs/demo/metrics.gif)
-<!-- TODO: metrics custom-views clip — :metrics <name> + tab view-cycling sells the config depth -->
+
+![Opening a named custom CloudWatch metrics view](docs/demo/metrics-custom.gif)
 
 ## Service-Specific Features
 
@@ -316,6 +320,8 @@ stack.
 
 ![S3 object browser: prefix drill, open JSON, presign URL](docs/demo/s3.gif)
 
+![Verifying a processed S3 object after a Lambda repair](docs/demo/ingest-s3-after.gif)
+
 ### DynamoDB
 
 Press `enter` on an `AWS::DynamoDB::Table` row to open the **query-first viewer**.
@@ -345,8 +351,7 @@ runs a `Scan` with a 1-page cap; `m` loads the next page.
 | `U` | Results | Create item from a file |
 | `esc` | Results / detail | Back to query form / results |
 
-![DynamoDB query form, results, and item JSON detail](docs/demo/dynamodb.gif)
-<!-- TODO: re-record dynamodb.gif — predates the scan-key move (now shift+s) and save/from-file; verify the tape exercises shift+s -->
+![DynamoDB query form, item detail, save, create-from-file review, and scan warning](docs/demo/dynamodb.gif)
 
 ### Kinesis
 
@@ -404,6 +409,8 @@ Polling is allowed in read-only mode; consume (`x`), produce (`+`), and redrive
 (`r`) are blocked.
 
 ![SQS poll form, results, and receiveCount warning](docs/demo/sqs.gif)
+
+![SQS message save and produce-from-file flow](docs/demo/sqs-produce.gif)
 
 ### SNS
 
@@ -490,10 +497,10 @@ what operators look for when diagnosing a failed deployment. Window keys
 | `enter` | Resource list | Open stack event history |
 | `[` / `]` | Event pane | Widen / narrow time window |
 | `r` | Event pane | Refresh |
-| `y` | Event pane | Peek event detail (status reason) |
+| `enter` | Event pane | Peek event detail (status reason) |
 | `esc` | Event pane | Close |
 
-<!-- TODO: tape — stack events clip (enter on stack row → event pane → peek with status reason) -->
+![CloudFormation stack event history and status-reason peek](docs/demo/stack-events.gif)
 
 ### EKS
 
@@ -522,7 +529,7 @@ a blocked-action notice, because `enter` has a non-mutating meaning on any row.
 | `n` / `esc` | Confirm modal | Cancel |
 | `esc` | Preparing | Cancel kubeconfig build |
 
-<!-- TODO: tape — EKS handoff clip (enter → confirm modal → k9s launch + TUI resume) -->
+![EKS k9s handoff confirmation, kubeconfig handoff, and TUI resume](docs/demo/eks-handoff.gif)
 
 ## Read-Only Mode
 
@@ -530,7 +537,7 @@ Start with `a1s --readonly` (or set `readOnly: true` in `config.yaml`) to
 disable resource create, edit, and delete for the session. The header shows
 an `[RO]` marker; `--readonly=false` lifts a read-only config for one run.
 
-<!-- TODO: read-only screenshot — [RO] header next to a blocked-action toast; cheap and reassuring for prod-minded readers -->
+![Read-only incident triage with the RO scope marker visible](docs/demo/ingest-readonly.gif)
 
 ## Theming
 
@@ -560,6 +567,8 @@ Run `aliases` from the command palette to open the alias table: `+` adds an
 alias, `enter` edits the selected one, and `ctrl+d` deletes it (with
 confirmation). Aliases are also stored in `config.yaml` under
 `resourceTypeAliases`, where they can be edited directly.
+
+![Resource type alias table add, edit, and delete](docs/demo/aliases.gif)
 
 ## SDK Profile Discovery
 
@@ -592,7 +601,7 @@ original manual two-field form; esc there returns to the picker.
 | `esc` | Picker | Cancel back to the credentials table |
 | `esc` | Manual form | Return to the picker |
 
-<!-- TODO: tape — profile picker clip (s → discovered rows → mark + enter → new credentials) -->
+![SDK profile picker discovery and batch credential creation](docs/demo/profile-picker.gif)
 
 ## SSO Credentials
 
