@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -52,6 +53,7 @@ func IsChallenge(err error) (ChallengeError, bool) {
 }
 
 type CredentialResolver struct {
+	mu               sync.Mutex
 	index            config.ScopeIndex
 	creds            config.Creds
 	ssoClients       map[config.CredentialID]*SSOClient
@@ -92,26 +94,36 @@ func NewCredentialResolver(index config.ScopeIndex, creds config.Creds) *Credent
 
 // SetSDKConfigLoader overrides how SDK shared-config profiles load (tests).
 func (r *CredentialResolver) SetSDKConfigLoader(f func(context.Context, string) (aws.Config, error)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.sdkConfigLoader = f
 }
 
 // SetSTSClientFactory overrides STS client construction (tests).
 func (r *CredentialResolver) SetSTSClientFactory(f func(aws.Config) STSAPI) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.stsClientFactory = f
 }
 
 // RebindIndex swaps the scope index after a config change.
 func (r *CredentialResolver) RebindIndex(index config.ScopeIndex) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.index = index
 }
 
 func (r *CredentialResolver) SyncCreds(creds config.Creds) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.creds = creds
 	r.ssoClients = map[config.CredentialID]*SSOClient{}
 	r.resolved = map[config.CredentialID]CredentialResolution{}
 }
 
 func (r *CredentialResolver) SubmitChallenge(challenge ChallengeError, response string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	switch challenge.Kind {
 	case ChallengeMFA:
 		tokenCode := strings.TrimSpace(response)
@@ -130,6 +142,8 @@ func (r *CredentialResolver) SubmitChallenge(challenge ChallengeError, response 
 }
 
 func (r *CredentialResolver) ResolveCredential(ctx context.Context, id config.CredentialID) (CredentialResolution, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	return r.resolveCredential(ctx, id, map[config.CredentialID]bool{})
 }
 
@@ -248,7 +262,7 @@ func (r *CredentialResolver) resolveSSORole(id config.CredentialID, cc config.Cr
 			Err:                         fmt.Errorf("SSO registration %q is not authorized", registrationID),
 		}
 	}
-	client := r.SSOClient(registrationID, *registration.SSORegistration)
+	client := r.ssoClientLocked(registrationID, *registration.SSORegistration)
 	cfg := aws.Config{
 		Region:      registration.SSORegistration.Region,
 		Credentials: client.RoleCredentialsProvider(cc.SSORole.AccountID, cc.SSORole.RoleName),
@@ -345,6 +359,12 @@ func SSONeedsAuthorization(creds config.SSOCreds) bool {
 }
 
 func (r *CredentialResolver) SSOClient(id config.CredentialID, reg config.SSORegistrationCredentialProvider) *SSOClient {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ssoClientLocked(id, reg)
+}
+
+func (r *CredentialResolver) ssoClientLocked(id config.CredentialID, reg config.SSORegistrationCredentialProvider) *SSOClient {
 	if got, ok := r.ssoClients[id]; ok {
 		return got
 	}
@@ -360,6 +380,8 @@ func (r *CredentialResolver) SSOClient(id config.CredentialID, reg config.SSOReg
 // disk from the Update goroutine; without that a rotated refresh token would
 // survive only in memory and a restart would resume from the stale one.
 func (r *CredentialResolver) RefreshedSSOCreds(creds config.Creds) map[config.CredentialID]config.SSOCreds {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var out map[config.CredentialID]config.SSOCreds
 	for id, client := range r.ssoClients {
 		// A registration deleted from the config must never be resurrected
