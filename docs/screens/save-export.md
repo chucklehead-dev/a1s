@@ -10,8 +10,10 @@ layered over the current resource list. It is the first overlay migrated to
 
 - Uses `form.Model` for the path text input.
 - Toggles between shown columns and all properties.
-- In grouped browsing, exports origin metadata as `AccountID` and `Region`;
-  shown-columns export follows the visible selected-column order.
+- Shown-columns export follows the visible selected-column order, including
+  `AccountID` and `Region` only when those metadata columns are selected.
+- All-properties export in grouped browsing includes origin metadata as
+  `AccountID` and `Region`.
 - Shows a large-export warning when configured thresholds apply.
 - Renders the footer breadcrumbs as `<resource type> <save/export>` while the
   overlay is open.

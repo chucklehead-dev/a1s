@@ -47,11 +47,11 @@ with its height capped to fit the body (`ColumnPicker.tableHeight`). Column
 state and save/cancel behavior remain local to `browse.ColumnPicker`
 (internal/app/browse).
 
-Group browsing forces `AccountID` and `Region` into the live selection, even if
-the working copy omits them, so grouped rows keep their origin columns. The
-persisted per-type column preference remains property-only for group edits;
-otherwise a grouped browsing tweak would unexpectedly make those synthetic
-columns appear by default in later single-`RegionScope` views.
+Group browsing defaults `AccountID` and `Region` ahead of the resource property
+columns when no view is saved for the type. Once the picker saves a selection,
+the persisted per-type column preference is exact for both group and single
+`RegionScope` views: operators can hide or reorder the synthetic metadata
+columns like any other selected column.
 
 ## Tests
 

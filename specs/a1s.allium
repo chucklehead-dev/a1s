@@ -1640,6 +1640,9 @@ rule ChooseResourceColumns {
         -- visible behind it: marked rows are visible columns, row order is
         -- display order, and the required Identifier row is visible but
         -- implicit rather than persisted as a resource property column.
+        -- Origin metadata columns AccountID and Region are normal persisted
+        -- column choices: grouped views include them by default until a view is
+        -- saved, and a saved selection can hide or reorder them.
         -- Tag columns: pressing t in the picker opens a one-field tag-key
         -- form; enter adds the "tag:Key" column to the working copy selected
         -- (cursor parked on it, no duplicates), esc cancels. While the form
@@ -3380,9 +3383,9 @@ surface ResourceBrowser {
         RelatedReferences(resource)
 
     @guidance
-        -- Group tables include origin columns for scope alias,
-        -- credential/account identity, and region. Row actions use the row's
-        -- origin scope, not merely the currently active group.
+        -- Group tables can include origin metadata columns for account identity
+        -- and region. Row actions use the row's origin scope, not merely the
+        -- currently active group.
 }
 
 surface ResourceDetail {

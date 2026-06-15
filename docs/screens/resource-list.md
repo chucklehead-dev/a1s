@@ -40,9 +40,11 @@ targets come from the selected or marked row's origin `RegionScope`, not
 from the active group as a whole.
 
 Group views surface row origin as normal selected columns: `AccountID` and
-`Region` are included by default ahead of the resource property columns. The
-same metadata columns are available in the column picker for a single
-`RegionScope`, where they are optional like any other selected column.
+`Region` are included by default ahead of the resource property columns when no
+view is saved for the type. A saved column selection is exact, so grouped views
+can hide or reorder those metadata columns through the same picker. The same
+metadata columns are available in the column picker for a single `RegionScope`,
+where they are optional like any other selected column.
 
 Keep origin metadata in the selected-column path. Do not reintroduce a separate
 group-only table prefix: row shape, mark columns, shown-column export, and the
