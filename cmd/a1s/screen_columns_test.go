@@ -118,7 +118,7 @@ func TestColumnPicker_EnterSaves(t *testing.T) {
 	}
 }
 
-func TestApplyColumnsForGroupForcesMetadataButPersistsProperties(t *testing.T) {
+func TestApplyColumnsForGroupPersistsSelectionExactly(t *testing.T) {
 	m := withSession(newTestModel(t))
 	m.state = screenResourceList
 	m.browseRegionScopeID = ""
@@ -126,13 +126,42 @@ func TestApplyColumnsForGroupForcesMetadataButPersistsProperties(t *testing.T) {
 	m.activeGroupScopeID = "both"
 	m.browse.List.Cols = browse.WithMetadataColumns([]string{"Arn"})
 
-	_ = m.applyColumns([]string{"Arn"})
+	cols := []string{browse.ColumnRegion, "Arn", browse.ColumnAccountID}
+	_ = m.applyColumns(cols)
 
-	if got := m.browse.List.Cols; !reflect.DeepEqual(got, []string{browse.ColumnAccountID, browse.ColumnRegion, "Arn"}) {
-		t.Fatalf("live columns = %v, want [AccountID Region Arn]", got)
+	if got := m.browse.List.Cols; !reflect.DeepEqual(got, cols) {
+		t.Fatalf("live columns = %v, want %v", got, cols)
 	}
-	if got := m.cfg.View(m.aws.typeName).Columns; !reflect.DeepEqual(got, []string{"Arn"}) {
-		t.Fatalf("saved columns = %v, want [Arn]", got)
+	if got := m.cfg.View(m.aws.typeName).Columns; !reflect.DeepEqual(got, cols) {
+		t.Fatalf("saved columns = %v, want %v", got, cols)
+	}
+}
+
+func TestColumnPicker_GroupCanHideMetadataAndSave(t *testing.T) {
+	m := openPickerlessList(t)
+	m.browseRegionScopeID = ""
+	m.activeRegionScope = nil
+	m.activeGroupScopeID = "both"
+	m.browse.List.Cols = browse.WithMetadataColumns([]string{"Arn"})
+	m.propagateSize()
+
+	cmd, handled := m.handleGlobalKeys(keyPress('c', "c"))
+	_ = cmd
+	if !handled {
+		t.Fatal("'c' was not handled from the group resource list")
+	}
+	selectChoice(t, &m, browse.ColumnAccountID)
+	m = step(m, keyName(tea.KeyDelete))
+	selectChoice(t, &m, browse.ColumnRegion)
+	m = step(m, keyName(tea.KeyDelete))
+	m = step(m, keyName(tea.KeyEnter))
+
+	want := []string{"Arn"}
+	if got := m.browse.List.Cols; !reflect.DeepEqual(got, want) {
+		t.Fatalf("live columns = %v, want %v", got, want)
+	}
+	if got := m.cfg.View(m.aws.typeName).Columns; !reflect.DeepEqual(got, want) {
+		t.Fatalf("saved columns = %v, want %v", got, want)
 	}
 }
 

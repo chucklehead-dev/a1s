@@ -86,7 +86,7 @@ Extractor rules that have proven load-bearing:
 - Parse table rows from visible header labels instead of assuming the first cell
   is the resource identifier. Optional mark columns can move `Identifier` away
   from column zero; use the `Identifier` header span or another stable label to
-  slice row values. Group browsing exposes origin metadata as selected
+  slice row values. Group browsing can expose origin metadata as selected
   `AccountID` and `Region` columns.
 - Keep the raw facts. Preserve `header`, `footer`, `statusLine`, `overlay`,
   `screen`, `list.loading`, shell breadcrumb tokens, and `lastAction`

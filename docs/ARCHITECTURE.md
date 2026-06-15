@@ -492,8 +492,9 @@ Edit and delete are row-scoped. In a group view, they use the selected row's
 origin `RegionScope`, not the active group as a whole.
 
 Resource-list origin metadata is displayed through normal columns. Group views
-include `AccountID` and `Region` by default; single `RegionScope` views can
-add those columns from the column picker when needed.
+include `AccountID` and `Region` by default until a per-type view is saved; the
+saved column order is exact, so group and single `RegionScope` views can hide or
+reorder those columns from the column picker.
 
 Marked delete uses the same batch machinery as single-row delete. A confirmed
 batch starts delete requests in parallel chunks. On the first failure, the
