@@ -1,13 +1,15 @@
 package main
 
 import (
-	"github.com/chucklehead-dev/a1s/internal/app/contexts"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/chucklehead-dev/a1s/internal/app/contexts"
+	"github.com/chucklehead-dev/a1s/internal/awsclient"
 	"github.com/chucklehead-dev/a1s/internal/config"
 	"github.com/chucklehead-dev/a1s/internal/scopecache"
 )
@@ -154,6 +156,90 @@ func TestContextTableResourceSubmitCreatesScopesForMultipleCredentialRegionUnion
 	}
 	if _, ok := m.contexts.Index.RegionScopes["sdk-eu-west-1"]; ok {
 		t.Fatal("created sdk-eu-west-1 even though sdk did not report eu-west-1")
+	}
+}
+
+func TestContextTableRegionPickerRunsConcurrentSSORoleRegionLoads(t *testing.T) {
+	m := commandPaletteTargetModel(t)
+	m.cfg.Credentials = append(m.cfg.Credentials,
+		testSSORegistrationCredential("corp-sso", "corp"),
+		testSSORoleCredential("dev-admin", "dev-admin", "corp-sso"),
+		testSSORoleCredential("stage-admin", "stage-admin", "corp-sso"),
+		testSSORoleCredential("prod-admin", "prod-admin", "corp-sso"),
+	)
+	m.contexts.Creds = config.Creds{
+		SSORegistrations: map[config.CredentialID]config.SSOCreds{
+			"corp-sso": validSSOCreds(),
+		},
+	}
+	if issues := m.refreshContextRuntimeFromConfig(); len(issues) > 0 {
+		t.Fatalf("refresh context runtime: %v", issues)
+	}
+	m.contexts.Runtime = contexts.NewRuntime(m.contexts.Index, contexts.NewCredentialResolver(m.contexts.Index, m.contexts.Creds))
+	m.contexts.Session.Loaders.Regions = func(contexts.CredentialResolution) awsclient.RegionLister {
+		return &fakeRegionLister{items: []contexts.RegionItem{{Name: "us-east-1", OptStatus: "ENABLED_BY_DEFAULT"}}}
+	}
+	m = step(m, tea.WindowSizeMsg{Width: termWidth, Height: termHeight})
+	_ = m.openContextTable(contexts.TableResources)
+	if cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: 'r', Text: "r"}); cmd != nil {
+		t.Fatal("resource credential selector should open synchronously")
+	}
+	if m.contexts.Table.Mode != contexts.TableModeResourceCredentialSelect {
+		t.Fatalf("mode = %v, want resource credential selector", m.contexts.Table.Mode)
+	}
+	for i, id := range m.contexts.Table.RegionFlow.CredentialIDs {
+		switch id {
+		case "dev-admin", "stage-admin", "prod-admin":
+			m.contexts.Table.RegionFlow.CredentialTbl.SetCursor(i)
+			_ = m.contexts.UpdateTable(&m, spaceKey())
+		}
+	}
+
+	cmd := m.contexts.UpdateTable(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if cmd == nil {
+		t.Fatal("selecting SSO role credentials should start region loading")
+	}
+	msg := cmd()
+	batch, ok := msg.(tea.BatchMsg)
+	if !ok {
+		t.Fatalf("region load command returned %T, want tea.BatchMsg", msg)
+	}
+	if got, want := len(batch), 4; got != want {
+		t.Fatalf("batched commands = %d, want busy command plus three region loads", got)
+	}
+	out := make(chan tea.Msg, len(batch)-1)
+	var wg sync.WaitGroup
+	for _, run := range batch[1:] {
+		wg.Add(1)
+		go func(run tea.Cmd) {
+			defer wg.Done()
+			out <- run()
+		}(run)
+	}
+	wg.Wait()
+	close(out)
+
+	loaded := 0
+	for msg := range out {
+		loadedMsg, ok := msg.(contexts.CredentialRegionsLoadedMsg)
+		if !ok {
+			if errMsg, ok := msg.(contexts.CredentialRegionsLoadErrMsg); ok {
+				t.Fatalf("region load for %q failed: %v", errMsg.CredentialContextID, errMsg.Err)
+			}
+			t.Fatalf("region load returned %T (%#v), want CredentialRegionsLoadedMsg", msg, msg)
+		}
+		loaded++
+		_ = m.contexts.UpdateTable(&m, loadedMsg)
+	}
+	if loaded != 3 {
+		t.Fatalf("loaded credential regions = %d, want 3", loaded)
+	}
+	if m.contexts.Table.RegionFlow.Load.Active() || m.spinnerActive {
+		t.Fatal("all concurrent region loads should clear loading state")
+	}
+	if got := m.contexts.Table.RegionFlow.Regions; len(got) != 1 || got[0].Name != "us-east-1" {
+		t.Fatalf("region rows = %#v, want deduped us-east-1", got)
 	}
 }
 
