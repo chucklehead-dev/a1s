@@ -95,7 +95,7 @@ jobs:
       # leaving every run to cross-compile all five release targets cold
       # (~12 min). A job-scoped key keeps a warm cross-compile cache.
       - name: Cache Go build artifacts
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cache/go-build
